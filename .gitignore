@@ -7,3 +7,4 @@ artifacts/
 *.zip
 *.qwen.json
 *.safetensors
+.dream-loop/

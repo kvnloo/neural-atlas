@@ -8,6 +8,7 @@
     "build": "node scripts/build.mjs",
     "dev": "node scripts/dev.mjs",
     "live": ".venv/bin/python scripts/live.py",
+    "rt": "\"${VOLTRON_PYTHON:-$HOME/.local/share/z0int/venvs/voltron-mlx/bin/python}\" scripts/voltron_rt.py",
     "test": "node --test tests/*.test.mjs",
     "test:browser": "node tests/browser.mjs",
     "test:zoom": "node tests/zoom.mjs",
