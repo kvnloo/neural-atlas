@@ -48,7 +48,7 @@ export const LM_FAMILIES = Object.freeze([
 ])
 
 export const ATLAS_REPOS = Object.freeze({
-  atlas: { label: 'Atlas Repo', url: 'https://github.com/kvnloo/qwen-atlas' },
+  atlas: { label: 'Atlas Repo', url: 'https://github.com/kvnloo/neural-atlas' },
   soundAtlas: { label: 'Sound Atlas Engine', url: 'https://github.com/kvnloo/radial-atlas' },
   z0: { label: 'Zer0 Stack (z0)', url: 'https://github.com/kvnloo/z0' },
   z0int: { label: 'z0intelligence', url: 'https://github.com/kvnloo/z0intelligence' },
@@ -118,7 +118,7 @@ export const MODEL_CATALOG = Object.freeze([
     repos: [
       { label: 'Run Voltron (lfm3-mlx)', url: 'https://github.com/kvnloo/lfm3-mlx' },
       { label: 'LiquidAI Hub', url: 'https://huggingface.co/LiquidAI' },
-      { label: 'Atlas Source', url: 'https://github.com/kvnloo/qwen-atlas' },
+      { label: 'Atlas Source', url: 'https://github.com/kvnloo/neural-atlas' },
     ],
   },
   {

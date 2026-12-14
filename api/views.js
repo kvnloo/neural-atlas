@@ -1,4 +1,4 @@
-// Privacy-first visitor counter for Neural Atlas (https://voltron-atlas.vercel.app).
+// Privacy-first visitor counter for Neural Atlas (https://tensor-atlas.vercel.app).
 // Stores ONE integer total in a private Vercel Blob — no IPs, no cookies, no user agents, no IDs.
 //   GET  /api/views -> { "views": n }     (read-only)
 //   POST /api/views -> { "views": n + 1 } (called once per browser session)
@@ -6,12 +6,16 @@
 import { get, put, BlobNotFoundError, BlobPreconditionFailedError } from '@vercel/blob'
 
 const PATH = process.env.VERCEL_ENV === 'production' ? 'counter/views-v1.json' : 'counter/views-preview.json'
-const ALLOWED_ORIGINS = new Set(['https://voltron-atlas.vercel.app', 'https://kvnloo.github.io'])
+const ALLOWED_ORIGINS = new Set([
+  'https://tensor-atlas.vercel.app',
+  'https://voltron-atlas.vercel.app',
+  'https://kvnloo.github.io',
+])
 
 function isAllowedOrigin(origin) {
   if (!origin) return false
   if (ALLOWED_ORIGINS.has(origin)) return true
-  return /^https:\/\/voltron-atlas-[a-z0-9-]+-kvnloos-projects\.vercel\.app$/.test(origin)
+  return /^https:\/\/(tensor-atlas|voltron-atlas)-[a-z0-9-]+-kvnloos-projects\.vercel\.app$/.test(origin)
 }
 
 async function read() {

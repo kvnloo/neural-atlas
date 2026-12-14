@@ -8,10 +8,10 @@
 export const RETRIEVED_DATE = '2026-12-14'
 
 export const SUBMIT_BREAKTHROUGH_URL =
-  'https://github.com/kvnloo/qwen-atlas/issues/new?title=Community+breakthrough+submission&body=Model+family%3A+%0ACreator+handle+%26+links+(HF%2FX%2FGitHub)%3A+%0AExact+technique+(%E2%89%A49+words)%3A+%0ABenchmark+%26+harness+(with+baseline)%3A+%0ARun+command%3A+'
+  'https://github.com/kvnloo/neural-atlas/issues/new?title=Community+breakthrough+submission&body=Model+family%3A+%0ACreator+handle+%26+links+(HF%2FX%2FGitHub)%3A+%0AExact+technique+(%E2%89%A49+words)%3A+%0ABenchmark+%26+harness+(with+baseline)%3A+%0ARun+command%3A+'
 
 export const REPORT_CORRECTION_URL =
-  'https://github.com/kvnloo/qwen-atlas/issues/new?title=Benchmark+or+credit+correction&body=Entry+slug%3A+%0ACorrected+number+or+credit%3A+%0ASource+URL%3A+'
+  'https://github.com/kvnloo/neural-atlas/issues/new?title=Benchmark+or+credit+correction&body=Entry+slug%3A+%0ACorrected+number+or+credit%3A+%0ASource+URL%3A+'
 
 export const PROVENANCE_META = Object.freeze({
   'self-reported': { label: 'self-reported', tone: 'schematic' },
@@ -316,7 +316,7 @@ export const COMMUNITY_BREAKTHROUGHS = Object.freeze([
     retrieved: RETRIEVED_DATE,
     links: [
       { label: 'GitHub', url: 'https://github.com/kvnloo/lfm3-mlx' },
-      { label: 'Atlas', url: 'https://github.com/kvnloo/qwen-atlas' },
+      { label: 'Atlas', url: 'https://github.com/kvnloo/neural-atlas' },
     ],
     tryCmd: 'git clone https://github.com/kvnloo/lfm3-mlx',
     fx: {

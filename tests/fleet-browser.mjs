@@ -307,7 +307,7 @@ try {
   await page.locator('#share-link-btn').click()
   await page.waitForTimeout(180)
   assert.ok(
-    (await page.locator('#popover .share-preview code').innerText()).includes('voltron-atlas.vercel.app/#'),
+    (await page.locator('#popover .share-preview code').innerText()).includes('tensor-atlas.vercel.app/#'),
   )
   assert.equal(await page.locator('#popover [data-val="copy-url"]').count(), 1)
   assert.equal(await page.locator('#popover [data-val="share-x"]').count(), 1)

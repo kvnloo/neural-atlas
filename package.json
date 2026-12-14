@@ -1,5 +1,5 @@
 {
-  "name": "qwen-atlas",
+  "name": "neural-atlas",
   "version": "1.0.0",
   "description": "Explore a real Qwen4 inference trace in Three.js",
   "type": "module",

@@ -567,7 +567,7 @@ function updateTitleChrome() {
   if (repoLink) {
     const primaryRepo = isTrace
       ? { label: 'lfm3-mlx', url: 'https://github.com/kvnloo/lfm3-mlx' }
-      : cat.repos?.[0] || { label: 'GitHub', url: 'https://github.com/kvnloo/qwen-atlas' }
+      : cat.repos?.[0] || { label: 'GitHub', url: 'https://github.com/kvnloo/neural-atlas' }
     repoLink.href = primaryRepo.url
     repoLink.title = `Open ${primaryRepo.label}`
     if (repoLabel) repoLabel.textContent = 'Repo'
