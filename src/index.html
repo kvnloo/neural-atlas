@@ -54,14 +54,24 @@
           <button data-view="trace"><i data-icon="Waypoints 17"></i>GCP Trace</button>
         </nav>
         <div class="header-tools">
+          <span
+            id="visitor-pill"
+            class="visitor-pill"
+            hidden
+            title="Total visits — privacy-first counter (no cookies or IPs)"
+          >
+            <i data-icon="Eye 14"></i><span id="visitor-count" class="mono"></span>
+          </span>
           <button
             id="share-link-btn"
             class="text-button share-nav-btn"
-            data-action="shareLink"
-            title="Copy direct link to this model, layer, or experiment"
-            aria-label="Copy direct link"
+            data-popup="share"
+            aria-haspopup="menu"
+            aria-expanded="false"
+            title="Share this exact model, layer, or experiment"
+            aria-label="Share"
           >
-            <i data-icon="Link2 15"></i><span id="share-link-label">Link</span>
+            <i data-icon="Share2 15"></i><span id="share-link-label">Share</span>
           </button>
           <span class="divider"></span>
           <a

@@ -171,8 +171,21 @@ try {
   await page.waitForTimeout(400)
   assert.equal(await page.locator('#sheet').getAttribute('data-snap'), 'half')
 
-  // Verify navbar Share Link & Repo buttons + Display settings acoustic micro-ticks toggle
+  // Verify navbar Share popover (URL preview, Copy link, Post on X, Copy Markdown) & Repo link
+  assert.equal(
+    await page.locator('#visitor-pill').isHidden(),
+    true,
+    'Visitor counter must stay hidden on offline file://',
+  )
   await page.locator('#share-link-btn').click()
+  await page.waitForTimeout(180)
+  assert.ok(
+    (await page.locator('#popover .share-preview code').innerText()).includes('voltron-atlas.vercel.app/#'),
+  )
+  assert.equal(await page.locator('#popover [data-val="copy-url"]').count(), 1)
+  assert.equal(await page.locator('#popover [data-val="share-x"]').count(), 1)
+  assert.equal(await page.locator('#popover [data-val="copy-md"]').count(), 1)
+  await page.locator('#popover [data-val="copy-url"]').click()
   await page.waitForTimeout(150)
   assert.match((await page.locator('#repo-link').getAttribute('href')) || '', /^https:\/\/github\.com\//)
 
