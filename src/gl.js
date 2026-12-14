@@ -229,12 +229,16 @@ export class Renderer {
       pScale: uniform(1),
     }
     this.pick = new THREE.Raycaster()
+    this.pickCoords = new THREE.Vector2()
     this.meshes = []
     this.resources = new Map()
+    const msaa = typeof devicePixelRatio !== 'undefined' && devicePixelRatio >= 1.75 ? 0 : 2
     this.targets = Array.from(
       { length: 4 },
-      (_, i) => new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false, samples: i === 0 ? 2 : 0 }),
+      (_, i) => new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false, samples: i === 0 ? msaa : 0 }),
     )
+    this.targetPixelW = 0
+    this.targetPixelH = 0
     this.postScene = new THREE.Scene()
     this.postCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
     this.soft = makeShader(shaders.screenVertex, shaders.reduceFragment, {
@@ -294,13 +298,18 @@ export class Renderer {
     this.webgl.setSize(w, h, false)
     const width = Math.ceil(w * dpr),
       height = Math.ceil(h * dpr)
-    this.targets.forEach((target, i) => {
-      const factor = [1, 2, 5, 12][i]
-      target.setSize(Math.ceil(width / factor), Math.ceil(height / factor))
-    })
+    if (width !== this.targetPixelW || height !== this.targetPixelH) {
+      this.targetPixelW = width
+      this.targetPixelH = height
+      this.targets.forEach((target, i) => {
+        const factor = [1, 2, 5, 12][i]
+        target.setSize(Math.max(1, Math.ceil(width / factor)), Math.max(1, Math.ceil(height / factor)))
+      })
+    }
   }
   select(x, y, camera) {
-    this.pick.setFromCamera({ x, y }, camera)
+    this.pickCoords.set(x, y)
+    this.pick.setFromCamera(this.pickCoords, camera)
     return this.pick
       .intersectObjects(this.meshes, false)
       .find(hit => hit.object.visible && hit.object.userData.part.pose.opacity > 0.15)?.object.userData.part

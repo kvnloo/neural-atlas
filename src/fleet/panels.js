@@ -3,39 +3,25 @@ import { wave } from '../charts.js'
 import { esc, num, short, two } from '../model.js'
 import { OUTCOME_META } from './data.js'
 import { voltronLayerLabel } from './graphs.js'
+import { LM_FAMILIES, MODEL_CATALOG, ATLAS_REPOS, catalogById, allNetworkModels } from './catalog.js'
+
+export { LM_FAMILIES, MODEL_CATALOG, ATLAS_REPOS, catalogById, allNetworkModels }
 
 const fmt = n => (n == null ? '—' : Math.round(n).toLocaleString('en-US'))
 
-export const MODEL_CATALOG = [
-  {
-    id: 'voltron',
-    name: 'Voltron-1.3-mini',
-    badge: '24L Hybrid · LIVE',
-    statsHtml:
-      '<span><b>1.99B</b> parameters</span><i></i><span><b>24</b> layers</span><i></i><span><b>13</b> ShortConv</span><i></i><span><b>5</b> Sliding</span><i></i><span><b>6</b> Full Attn</span><i></i><span><b>216k</b> tok/s<span class="optional"> (v6e-4)</span></span>',
-  },
-  {
-    id: 'inkling',
-    name: 'Inkling-2-Mini',
-    badge: '48-Visit Loop',
-    statsHtml:
-      '<span><b>3.2B</b> parameters</span><i></i><span><b>24</b> physical blocks</span><i></i><span><b>48</b> visits (6+12×3+6)</span><i></i><span><b>40</b> sliding · <b>8</b> global</span>',
-  },
-  {
-    id: 'network',
-    name: 'SLM Network',
-    badge: '8 Models · :8749',
-    statsHtml:
-      '<span><b>8</b> active models</span><i></i><span><b>0</b> shared base weights across families</span><i></i><span><b>functional-sr</b> :8749 + <b>engram</b> L1</span>',
-  },
-  {
-    id: 'qwen4',
-    name: 'Qwen4-35B-A3B',
-    badge: '40L MoE · Reference',
-    statsHtml:
-      '<span><b>35B</b> core<span class="optional"> parameters</span></span><i></i><span><b>3B</b> active</span><i></i><span><b>40</b> layers</span><i></i><span><b>256</b> experts<span class="optional"> / layer</span></span>',
-  },
-]
+export function repoButtonsHtml(repos = [], tryCmd = '') {
+  if (!repos?.length && !tryCmd) return ''
+  const links = repos
+    .map(
+      r =>
+        `<a class="atlas-repo-btn" href="${esc(r.url)}" target="_blank" rel="noopener noreferrer"><span>${esc(r.label)}</span>${icon('ExternalLink', 12)}</a>`,
+    )
+    .join('')
+  const copy = tryCmd
+    ? `<button type="button" class="atlas-copy-cmd" data-copy-cmd="${esc(tryCmd)}" title="Copy local run command"><code>${esc(tryCmd)}</code><span class="copy-tag">Copy</span></button>`
+    : ''
+  return `<div class="atlas-repo-row">${links}</div>${copy}`
+}
 
 export const EXAM_ORB_LABELS = {
   ifeval: ['riddle', 'no commas ✓'],
@@ -242,16 +228,22 @@ export function voltronInspector({
     <div class="ins-block">
       <div class="ins-line"><span class="eyebrow">Live Studio network (:8749)</span><span class="note">${live.mode.toUpperCase()}</span></div>
       ${liveBlock}
+    </div>
+    <div class="ins-block">
+      <div class="ins-line"><span class="eyebrow">Try Voltron locally</span><span class="note">Liquid · LFM3</span></div>
+      ${repoButtonsHtml(catalogById('voltron').repos, catalogById('voltron').tryCmd)}
     </div>`
 }
 
 export function inklingInspector({ fleetData, unrolled }) {
   const ink = fleetData.meta.inkling
+  const spec = catalogById('inkling')
   return `<div class="ins-head"><h2>${icon('RefreshCw', 17)}Inkling-2-Mini</h2>
     <button data-action="panel" class="square" aria-label="Hide inspector" title="Hide inspector">${icon('PanelRightClose', 17)}</button></div>
     <div class="ins-block">
-      <div class="ins-line"><span class="eyebrow">Intra-model weight reuse</span><span class="note">2× depth</span></div>
-      <dl class="atlas-kv">
+      <div class="ins-line"><span class="eyebrow">Family · Inkling</span><span class="note">2× depth reuse</span></div>
+      <p class="trace-beat-body">${esc(spec.whySpecial)}</p>
+      <dl class="atlas-kv" style="margin-top:8px">
         <dt>Physical blocks</dt><dd>${ink.uniqueBlocks} unique layers</dd>
         <dt>Unrolled schedule</dt><dd>${ink.prelude} + (${ink.coreEnd - ink.coreStart} × ${ink.corePasses}) + ${ink.epilogue} = ${ink.visits}</dd>
         <dt>Attention mix</dt><dd>${ink.slidingVisits} sliding (w=${ink.slidingWindow}) + ${ink.globalVisits} global</dd>
@@ -266,17 +258,72 @@ export function inklingInspector({ fleetData, unrolled }) {
         <button type="button" class="atlas-row-btn ${!unrolled ? 'active' : ''}" data-inkling-mode="physical"><span>24 Physical Blocks (3× Loop Arcs)</span><span class="mono">weights</span></button>
         <button type="button" class="atlas-row-btn ${unrolled ? 'active' : ''}" data-inkling-mode="unrolled"><span>48 Unrolled Visits</span><span class="mono">compute</span></button>
       </div>
-      <p class="note" style="margin-top:8px">${esc(ink.summary)}</p>
+      <p class="note" style="margin-top:8px">${esc(spec.howItWorks)}</p>
+    </div>
+    <div class="ins-block">
+      <div class="ins-line"><span class="eyebrow">Try & open repos</span><span class="note">Public</span></div>
+      ${repoButtonsHtml(spec.repos, spec.tryCmd)}
+    </div>`
+}
+
+export function familyModelInspector({ spec, weights }) {
+  const siblings = MODEL_CATALOG.filter(m => m.family === spec.family && m.id !== spec.id)
+  const crop = weights
+    ? weights.asWave(weights.derivedCrop((spec.archSpec?.seed || 11) % 23, 32, 16))
+    : new Float32Array(64)
+  return `<div class="ins-head"><h2><span class="fam-dot" style="--fc:${spec.familyColor}"></span>${esc(spec.name)}</h2>
+    <button data-action="panel" class="square" aria-label="Hide inspector" title="Hide inspector">${icon('PanelRightClose', 17)}</button></div>
+    <div class="ins-block">
+      <div class="ins-line"><span class="eyebrow">${esc(spec.familyLabel)}</span><span class="note">${esc(spec.status)}</span></div>
+      <div class="trace-beat-title">${esc(spec.headline)}</div>
+      <p class="trace-beat-body">${esc(spec.whySpecial)}</p>
+    </div>
+    <div class="ins-block">
+      <div class="ins-line"><span class="eyebrow">How it works</span><span class="note">${spec.archSpec?.layers || '—'} layers · d=${spec.archSpec?.dim || '—'}</span></div>
+      <p class="trace-beat-body">${esc(spec.howItWorks)}</p>
+      <div class="vector-preview" style="margin-top:8px">
+        <span class="ins-line"><span class="ins-title">Layer activation profile</span><span class="mini-link">Hold any sheet to inspect</span></span>
+        <span class="wave">${wave(crop, 86)}</span>
+      </div>
+    </div>
+    <div class="ins-block">
+      <div class="ins-line"><span class="eyebrow">Play with this model</span><span class="note">Open repo</span></div>
+      ${repoButtonsHtml(spec.repos, spec.tryCmd)}
+    </div>
+    ${
+      siblings.length
+        ? `<div class="ins-block">
+            <div class="ins-line"><span class="eyebrow">More in ${esc(spec.familyLabel)}</span><span class="note">${siblings.length + 1} models</span></div>
+            <div class="atlas-cart-list">
+              ${siblings
+                .map(
+                  s =>
+                    `<button type="button" class="atlas-row-btn" data-switch-model="${s.id}"><span>${esc(s.name)}</span><span class="mono">${esc(s.badge.split('·')[0].trim())}</span></button>`,
+                )
+                .join('')}
+            </div>
+          </div>`
+        : ''
+    }
+    <div class="ins-block">
+      <button type="button" class="wide-action" data-switch-model="network">Compare all 6 LM families in SLM Network ${icon('Waypoints', 15)}</button>
     </div>`
 }
 
 export function networkInspector({ fleetData, selectedModelId, live }) {
-  const models = fleetData.meta.models
+  const models = allNetworkModels(fleetData)
   const m = models.find(x => x.id === selectedModelId) || models[0]
+  const sizeStr =
+    m.paramsB != null
+      ? `${m.paramsB < 0.01 ? Math.round(m.paramsB * 1e6).toLocaleString('en-US') : m.paramsB < 1 ? Math.round(m.paramsB * 1000) + 'M' : m.paramsB + 'B'} · ${m.sizeGb < 0.05 ? Math.round(m.sizeGb * 1000) + ' MB' : m.sizeGb + ' GB'}`
+      : ''
+  const grouped = LM_FAMILIES.filter(f => f.id !== 'fleet')
+    .map(fam => ({ fam, items: models.filter(x => x.family === fam.id) }))
+    .filter(g => g.items.length)
   return `<div class="ins-head"><h2>${icon('Waypoints', 18)}SLM Network</h2>
     <button data-action="panel" class="square" aria-label="Hide inspector" title="Hide inspector">${icon('PanelRightClose', 17)}</button></div>
     <div class="ins-block">
-      <div class="ins-line"><span class="eyebrow">${esc(m.status)}</span><span class="note">${m.paramsB}B · ${m.sizeGb} GB</span></div>
+      <div class="ins-line"><span class="eyebrow" style="color:${m.familyColor || 'var(--teal)'}">${esc(m.familyLabel || m.status)}</span><span class="note">${esc(sizeStr)}</span></div>
       <div class="current-row"><strong class="focus-token long">${esc(m.name)}</strong></div>
       <dl class="atlas-kv" style="margin-top:6px">
         <dt>Architecture</dt><dd>${esc(m.arch)}</dd>
@@ -286,21 +333,28 @@ export function networkInspector({ fleetData, selectedModelId, live }) {
       </dl>
       ${
         m.atlas
-          ? `<button type="button" class="wide-action" data-switch-model="${m.atlas}" style="margin-top:10px">Open ${esc(m.name)} weight atlas ${icon('ArrowUpRight', 15)}</button>`
+          ? `<button type="button" class="wide-action" data-switch-model="${m.atlas}" style="margin-top:10px">Explore ${esc(m.name)} 3D stack ${icon('ArrowUpRight', 15)}</button>`
           : ''
       }
+      ${m.repos?.length ? `<div style="margin-top:8px">${repoButtonsHtml(m.repos)}</div>` : ''}
     </div>
     <div class="ins-block">
-      <div class="ins-line"><span class="eyebrow">Active fleet (distinct backbones)</span><span class="note">8 models</span></div>
-      <div class="atlas-cart-list">
-        ${models
+      <div class="ins-line"><span class="eyebrow">6 LM families · ${models.length} models</span><span class="note">${live.status?.connected ? 'LIVE :8749' : 'OFFLINE'}</span></div>
+      <div class="atlas-fam-list">
+        ${grouped
           .map(
-            x =>
-              `<button type="button" class="atlas-row-btn ${x.id === m.id ? 'active' : ''}" data-net-model="${x.id}"><span>${esc(x.name)}</span><span class="mono">${x.status}</span></button>`,
+            ({ fam, items }) =>
+              `<div class="atlas-fam-head"><i style="background:${fam.color}"></i><span>${esc(fam.name)}</span></div>` +
+              items
+                .map(
+                  x =>
+                    `<button type="button" class="atlas-row-btn ${x.id === m.id ? 'active' : ''}" data-net-model="${x.id}"><span>${esc(x.name)}</span><span class="mono">${x.status}</span></button>`,
+                )
+                .join(''),
           )
           .join('')}
       </div>
-      <p class="note" style="margin-top:8px">Connected strictly by routing & disagreement escalation fibers through <code>functional-sr :8749</code>${live.status?.connected ? ' (LIVE)' : ''} — zero shared base weights across families.</p>
+      <p class="note" style="margin-top:8px">Connected by routing & disagreement fibers through <code>functional-sr :8749</code> — zero cross-family base weight sharing.</p>
     </div>`
 }
 
@@ -452,6 +506,10 @@ export function traceInspector({
           )
           .join('')}
       </div>
+    </div>
+    <div class="ins-block">
+      <div class="ins-line"><span class="eyebrow">Open repos</span><span class="note">Public</span></div>
+      ${repoButtonsHtml([ATLAS_REPOS.lfm3Mlx, ATLAS_REPOS.z0int, ATLAS_REPOS.soundAtlas, ATLAS_REPOS.atlas])}
     </div>`
 }
 

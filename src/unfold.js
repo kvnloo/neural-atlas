@@ -1,7 +1,8 @@
 import { clamp, N } from './model.js'
 
 export const mix = (a, b, t) => a + (b - a) * t
-export const ease = t => t * t * (3 - 2 * t)
+// C2-continuous quintic smootherstep: zero acceleration jerk at start and finish
+export const ease = t => t * t * t * (t * (t * 6 - 15) + 10)
 export const windowed = (t, a, b) => ease(clamp((t - a) / (b - a), 0, 1))
 
 // The complete decoder and the expanded block live in a single coordinate

@@ -54,6 +54,18 @@
           <button data-view="trace"><i data-icon="Waypoints 17"></i>GCP Trace</button>
         </nav>
         <div class="header-tools">
+          <a
+            id="repo-link"
+            class="text-button repo-nav-btn"
+            href="https://github.com/kvnloo/qwen-atlas"
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Open active model repository on GitHub"
+            aria-label="Open repository"
+          >
+            <i data-icon="ExternalLink 15"></i><span id="repo-link-label">Repo</span>
+          </a>
+          <span class="divider"></span>
           <button class="text-button" data-action="guide" aria-label="Field guide">
             <i data-icon="BookOpen 17"></i><span>Field guide</span>
           </button>
@@ -118,6 +130,7 @@
                     <h1 id="active-model-name">Voltron-1.3-mini</h1>
                     <i data-icon="ChevronDown 18"></i>
                   </button>
+                  <span id="active-family-pill" class="family-pill">Liquid · LFM3</span>
                   <button class="info" title="About this model" aria-label="About model" data-action="about">
                     <i data-icon="Info 16"></i>
                   </button>
@@ -212,7 +225,9 @@
                 <span><i data-icon="Mouse 15"></i>Zoom on a layer to open it</span>
                 <span><i data-icon="MousePointer2 15"></i>Click to inspect</span>
               </div>
-              <div class="touch-hint"><i data-icon="Orbit 15"></i>Hold for info · Pinch to open</div>
+              <div class="touch-hint">
+                <i data-icon="Orbit 15"></i>Hold &amp; glide to inspect · Pinch to open · Double-tap to reset
+              </div>
               <div class="camera">
                 <div class="button-pair">
                   <button class="square" data-action="minus" title="Zoom out (−)" aria-label="Zoom out">

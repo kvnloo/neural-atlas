@@ -7,6 +7,7 @@ import { mathPanel } from './math.js'
 import { vectorPanel, probabilitiesPanel } from './probes.js'
 import { attentionPanel, expertPanel, residualPanel, plePanel } from './layers.js'
 import { aboutPanel, guidePanel, settingsPanel } from './guide.js'
+import { haptic, getSoundFeel, setSoundFeel } from './fleet/haptics.js'
 
 const pages = {
   flow: flowPanel,
@@ -133,19 +134,34 @@ export function makeDialog({ scene, playing, seek, read, navigate, choose }) {
       return
     }
     if (data.toggle) {
-      if (data.toggle === 'labels') scene.setLabels(!scene.showLabels)
+      if (data.toggle === 'labels') {
+        scene.setLabels(!scene.showLabels)
+        haptic(scene.showLabels ? 'keep' : 'release')
+        button.setAttribute('aria-checked', scene.showLabels)
+        return
+      }
       if (data.toggle === 'reduce') {
         scene.reduce = !scene.reduce
         scene.dirty = true
+        haptic(scene.reduce ? 'keep' : 'release')
+        button.setAttribute('aria-checked', scene.reduce)
+        return
+      }
+      if (data.toggle === 'sound') {
+        const next = !getSoundFeel()
+        setSoundFeel(next)
+        haptic(next ? 'keep' : 'release')
+        button.setAttribute('aria-checked', next)
+        return
       }
       if (data.toggle === 'theme') {
         const next = document.documentElement.dataset.theme === 'living-night' ? '' : 'living-night'
         if (next) document.documentElement.dataset.theme = next
         else delete document.documentElement.dataset.theme
+        haptic(next ? 'keep' : 'release')
         button.setAttribute('aria-checked', next === 'living-night')
         return
       }
-      button.setAttribute('aria-checked', data.toggle === 'labels' ? scene.showLabels : scene.reduce)
       return
     }
     for (const [attr, field] of Object.entries({

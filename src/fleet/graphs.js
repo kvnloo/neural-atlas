@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { palette, rgb } from '../network.js'
 import { short, two, num } from '../model.js'
 import { OUTCOME_META } from './data.js'
+import { allNetworkModels } from './catalog.js'
 
 const { mint, cyan, blue, indigo, violet, pink, gold, amber } = palette
 
@@ -878,21 +879,181 @@ export function makeInklingModelGraph(fleetData, weights, { unrolled = false } =
 }
 
 /**
- * 4. SLM Network (8 Active Models around functional-sr :8749)
- *    EVERY model is rendered as a genuine luminous miniature Neural-Atlas weight-matrix stack
- *    (ZERO matte cubes/cylinders/donuts!), connected ONLY by silky additive routing fibers!
+ * 3b. Parametric LM Family Architecture Graph (HobbyLM-Embed-140M, HobbyLM-1B, CUA-S1,
+ *     ZAYA1-8B, Qwen2.5-0.5B, Qwen3.5-4B, Qwen3.8-27B) — luminous Neural Atlas plates +
+ *     silky Bezier fiber bundles + educational per-layer tooltips.
+ */
+export function makeFamilyModelGraph(spec, weights) {
+  const a = spec.archSpec
+  const b = makeBuilder(a.seed || 6400)
+  const N = a.layers
+  const isTiny = N <= 4
+
+  const startX = isTiny ? -8.4 : -11.2
+  const embedX = isTiny ? -5.3 : -8.45
+  const outX = isTiny ? 5.3 : 8.45
+  const endX = isTiny ? 8.4 : 11.2
+
+  const start = b.token('token', startX, a.colA, -0.05)
+  start.explain = {
+    eyebrow: spec.familyLabel,
+    meta: spec.badge,
+    title: `${spec.name} · ${a.inLabel || 'Input'}`,
+    body: spec.whySpecial,
+    stat: spec.headline,
+  }
+
+  const embed = b.plate('embed', embedX, 0, 0, isTiny ? 3.8 : 4.55, isTiny ? 2.15 : 2.5, a.colA, {
+    w: 0.17,
+    cols: 24,
+    rows: 48,
+    t: 0.02,
+    cover: true,
+    weights: weights?.derivedCrop((a.seed % 17) + 1, 48, 24),
+    explain: {
+      eyebrow: `${spec.familyLabel} · Entry`,
+      meta: `d = ${a.dim}`,
+      title: a.embedTitle || 'Embedding',
+      body: spec.howItWorks,
+      stat: `${N} layers · ${spec.name}`,
+    },
+  })
+
+  const output = b.plate('output', outX, 0, 0, isTiny ? 3.8 : 4.55, isTiny ? 2.15 : 2.5, gold, {
+    w: 0.17,
+    cols: 24,
+    rows: 48,
+    t: 0.98,
+    cover: true,
+    weights: weights?.derivedCrop((a.seed % 19) + 2, 48, 24),
+    explain: {
+      eyebrow: `${spec.familyLabel} · Readout`,
+      meta: spec.status,
+      title: a.outTitle || 'LM head',
+      body: spec.whySpecial,
+      stat: `Try locally: ${spec.tryCmd}`,
+    },
+  })
+
+  const end = b.token('next', endX, gold, 1.05)
+  end.explain = {
+    eyebrow: spec.familyLabel,
+    meta: spec.name,
+    title: a.outLabel || 'Next token',
+    body: spec.howItWorks,
+    stat: spec.badge,
+  }
+
+  const layers = []
+  const spanHalf = isTiny ? 1.85 : 6.1
+  for (let i = 0; i < N; i++) {
+    const f = N === 1 ? 0.5 : i / (N - 1)
+    const x = -spanHalf + f * (spanHalf * 2)
+    const kind = a.kindAt(i)
+    const accent = kind === 'full' || kind === 'option' || (kind === 'moe' && i % 4 === 0)
+    const col = accent ? blend(a.colB, a.accent, 0.45) : blend(a.colA, a.colB, f)
+    const h = isTiny ? 4.4 : accent ? 5.95 : 5.55
+    const d = isTiny ? 2.2 : accent ? 2.5 : 2.25
+    const face = b.plate('layer-' + (i + 1), x, 0, 0, h, d, col, {
+      cols: N > 28 ? 18 : 24,
+      rows: N > 28 ? 36 : 48,
+      w: N > 28 ? 0.026 : isTiny ? 0.14 : 0.044,
+      opacity: accent ? 0.96 : 0.72,
+      layer: i + 1,
+      t: 0.08 + f * 0.84,
+      dense: accent,
+      kind,
+      weights: weights?.derivedCrop((a.seed % 11) + i + 5, N > 28 ? 36 : 48, N > 28 ? 18 : 24),
+      explain: {
+        eyebrow: `${spec.familyLabel} · Layer ${two(i + 1)} / ${N}`,
+        meta: spec.name,
+        title: a.labelAt(i),
+        body: a.bodyAt(i),
+        stat: a.statAt(i),
+      },
+    })
+    layers.push(face)
+  }
+
+  b.bundle(start, embed, isTiny ? 96 : 132, { alpha: 0.27, spread: 0.26, cross: 0.88 })
+  b.bundle(embed, layers[0], isTiny ? 140 : 200, {
+    alpha: 0.22,
+    from: a.colA,
+    to: layers[0].color,
+    spread: 0.4,
+    cross: 0.6,
+  })
+  for (let i = 0; i < N - 1; i++) {
+    const gap = layers[i].dense || layers[i + 1].dense
+    b.bundle(layers[i], layers[i + 1], isTiny ? 96 : N > 28 ? 12 : gap ? 44 : 20, {
+      alpha: isTiny ? 0.25 : N > 28 ? 0.14 : 0.18,
+      cross: isTiny ? 0.42 : 0.16,
+      direct: !isTiny,
+      spread: isTiny ? 0.22 : N > 28 ? 0.03 : 0.08,
+      spark: isTiny ? 0.35 : N > 28 ? 0.09 : 0.16,
+    })
+  }
+  b.bundle(layers[N - 1], output, isTiny ? 140 : 200, {
+    alpha: 0.22,
+    from: layers[N - 1].color,
+    to: gold,
+    spread: 0.4,
+    cross: 0.6,
+  })
+  b.bundle(output, end, isTiny ? 96 : 132, { alpha: 0.27, spread: 0.26, cross: 0.88 })
+
+  // Subtle top residual bypass fibers so learners see skip-connections visually
+  if (N >= 2) {
+    b.bypass(layers[0], layers[N - 1], 1, isTiny ? 3 : 4, a.accent, isTiny ? 3.2 : 4.25)
+  }
+
+  b.label(start, a.inLabel || 'Input', '', -1, { token: 'input', length: 40 })
+  b.label(embed, a.embedTitle || 'Embedding', '', 1, { length: 38 })
+  b.label(layers[Math.floor(N / 2)], spec.familyLabel, `× ${N}`, 1, {
+    length: 44,
+    color: a.colB,
+    id: 'stack',
+    x: 0,
+  })
+  b.label(output, a.outTitle || 'LM head', '', 1, { length: 38 })
+  for (const hl of a.highlights || []) {
+    const target = layers[Math.min(N - 1, Math.max(0, hl.idx))]
+    if (target) b.label(target, hl.title, hl.sub, hl.side, { length: 34, color: hl.color })
+  }
+  b.label(end, a.outLabel || 'Next token', '', -1, { token: 'output', length: 40 })
+
+  return {
+    nodes: b.nodes,
+    plates: b.plates,
+    cables: b.cables,
+    labels: b.labels,
+    dots: b.dots,
+    mode: 'model',
+    layer: 1,
+    layerCount: N,
+    staticLayout: true,
+    hasCustomWeights: true,
+    fitScale: isTiny ? (w, h) => Math.max(10, Math.min((w - 80) / 18.5, (h - 70) / 9.2)) : null,
+  }
+}
+
+/**
+ * 4. SLM Network (11 Active Models across 6 LM Families around functional-sr :8749)
+ *    EVERY model is rendered as a genuine luminous miniature Neural-Atlas weight-matrix stack,
+ *    grouped cleanly by LM family with silky additive routing fibers!
  */
 export function makeSLMNetworkGraph(fleetData, weights, selectedId = 'voltron-1.3') {
   const b = makeBuilder(5510)
+  const models = allNetworkModels(fleetData)
 
   // Central functional-sr :8749 router luminous orb + crystalline routing plate
   const hub = b.token('hub', 0, mint, 0.5, 0, 0)
   hub.explain = {
-    eyebrow: 'Studio Loopback Router',
+    eyebrow: 'Studio Loopback Router · 6 LM Families',
     meta: '127.0.0.1:8749',
     title: 'functional-sr · engram L1',
-    body: 'Routes live requests across independent SLMs via Known-State Shield, semantic retrieval, and disagreement escalation. Zero base-weight sharing across distinct model families.',
-    stat: 'Connect live bridge (npm run rt) for live p50/p99',
+    body: 'Routes live requests across 11 independent models from 6 LM families via Known-State Shield, HobbyLM semantic retrieval, CUA-S1 GUI gating, and disagreement escalation. Zero cross-family weight sharing.',
+    stat: 'Tap any glowing model stack to inspect or open its 3D architecture',
   }
   const hubPlate = b.plate('hub-plate', 0, 0, 0, 1.45, 1.25, mint, {
     w: 0.04,
@@ -903,118 +1064,169 @@ export function makeSLMNetworkGraph(fleetData, weights, selectedId = 'voltron-1.
     weights: weights?.layerGate(2),
     explain: hub.explain,
   })
-  b.label(hubPlate, 'functional-sr :8749', 'engram L1', -1, { color: mint, length: 28 })
+  b.label(hubPlate, 'functional-sr :8749', '6 families · L1', -1, { color: mint, length: 28 })
 
   const placements = [
-    {
-      id: 'voltron-1.3',
-      x: 0,
-      y: 3.35,
-      z: 0.2,
-      sheets: 7,
-      h: 1.95,
-      d: 1.35,
-      colA: mint,
-      colB: violet,
-      side: 1,
-    },
+    // Top arc: Liquid · LFM3 & Inkling
     {
       id: 'voltron-1.2',
-      x: -5.2,
-      y: 3.15,
-      z: -0.3,
+      x: -5.3,
+      y: 3.45,
+      z: -0.25,
       sheets: 5,
-      h: 1.5,
-      d: 1.05,
+      h: 1.45,
+      d: 1.0,
       colA: mint,
       colB: cyan,
       side: 1,
+      tag: '1.99B',
+    },
+    {
+      id: 'voltron-1.3',
+      x: -0.4,
+      y: 3.75,
+      z: 0.2,
+      sheets: 7,
+      h: 1.9,
+      d: 1.32,
+      colA: mint,
+      colB: violet,
+      side: 1,
+      tag: '1.99B',
     },
     {
       id: 'inkling-2',
-      x: 5.5,
-      y: 2.35,
+      x: 4.8,
+      y: 3.35,
       z: 0.2,
       sheets: 6,
-      h: 1.75,
-      d: 1.2,
+      h: 1.7,
+      d: 1.18,
       colA: cyan,
       colB: pink,
       side: 1,
       loop: true,
+      tag: '3.2B',
     },
+    // Left flank: HobbyLM (Fuel Labs) & CUA-S1
     {
       id: 'hobbylm-140m',
-      x: -7.5,
-      y: 0.2,
-      z: 0.1,
+      x: -8.3,
+      y: 1.3,
+      z: 0.15,
       sheets: 4,
-      h: 1.2,
-      d: 0.9,
-      colA: mint,
+      h: 1.15,
+      d: 0.88,
+      colA: '#4fd69a',
       colB: cyan,
-      side: -1,
+      side: 1,
+      tag: '140M',
     },
     {
-      id: 'zaya',
-      x: 7.4,
-      y: -0.5,
-      z: -0.2,
-      sheets: 4,
-      h: 1.35,
-      d: 1.0,
-      colA: gold,
-      colB: amber,
+      id: 'hobbylm-1b',
+      x: -8.2,
+      y: -1.4,
+      z: 0.15,
+      sheets: 5,
+      h: 1.32,
+      d: 0.96,
+      colA: '#4fd69a',
+      colB: blue,
       side: -1,
+      tag: '1.0B',
+    },
+    {
+      id: 'cua-s1',
+      x: -4.55,
+      y: 1.05,
+      z: 0.35,
+      sheets: 2,
+      h: 0.96,
+      d: 0.78,
+      colA: '#ff9c59',
+      colB: gold,
+      side: 1,
+      tag: '706K',
+    },
+    // Right flank: Zyphra · ZAYA
+    {
+      id: 'zaya',
+      x: 8.2,
+      y: 0.35,
+      z: -0.1,
+      sheets: 5,
+      h: 1.52,
+      d: 1.08,
+      colA: '#ff7aa8',
+      colB: violet,
+      side: 1,
       ghost: true,
+      tag: '8.3B',
+    },
+    // Bottom arc: Qwen · Alibaba (0.5B -> 4B -> 27B -> 35B)
+    {
+      id: 'qwen-0.5b',
+      x: -5.8,
+      y: -3.55,
+      z: 0.15,
+      sheets: 4,
+      h: 1.18,
+      d: 0.9,
+      colA: '#6ea8ff',
+      colB: indigo,
+      side: -1,
+      tag: '0.5B',
     },
     {
       id: 'qwen3.5-4b',
-      x: -5.4,
-      y: -3.1,
+      x: -1.8,
+      y: -3.7,
       z: 0.2,
       sheets: 5,
-      h: 1.55,
-      d: 1.15,
+      h: 1.5,
+      d: 1.1,
       colA: blue,
       colB: violet,
       side: -1,
+      tag: '4.2B',
     },
     {
       id: 'qwen3.8-27b',
-      x: 0,
-      y: -3.65,
+      x: 2.5,
+      y: -3.7,
       z: 0.2,
       sheets: 6,
-      h: 1.85,
-      d: 1.3,
+      h: 1.8,
+      d: 1.25,
       colA: indigo,
       colB: pink,
       side: -1,
+      tag: '27B',
     },
     {
       id: 'qwen4-35b',
-      x: 5.4,
-      y: -3.1,
+      x: 6.7,
+      y: -3.35,
       z: 0.2,
       sheets: 7,
-      h: 1.95,
-      d: 1.35,
+      h: 1.9,
+      d: 1.3,
       colA: violet,
       colB: pink,
       side: -1,
+      tag: '35B',
     },
   ]
 
   const anchors = new Map()
   placements.forEach((pl, mIdx) => {
-    const m = fleetData.meta.models.find(x => x.id === pl.id)
+    const m = models.find(x => x.id === pl.id)
     if (!m) return
     const selected = pl.id === selectedId
     const stackPlates = []
-    const span = (pl.sheets - 1) * 0.24
+    const span = (pl.sheets - 1) * 0.22
     for (let s = 0; s < pl.sheets; s++) {
-      const sx = pl.x - span / 2 + s * 0.24
+      const sx = pl.x - span / 2 + s * 0.22
       const frac = s / Math.max(1, pl.sheets - 1)
       const col = blend(pl.colA, pl.colB, frac)
       const p = b.plate(
@@ -1029,13 +1241,13 @@ export function makeSLMNetworkGraph(fleetData, weights, selectedId = 'voltron-1.
           w: 0.032,
           cols: 16,
           rows: 24,
-          opacity: pl.ghost ? 0.34 : selected ? 0.98 : 0.82,
-          t: 0.2 + mIdx * 0.08,
+          opacity: pl.ghost ? 0.52 : selected ? 0.98 : 0.82,
+          t: 0.14 + mIdx * 0.07,
           weights:
             m.id === 'voltron-1.3' ? weights?.layerSub(s * 3, 0) : weights?.derivedCrop(mIdx * 7 + s, 24, 16),
           explain: {
-            eyebrow: `${m.status} · ${m.paramsB}B`,
-            meta: `${m.sizeGb} GB`,
+            eyebrow: `${m.familyLabel || 'SLM'} · ${m.status}`,
+            meta: pl.tag,
             title: m.name,
             body: `${m.arch}. ${m.reuse}.`,
             stat: m.speed,
@@ -1045,8 +1257,8 @@ export function makeSLMNetworkGraph(fleetData, weights, selectedId = 'voltron-1.
       stackPlates.push(p)
     }
     for (let s = 0; s < stackPlates.length - 1; s++) {
-      b.bundle(stackPlates[s], stackPlates[s + 1], 7, {
-        alpha: pl.ghost ? 0.1 : 0.22,
+      b.bundle(stackPlates[s], stackPlates[s + 1], 6, {
+        alpha: pl.ghost ? 0.12 : 0.22,
         spread: 0.05,
         cross: 0.25,
         direct: true,
@@ -1054,24 +1266,24 @@ export function makeSLMNetworkGraph(fleetData, weights, selectedId = 'voltron-1.
       })
     }
     if (pl.loop) {
-      b.loopArc(stackPlates[stackPlates.length - 1], stackPlates[0], pl.y + pl.h * 0.85, gold, 8)
+      b.loopArc(stackPlates[stackPlates.length - 1], stackPlates[0], pl.y + pl.h * 0.82, gold, 8)
     }
     const centerPlate = stackPlates[Math.floor(stackPlates.length / 2)]
     anchors.set(m.id, centerPlate)
-    b.label(centerPlate, m.name, `${m.paramsB}B`, pl.side, {
+    b.label(centerPlate, m.name.replace(' (Nano & 4B)', ''), pl.tag, pl.side, {
       color: selected ? mint : pl.colA,
-      length: 26,
+      length: 25,
       id: `model:${m.id}`,
     })
 
     // Fine additive fiber-optic routing curve from functional-sr :8749 to this model stack
-    const strands = selected ? 10 : pl.ghost ? 3 : 6
+    const strands = selected ? 10 : pl.ghost ? 4 : 5
     for (let k = 0; k < strands; k++) {
       const a = [0, 0, 0]
       const d = [pl.x + (k - strands / 2) * 0.06, pl.y, pl.z]
       const mx = pl.x * 0.5 + b.between(-0.4, 0.4)
       const my = pl.y * 0.5 + b.between(-0.35, 0.35)
-      const mz = 0.75 + b.between(-0.25, 0.25)
+      const mz = 0.72 + b.between(-0.22, 0.22)
       b.wire(
         hub,
         centerPlate,
@@ -1081,7 +1293,7 @@ export function makeSLMNetworkGraph(fleetData, weights, selectedId = 'voltron-1.
         d,
         mint,
         pl.colA,
-        pl.ghost ? 0.1 : selected ? 0.36 : 0.2,
+        pl.ghost ? 0.14 : selected ? 0.36 : 0.18,
         b.between(0.14, 0.3),
         0.1,
         0.9,
@@ -1100,8 +1312,8 @@ export function makeSLMNetworkGraph(fleetData, weights, selectedId = 'voltron-1.
         vAnchor,
         iAnchor,
         [vAnchor.x + 0.8, vAnchor.y, oz],
-        [2.2, 4.35 + oz * 0.4, 0.9 + oz],
-        [4.1, 3.85 + oz * 0.4, 0.9 + oz],
+        [1.5, 4.65 + oz * 0.35, 0.9 + oz],
+        [3.3, 4.35 + oz * 0.35, 0.9 + oz],
         [iAnchor.x - 0.6, iAnchor.y, oz],
         gold,
         amber,
@@ -1110,6 +1322,30 @@ export function makeSLMNetworkGraph(fleetData, weights, selectedId = 'voltron-1.
         0.2,
         0.85,
         true,
+      )
+    }
+  }
+
+  // Amber LoRA adapter link: CUA-S1-4B rides frozen Qwen3.5-4B backbone
+  const cuaAnchor = anchors.get('cua-s1')
+  const q4bAnchor = anchors.get('qwen3.5-4b')
+  if (cuaAnchor && q4bAnchor) {
+    for (let k = 0; k < 5; k++) {
+      const oz = (k - 2) * 0.08
+      b.wire(
+        cuaAnchor,
+        q4bAnchor,
+        [cuaAnchor.x, cuaAnchor.y - 0.4, oz],
+        [cuaAnchor.x + 0.4, -1.9, 0.6 + oz],
+        [q4bAnchor.x - 0.7, -2.5, 0.6 + oz],
+        [q4bAnchor.x, q4bAnchor.y + 0.6, oz],
+        '#ff9c59',
+        '#6ea8ff',
+        0.26,
+        0.2 + k * 0.02,
+        0.3,
+        0.75,
+        k % 2 === 0,
       )
     }
   }
@@ -1125,7 +1361,7 @@ export function makeSLMNetworkGraph(fleetData, weights, selectedId = 'voltron-1.
     layerCount: 0,
     staticLayout: true,
     hasCustomWeights: true,
-    fitScale: (w, h) => Math.max(8, Math.min((w - 70) / 18.8, (h - 60) / 10.6)),
+    fitScale: (w, h) => Math.max(8, Math.min((w - 64) / 21.2, (h - 56) / 11.4)),
   }
 }
 
