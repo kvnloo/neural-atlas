@@ -3,6 +3,7 @@ import { icon } from './icons.js'
 import { examples, esc, NAMES, two, N, A, sparse, FINAL, STAGES } from './model.js'
 
 import { MODEL_CATALOG, LM_FAMILIES, catalogById } from './fleet/panels.js'
+import { RAM_TIERS, crownModelIdsForTier, minResidentGbForModel, stampSummary } from './fleet/community.js'
 import { buildSharePayload } from './fleet/share.js'
 import { haptic } from './fleet/haptics.js'
 
@@ -23,6 +24,7 @@ export function attachMenus({
   onSelectLayer,
   onTraceChapter,
   onShare,
+  onRamTier,
   fleetData,
 }) {
   const el = document.querySelector('#popover')
@@ -141,17 +143,43 @@ export function attachMenus({
           )
           .join('')
         break
-      case 'models':
-        title = 'Select model · 6 LM families'
-        body = LM_FAMILIES.map(fam => {
-          const items = MODEL_CATALOG.filter(m => m.family === fam.id)
-          if (!items.length) return ''
-          return (
-            `<div class="pop-fam-head"><i style="background:${fam.color}"></i><span>${esc(fam.name)}</span></div>` +
-            items.map(m => option(m.id, m.name, state.activeModel === m.id, m.badge)).join('')
-          )
-        }).join('')
+      case 'models': {
+        const activeTierId = state.ramTier || 'all'
+        const activeTier = RAM_TIERS.find(t => t.id === activeTierId) || RAM_TIERS[0]
+        const crowns = crownModelIdsForTier(activeTier.gb)
+        const stSum = stampSummary(state.stamps)
+        title = `Select model · ${stSum.exploredModels}/${stSum.totalModels} explored`
+        const tierBar =
+          `<div class="pop-tier-bar" role="group" aria-label="Filter by RAM budget">` +
+          RAM_TIERS.map(
+            t =>
+              `<button type="button" class="pop-tier-btn ${t.id === activeTierId ? 'active' : ''}" data-ram-tier="${t.id}" aria-pressed="${t.id === activeTierId}">${t.label}</button>`,
+          ).join('') +
+          `</div>`
+        body =
+          tierBar +
+          LM_FAMILIES.map(fam => {
+            const items = MODEL_CATALOG.filter(m => m.family === fam.id)
+            if (!items.length) return ''
+            return (
+              `<div class="pop-fam-head"><i style="background:${fam.color}"></i><span>${esc(fam.name)}</span></div>` +
+              items
+                .map(m => {
+                  const minGb = minResidentGbForModel(m)
+                  const exceeds = activeTier.gb != null && minGb != null && minGb > activeTier.gb
+                  const hasCrown = crowns.has(m.id)
+                  const stamped = stSum.stampedModels.has(m.id)
+                  const active = state.activeModel === m.id
+                  const note = hasCrown
+                    ? `${activeTier.gb ? activeTier.label + ' crown' : 'Pareto crown'} · ${m.badge}`
+                    : m.badge
+                  return `<button data-val="${m.id}" class="${active ? 'active' : ''}${exceeds ? ' is-dim' : ''}${hasCrown ? ' has-crown' : ''}" aria-pressed="${active}"><span>${stamped ? '<i class="stamp-dot" title="Field-stamped"></i>' : ''}${esc(m.name)}${hasCrown ? '<b class="crown-mark" title="Best verified score in this RAM tier">◆</b>' : ''}<small>${esc(note)}</small></span>${active ? icon('Check', 15) : ''}</button>`
+                })
+                .join('')
+            )
+          }).join('')
         break
+      }
       case 'lora':
         title = 'Shared-backbone LoRA (W + ΔW)'
         body = option(
@@ -239,6 +267,17 @@ export function attachMenus({
     el.scrollTop = Math.max(0, selected.offsetTop - el.clientHeight / 2)
   }
   el.addEventListener('click', e => {
+    const tierBtn = e.target.closest('[data-ram-tier]')
+    if (tierBtn && trigger?.dataset?.popup === 'models') {
+      haptic('detent')
+      const nextTier = tierBtn.dataset.ramTier
+      onRamTier?.(nextTier)
+      // Re-render model picker popover in-place without closing so RAM budget exploration feels instant!
+      const anchor = trigger
+      trigger = null
+      open(anchor)
+      return
+    }
     const btn = e.target.closest('[data-val]')
     if (!btn || !trigger) return
     const val = btn.dataset.val

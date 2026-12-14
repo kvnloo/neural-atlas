@@ -187,7 +187,44 @@ try {
     await page.waitForTimeout(450)
   }
 
-  // 4b. Test direct Deep Links including Level-3 component deep link (#voltron/layer/3/proj-0, #cua-s1/layer/2/memory)!
+  // 4b. Test direct Deep Links including @shinboson LookAtMyQuant (#c/inkling-lookatmyquant), Leaderboard (#leaderboard/1gb), and Level-3 component!
+  await page.evaluate(() => {
+    location.hash = '#c/inkling-lookatmyquant'
+  })
+  await page.waitForTimeout(700)
+  assert.equal((await page.locator('#active-model-name').innerText()).trim(), 'Inkling-2-Mini')
+  assert.ok((await page.locator('#active-model-stats').innerText()).includes('617.6 MB'))
+  assert.ok((await page.locator('#inspector').innerText()).includes('@shinboson'))
+  assert.ok((await page.locator('#inspector').innerText()).includes('95.7%'))
+  assert.equal(await page.locator('.bt-card.is-active').count(), 1)
+  await page.screenshot({ path: `${outDir}/04d-shinboson-lookatmyquant-1440.png` })
+
+  // Switch LookAtMyQuant memory preset to 1.62 GB live and confirm stats update!
+  await page.locator('[data-bt-tier="1.6gb"]').click()
+  await page.waitForTimeout(250)
+  assert.ok((await page.locator('#active-model-stats').innerText()).includes('1.62'))
+
+  // Test Leaderboard + <= 1 GB Pareto Crown!
+  await page.evaluate(() => {
+    location.hash = '#leaderboard/1gb'
+  })
+  await page.waitForTimeout(550)
+  assert.equal((await page.locator('#active-model-name').innerText()).trim(), 'SLM Network')
+  assert.ok((await page.locator('.crown-spotlight').innerText()).includes('LookAtMyQuant'))
+  await page.screenshot({ path: `${outDir}/04e-leaderboard-1gb-crown-1440.png` })
+
+  // Test RAM-tier Pareto Crown directly inside #model-picker dropdown!
+  await page.locator('#model-picker').click()
+  await page.waitForTimeout(160)
+  assert.equal(await page.locator('#popover .pop-tier-btn[data-ram-tier="1gb"].active').count(), 1)
+  assert.ok(
+    (await page.locator('#popover button[data-val="inkling"]').innerText()).includes('◆'),
+    'Expected Inkling-2-Mini to display ◆ <=1 GB Pareto Crown in model picker',
+  )
+  await page.locator('#popover [data-ram-tier="all"]').click()
+  await page.waitForTimeout(160)
+  await page.keyboard.press('Escape')
+
   await page.evaluate(() => {
     location.hash = '#cua-s1/layer/2/memory'
   })

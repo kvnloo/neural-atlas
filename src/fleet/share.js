@@ -1,6 +1,7 @@
 // Share payload builder & privacy-first visitor counter client.
 // Strictly zero network requests on file:// or local loopback previews.
 import { catalogById } from './catalog.js'
+import { breakthroughBySlug, RAM_TIERS } from './community.js'
 import { serializeRoute } from './routes.js'
 import { two } from '../model.js'
 
@@ -32,19 +33,35 @@ export function buildSharePayload(
         ? `Inspect real GCP Spot TPU eval item #${(state.traceSelectedItem + 1).toLocaleString('en-US')} / 10,209 on Voltron-1.3-mini`
         : `Replay the full 10,209-item Voltron GCP Spot TPU trace (${state.traceFrontier.toFixed(1)}s · 216k tok/s peak)`
   } else if (state.activeModel === 'network') {
-    title = 'Neural Atlas · 6-Family SLM Network'
-    text = 'Explore 11 SLMs across 6 model families routed in 3D'
+    if (state.sheetTab === 'fleet') {
+      const tier = RAM_TIERS.find(t => t.id === state.ramTier)
+      title =
+        tier && tier.gb
+          ? `Neural Atlas · SLM Leaderboard (${tier.label})`
+          : 'Neural Atlas · SLM Benchmark Leaderboard'
+      text =
+        tier && tier.gb
+          ? `Best verified open SLMs fitting in ${tier.label} RAM on Neural Atlas`
+          : 'Compare community SLM breakthroughs & verified benchmarks by hardware tier in 3D'
+    } else {
+      title = 'Neural Atlas · 6-Family SLM Network'
+      text = 'Explore 11 SLMs across 6 model families routed in 3D'
+    }
   } else if (state.view === 'scale') {
     title = `Neural Atlas · ${cat.name} Parameter Map`
     text = `Inspect exact weight distribution for ${cat.name}`
   } else {
+    const bt = state.activeBreakthrough ? breakthroughBySlug(state.activeBreakthrough) : null
     const l =
       state.activeModel === 'voltron'
         ? state.voltronStage
         : state.activeModel === 'qwen4'
           ? state.cursor
           : state.sel?.layer
-    if (state.view === 'layer' && l >= 1) {
+    if (bt && bt.modelId === state.activeModel && state.view === 'model') {
+      title = `${cat.name} · ${bt.creator} ${bt.title}`
+      text = `Explore ${bt.creator}’s ${bt.title} on ${cat.name} (${bt.deltaPill}) in interactive 3D`
+    } else if (state.view === 'layer' && l >= 1) {
       title = `${cat.name} · Layer ${two(l)} in 3D`
       text = `Inspect ${cat.name} Layer ${two(l)}${state.sel?.part ? ` (${state.sel.part})` : ''} unfolded in interactive 3D`
     } else if (state.activeModel === 'voltron' && (state.cartridge >= 0 || state.showAudio)) {

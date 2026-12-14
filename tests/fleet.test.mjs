@@ -19,6 +19,18 @@ import {
   snapOnSelect,
 } from '../src/fleet/sheet.js'
 import { componentsForLayer, findComponent, cropStats, cellInfoAt } from '../src/fleet/components.js'
+import {
+  COMMUNITY_BREAKTHROUGHS,
+  LEADERBOARD_ROWS,
+  RAM_TIERS,
+  breakthroughBySlug,
+  breakthroughsForModel,
+  commandForBreakthrough,
+  minResidentGbForModel,
+  paretoCrownsForTier,
+  recordStamp,
+  stampSummary,
+} from '../src/fleet/community.js'
 import { parseRoute, serializeRoute, EXPERIMENT_PRESETS } from '../src/fleet/routes.js'
 import {
   buildSharePayload,
@@ -514,4 +526,246 @@ test('Level-3 component metadata covers every 3D plate across Voltron, Inkling, 
       assert.equal(c.realWeights, false, `${id} must honestly label config schematic provenance`)
     }
   }
+})
+
+test('community breakthroughs, creator deep links (#c/...), Pareto Crowns, and Field Stamps stay honest & task-isolated', () => {
+  // Verify @shinboson LookAtMyQuant breakthrough exact metadata & route round-trip
+  const lamq = breakthroughBySlug('inkling-lookatmyquant')
+  assert.ok(lamq, 'missing @shinboson Inkling LookAtMyQuant breakthrough')
+  assert.equal(lamq.creator, '@shinboson')
+  assert.equal(lamq.minGb, 0.62)
+  assert.equal(lamq.tiers.length, 4)
+  assert.ok(lamq.links.some(l => l.url.includes('shinmegamiboson/Inkling-2-Mini-LookAtMyQuant-0.6-8.7GB')))
+  assert.ok(lamq.links.some(l => l.url.includes('x.com/shinboson/status/2132185216613540127')))
+
+  // Every breakthrough points to a valid catalog model & public HTTPS links with provenance + harness
+  for (const bt of COMMUNITY_BREAKTHROUGHS) {
+    assert.ok(catalogById(bt.modelId), `invalid modelId ${bt.modelId}`)
+    assert.ok(bt.harness && bt.provenance && bt.retrieved)
+    assert.ok(bt.links.length >= 1)
+    for (const l of bt.links) assert.match(l.url, /^https:\/\//)
+  }
+
+  // Deep link #c/inkling-lookatmyquant and #inkling/breakthrough/lookatmyquant parse cleanly
+  const rShort = parseRoute('#c/inkling-lookatmyquant', { meta })
+  assert.equal(rShort.model, 'inkling')
+  assert.equal(rShort.breakthrough, 'inkling-lookatmyquant')
+  assert.equal(rShort.tab, 'bench')
+  assert.equal(rShort.snap, 'half')
+
+  const rLong = parseRoute('#inkling/breakthrough/lookatmyquant', { meta })
+  assert.equal(rLong.model, 'inkling')
+  assert.equal(rLong.breakthrough, 'inkling-lookatmyquant')
+
+  const ser = serializeRoute(
+    {
+      activeModel: 'inkling',
+      view: 'model',
+      inklingUnrolled: false,
+      activeBreakthrough: 'inkling-lookatmyquant',
+      btTier: '0.6gb',
+      sheetTab: 'bench',
+      sheetSnap: 'half',
+    },
+    { meta },
+  )
+  assert.equal(ser, '#c/inkling-lookatmyquant')
+
+  // Hardware-tier Pareto Crown: at <=1 GB, @shinboson LookAtMyQuant (0.62 GB) takes Reasoning crown!
+  assert.equal(minResidentGbForModel(catalogById('inkling')), 0.62)
+  const crowns1g = paretoCrownsForTier(1.0)
+  assert.equal(crowns1g.reasoning.id, 'inkling-lookatmyquant')
+  assert.equal(crowns1g.specialists.modelId, 'hobbylm-embed')
+
+  // Strict task-class separation: Embedders & GUI never appear in Reasoning leaderboard
+  assert.equal(
+    LEADERBOARD_ROWS.reasoning.some(r => r.modelId === 'hobbylm-embed' || r.modelId === 'cua-s1'),
+    false,
+  )
+  assert.equal(RAM_TIERS.length, 5)
+
+  // Field Stamps persist cleanly without popups
+  const map = new Map()
+  const store = { getItem: k => map.get(k) ?? null, setItem: (k, v) => map.set(k, String(v)) }
+  recordStamp({ modelId: 'inkling', stage: 'layer' }, store)
+  const st = recordStamp(
+    { modelId: 'inkling', stage: 'bench', breakthroughSlug: 'inkling-lookatmyquant' },
+    store,
+  )
+  const sum = stampSummary(st)
+  assert.equal(sum.stampedCount, 1)
+  assert.equal(sum.seenBreakthroughs, 1)
+  assert.ok(breakthroughsForModel('inkling').length >= 3)
+
+  // 3D LookAtMyQuant & GSQ-RCO lenses build clean Inkling 3D graphs
+  const gTrellis = makeInklingModelGraph({ meta }, null, {
+    unrolled: false,
+    breakthrough: 'inkling-lookatmyquant',
+    btTier: '0.6gb',
+  })
+  assert.ok(gTrellis.labels.some(l => l.title.includes('LookAtMyQuant')))
+  const gRco = makeInklingModelGraph({ meta }, null, {
+    unrolled: false,
+    breakthrough: 'inkling-gsq-rco',
+  })
+  assert.ok(gRco.labels.some(l => l.title.includes('GSQ-RCO')))
+
+  // Edge crown NEVER compares HF download counts against measured tok/s
+  assert.equal(crowns1g.edge.id, 'inkling-lamq-all')
+  assert.equal(paretoCrownsForTier(4.0).edge.id, 'voltron-m5')
+
+  // Preset-bound LookAtMyQuant command includes -p prompt & omits --memory-preset on default 1.6gb
+  const cmd06 = commandForBreakthrough(lamq, '0.6gb')
+  assert.ok(cmd06.includes('--memory-preset 0.6gb') && cmd06.includes('-p '))
+  const cmd16 = commandForBreakthrough(lamq, '1.6gb')
+  assert.ok(!cmd16.includes('--memory-preset') && cmd16.includes('-p '))
+  const cmdAll = commandForBreakthrough(lamq, 'all')
+  assert.ok(cmdAll.includes('--memory-preset all'))
+
+  // Cross-model ?bt= mismatch is rejected cleanly
+  const rMismatch = parseRoute('#voltron?bt=inkling-lookatmyquant', { meta })
+  assert.equal(rMismatch.model, 'voltron')
+  assert.equal(rMismatch.breakthrough, undefined)
+})
+
+test('100% color & directed-edge parity between 3D layer graphs and Level-3 component metadata across all 9 models', () => {
+  const fleetStub = { meta }
+  const fakeWeights = {
+    layerMain: () => new Int8Array(24 * 16),
+    layerSub: () => new Int8Array(24 * 16),
+    layerGate: () => new Int8Array(16 * 16),
+    derivedCrop: () => new Int8Array(24 * 16),
+  }
+  const cases = [
+    ['voltron-conv', 'voltron', 1, false, makeVoltronLayerGraph(fleetStub, fakeWeights, 1)],
+    ['voltron-full', 'voltron', 3, false, makeVoltronLayerGraph(fleetStub, fakeWeights, 3)],
+    ['voltron-sliding', 'voltron', 5, false, makeVoltronLayerGraph(fleetStub, fakeWeights, 5)],
+    [
+      'inkling-24',
+      'inkling',
+      12,
+      false,
+      makeInklingLayerGraph(fleetStub, fakeWeights, 12, { unrolled: false }),
+    ],
+    [
+      'inkling-48',
+      'inkling',
+      28,
+      true,
+      makeInklingLayerGraph(fleetStub, fakeWeights, 28, { unrolled: true }),
+    ],
+    [
+      'hobbylm-embed-dense',
+      'hobbylm-embed',
+      1,
+      false,
+      makeFamilyLayerGraph(catalogById('hobbylm-embed'), fakeWeights, 1),
+    ],
+    [
+      'hobbylm-embed-moe',
+      'hobbylm-embed',
+      7,
+      false,
+      makeFamilyLayerGraph(catalogById('hobbylm-embed'), fakeWeights, 7),
+    ],
+    ['hobbylm-1b', 'hobbylm-1b', 4, false, makeFamilyLayerGraph(catalogById('hobbylm-1b'), fakeWeights, 4)],
+    ['cua-s1-l1', 'cua-s1', 1, false, makeFamilyLayerGraph(catalogById('cua-s1'), fakeWeights, 1)],
+    ['cua-s1-l2', 'cua-s1', 2, false, makeFamilyLayerGraph(catalogById('cua-s1'), fakeWeights, 2)],
+    ['zaya', 'zaya', 5, false, makeFamilyLayerGraph(catalogById('zaya'), fakeWeights, 5)],
+    ['qwen-0.5b', 'qwen-0.5b', 3, false, makeFamilyLayerGraph(catalogById('qwen-0.5b'), fakeWeights, 3)],
+    ['qwen3.5-4b', 'qwen3.5-4b', 6, false, makeFamilyLayerGraph(catalogById('qwen3.5-4b'), fakeWeights, 6)],
+    [
+      'qwen3.8-27b',
+      'qwen3.8-27b',
+      8,
+      false,
+      makeFamilyLayerGraph(catalogById('qwen3.8-27b'), fakeWeights, 8),
+    ],
+  ]
+
+  for (const [label, activeModel, layerNum, unrolled, graph] of cases) {
+    const comps = componentsForLayer({
+      activeModel,
+      fleetData: fleetStub,
+      weights: fakeWeights,
+      layerNum,
+      inklingUnrolled: unrolled,
+    })
+    const plateById = new Map(graph.plates.map(p => [p.id, p]))
+    assert.equal(comps.length, graph.plates.length, `${label}: component count mismatch vs 3D plates`)
+
+    // 1. Exact 1:1 color parity for EVERY internal plate!
+    for (const c of comps) {
+      const p = plateById.get(c.id)
+      assert.ok(p, `${label}: missing 3D plate for ${c.id}`)
+      assert.equal(
+        c.color.toLowerCase(),
+        p.color.toLowerCase(),
+        `${label} ${c.id}: component color ${c.color} !== 3D plate color ${p.color}`,
+      )
+    }
+
+    // 2. Exact 1:1 directed edge parity between 3D cables and component feedsFrom/sendsTo!
+    const graphEdges = new Set()
+    for (const cable of graph.cables) {
+      if (cable.source?.id && cable.target?.id) graphEdges.add(`${cable.source.id}->${cable.target.id}`)
+    }
+    const compOutEdges = new Set()
+    const compInEdges = new Set()
+    for (const c of comps) {
+      for (const dst of c.sendsTo) compOutEdges.add(`${c.id}->${dst.id}`)
+      for (const src of c.feedsFrom) compInEdges.add(`${src.id}->${c.id}`)
+    }
+    assert.deepEqual(
+      [...compOutEdges].sort(),
+      [...graphEdges].sort(),
+      `${label}: sendsTo edges diverge from 3D graph cables`,
+    )
+    assert.deepEqual(
+      [...compInEdges].sort(),
+      [...graphEdges].sort(),
+      `${label}: feedsFrom edges diverge from 3D graph cables`,
+    )
+  }
+
+  // Verify specific physics/architecture wiring fixes:
+  // - Voltron ShortConv C-gate (proj-2) bypasses ShortConv (memory) straight into conv.out_proj (attnOut)
+  const vConv = componentsForLayer({
+    activeModel: 'voltron',
+    fleetData: fleetStub,
+    weights: fakeWeights,
+    layerNum: 1,
+  })
+  assert.deepEqual(
+    findComponent(vConv, 'proj-2').sendsTo.map(x => x.id),
+    ['attnOut'],
+  )
+  assert.deepEqual(
+    findComponent(vConv, 'memory').feedsFrom.map(x => x.id),
+    ['proj-0', 'proj-1'],
+  )
+  assert.deepEqual(
+    findComponent(vConv, 'attnOut').feedsFrom.map(x => x.id),
+    ['memory', 'proj-2'],
+  )
+  // - Inkling gate_attn (proj-3) bypasses GQA (memory) straight into wo_ud (attnOut) & uses 24Q/8KV
+  const inkC = componentsForLayer({
+    activeModel: 'inkling',
+    fleetData: fleetStub,
+    weights: fakeWeights,
+    layerNum: 12,
+  })
+  assert.deepEqual(
+    findComponent(inkC, 'proj-3').sendsTo.map(x => x.id),
+    ['attnOut'],
+  )
+  assert.deepEqual(
+    findComponent(inkC, 'memory').feedsFrom.map(x => x.id),
+    ['proj-0', 'proj-1', 'proj-2'],
+  )
+  assert.deepEqual(
+    findComponent(inkC, 'attnOut').feedsFrom.map(x => x.id),
+    ['memory', 'proj-3'],
+  )
+  assert.deepEqual(findComponent(inkC, 'proj-0').shape, [3072, 2304])
 })
