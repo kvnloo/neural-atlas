@@ -40,6 +40,21 @@ export function pickSnap(y, v, snaps) {
   return Object.entries(snaps).sort((a, b) => Math.abs(a[1] - proj) - Math.abs(b[1] - proj))[0][0]
 }
 
+const SNAP_ORDER = ['peek', 'half', 'full']
+
+// Directional swipe-aware detent picker: short decisive flicks (>42px or >380px/s) ALWAYS step cleanly
+// instead of stubbornly snapping back, while long/fast flicks can skip straight from peek <-> full!
+export function chooseSwipeSnap({ y, s0, v, snaps, current = 'peek' }) {
+  const nearest = pickSnap(y, v, snaps)
+  if (nearest !== current) return nearest
+  const dy = y - s0
+  const idx = SNAP_ORDER.indexOf(current)
+  if (idx < 0) return nearest
+  if ((dy < -42 || v < -380) && idx < SNAP_ORDER.length - 1) return SNAP_ORDER[idx + 1]
+  if ((dy > 42 || v > 380) && idx > 0) return SNAP_ORDER[idx - 1]
+  return nearest
+}
+
 export function computeSnaps({ H, W, peekH = 112, sat = 0, sab = 0, topLimit = 72 }) {
   const wide = W >= 851
   const safePeek = Math.min(Math.max(84, peekH), Math.round(H * 0.36))
@@ -208,17 +223,67 @@ export function createGlideSheet({
       e.preventDefault()
     }
     window.addEventListener('click', fn, { capture: true, once: true })
-    setTimeout(() => window.removeEventListener('click', fn, { capture: true }), 420)
+    setTimeout(() => window.removeEventListener('click', fn, { capture: true }), 80)
   }
 
-  function bindDrag(el, { allowHorizontalSwipe = false } = {}) {
+  function updateLiveDrag(d, clientY, now) {
+    const dy = clientY - d.y0
+    if (Math.abs(dy) > 4) d.moved = true
+    const instV = clamp(((clientY - d.y) / Math.max(4, now - d.t)) * 1000, -3200, 3200)
+    d.v = d.v * 0.45 + instV * 0.55
+    d.y = clientY
+    d.t = now
+
+    const S = snaps()
+    let y = d.s0 + dy
+    let wall = 0
+    if (y < S.full) {
+      wall = -1
+      y = S.full - rubberBand(S.full - y)
+    } else if (y > S.peek) {
+      wall = 1
+      y = S.peek + rubberBand(y - S.peek)
+    }
+    if (wall !== 0 && wall !== d.wall) {
+      haptic('boundary', { velocity: Math.min(1, Math.abs(d.v) / 1400) })
+    }
+    d.wall = wall
+    sh.y = y
+    applyTransform(y, false)
+
+    const near = y > (S.peek + S.half) / 2 ? 'peek' : y > (S.half + S.full) / 2 ? 'half' : 'full'
+    if (near !== sh.near) {
+      sh.near = near
+      sheetEl.dataset.snap = near
+      document.querySelector('#app')?.setAttribute('data-sheet', near)
+      haptic('detent', { velocity: Math.min(1, Math.abs(d.v) / 1200) })
+    }
+  }
+
+  function settleLiveDrag(d) {
+    const releaseV = performance.now() - d.t > 95 ? 0 : d.v
+    const chosen = chooseSwipeSnap({
+      y: sh.y,
+      s0: d.s0,
+      v: releaseV,
+      snaps: snaps(),
+      current: d.startTarget || sh.target,
+    })
+    to(chosen, releaseV, { silent: chosen === sh.near })
+  }
+
+  const EXCLUDED = 'input, select, textarea, .timeline, [data-no-sheet-drag]'
+  const HSCROLL_SEL = '[data-hscroll], .sequence, .trace-chapters, .exp-link-row'
+
+  // Full-pane vertical drag across ALL of .sheet-chrome (pill, title bar, tabs, status pill, padding!)
+  // Taps (<8px move) pass straight through to underlying buttons; vertical swipes (>=8px) drag smoothly!
+  function bindChromeDrag(el) {
     if (!el) return
     el.addEventListener('pointerdown', e => {
       if (e.button > 0 || sh.drag) return
-      if (e.target.closest('input[type="range"], .timeline, select, textarea, [data-no-sheet-drag]')) return
-      const isDirectGrab = el === grabEl
-      const onInteractive = !!e.target.closest('button, a, [data-hscroll]')
-      if (!isDirectGrab && onInteractive && !e.target.closest('[data-hscroll]')) return
+      if (e.target.closest(EXCLUDED)) return
+      const isDirectGrab = !!e.target.closest('.sheet-grab')
+      const inHeaderBar = !!headerEl && (e.target === headerEl || headerEl.contains(e.target))
       const now = performance.now()
       sh.drag = {
         id: e.pointerId,
@@ -227,37 +292,31 @@ export function createGlideSheet({
         y0: e.clientY,
         y: e.clientY,
         s0: sh.y,
+        startTarget: sh.target,
         t: now,
         v: 0,
         moved: false,
-        pending: !isDirectGrab,
-        hscroll: !!e.target.closest('[data-hscroll]'),
-        allowSwipe: allowHorizontalSwipe && !e.target.closest('[data-hscroll]'),
+        pending: true,
+        isGrab: isDirectGrab,
+        allowSwipe: inHeaderBar && !isDirectGrab,
         wall: 0,
-      }
-      if (isDirectGrab) {
-        sh.active = false
-        sheetEl.classList.add('dragging')
-        el.setPointerCapture?.(e.pointerId)
       }
     })
 
     el.addEventListener('pointermove', e => {
       const d = sh.drag
-      if (!d || d.id !== e.pointerId) return
+      if (!d || d.id !== e.pointerId || d.el !== el) return
       const now = performance.now()
       const ax = Math.abs(e.clientX - d.x0)
       const ay = Math.abs(e.clientY - d.y0)
       if (d.pending) {
-        if (d.hscroll && ax >= 8 && ax >= ay * 0.9) {
-          sh.drag = null
-          return
+        if (d.allowSwipe && ax > 22 && ax > ay * 1.45) {
+          return // wait for pointerup to trigger horizontal chapter/layer swipe
         }
-        if (d.allowSwipe && ax > 24 && ax > ay * 1.45) {
-          return // wait for pointerup to fire horizontal swipe
-        }
-        if (ay < 8) return
+        const slop = d.isGrab ? 4 : 8
+        if (ay < slop || (!d.isGrab && ay <= ax * 1.05)) return
         d.pending = false
+        d.moved = true
         d.y0 = d.y = e.clientY
         d.s0 = sh.y
         d.t = now
@@ -266,68 +325,30 @@ export function createGlideSheet({
         el.setPointerCapture?.(e.pointerId)
         eatNextClick()
       }
-      const dy = e.clientY - d.y0
-      if (Math.abs(dy) > 4) d.moved = true
-      const instV = clamp(((e.clientY - d.y) / Math.max(4, now - d.t)) * 1000, -3200, 3200)
-      d.v = d.v * 0.45 + instV * 0.55
-      d.y = e.clientY
-      d.t = now
-
-      const S = snaps()
-      let y = d.s0 + dy
-      let wall = 0
-      if (y < S.full) {
-        wall = -1
-        y = S.full - rubberBand(S.full - y)
-      } else if (y > S.peek) {
-        wall = 1
-        y = S.peek + rubberBand(y - S.peek)
-      }
-      if (wall !== 0 && wall !== d.wall) {
-        haptic('boundary', { velocity: Math.min(1, Math.abs(d.v) / 1400) })
-      }
-      d.wall = wall
-      sh.y = y
-      applyTransform(y, false)
-
-      const near = y > (S.peek + S.half) / 2 ? 'peek' : y > (S.half + S.full) / 2 ? 'half' : 'full'
-      if (near !== sh.near) {
-        sh.near = near
-        sheetEl.dataset.snap = near
-        document.querySelector('#app')?.setAttribute('data-sheet', near)
-        haptic('detent', { velocity: Math.min(1, Math.abs(d.v) / 1200) })
-      }
+      updateLiveDrag(d, e.clientY, now)
     })
 
     const finishDrag = e => {
       const d = sh.drag
-      if (!d || d.id !== e.pointerId) return
+      if (!d || d.id !== e.pointerId || d.el !== el) return
       sh.drag = null
       sheetEl.classList.remove('dragging')
       const dx = e.clientX - d.x0
       const dy = e.clientY - d.y0
       if (d.pending) {
-        if (d.allowSwipe && Math.abs(dx) > 52 && Math.abs(dx) > Math.abs(dy) * 1.45) {
+        if (d.allowSwipe && Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.45) {
+          eatNextClick()
           haptic('detent')
           onSwipe?.(dx < 0 ? 1 : -1)
         }
         return
       }
-      if (!d.moved) {
-        // Grab handle relies solely on its single-fire click handler so taps never double-advance!
-        if (d.el === grabEl) return
-        const next = sh.target === 'peek' ? 'half' : sh.target === 'half' ? 'full' : 'half'
-        to(next)
-        return
-      }
-      if (d.el === grabEl) eatNextClick()
-      const releaseV = performance.now() - d.t > 85 ? 0 : d.v
-      const chosen = pickSnap(sh.y, releaseV, snaps())
-      to(chosen, releaseV, { silent: chosen === sh.near })
+      if (!d.moved) return
+      settleLiveDrag(d)
     }
     const cancelDrag = e => {
       const d = sh.drag
-      if (!d || d.id !== e.pointerId) return
+      if (!d || d.id !== e.pointerId || d.el !== el) return
       sh.drag = null
       sheetEl.classList.remove('dragging')
       to(sh.target, 0, { silent: true })
@@ -336,8 +357,33 @@ export function createGlideSheet({
     el.addEventListener('pointercancel', cancelDrag)
   }
 
-  bindDrag(grabEl, { allowHorizontalSwipe: false })
-  bindDrag(headerEl, { allowHorizontalSwipe: true })
+  bindChromeDrag(chromeEl || grabEl)
+
+  // Desktop trackpad/mouse wheel over .sheet-chrome opens/closes the deck effortlessly!
+  let lastWheelSnapAt = 0
+  ;(chromeEl || grabEl)?.addEventListener(
+    'wheel',
+    e => {
+      if (e.target.closest(EXCLUDED)) return
+      const ax = Math.abs(e.deltaX)
+      const ay = Math.abs(e.deltaY)
+      if (ay < 16 || ay <= ax * 1.35) return
+      const now = performance.now()
+      if (now - lastWheelSnapAt < 360) {
+        e.preventDefault()
+        return
+      }
+      // Natural scroll up on sheet chrome -> expand; scroll down -> collapse
+      const idx = SNAP_ORDER.indexOf(sh.target)
+      const nextIdx = e.deltaY > 0 ? Math.min(2, idx + 1) : Math.max(0, idx - 1)
+      if (nextIdx !== idx) {
+        e.preventDefault()
+        lastWheelSnapAt = now
+        to(SNAP_ORDER[nextIdx])
+      }
+    },
+    { passive: false },
+  )
 
   // Tap or Enter/Space on the grab handle cycles cleanly peek -> half -> full -> peek
   const cycleGrab = () => {
@@ -352,37 +398,172 @@ export function createGlideSheet({
     }
   })
 
-  // Pull down inside scrolled-to-top body smoothly lowers the sheet one detent (single-touch only!)
+  // Full-area Apple Maps / iOS UISheetPresentationController gesture inside #sheet-body!
+  // Handles BOTH touch (mobile/tablet, with passive:false scroll handoff) AND mouse/pen vertical drag!
   if (bodyEl) {
-    let ty = null
+    let tDrag = null
     bodyEl.addEventListener(
       'touchstart',
       e => {
-        ty = e.touches.length === 1 && bodyEl.scrollTop <= 1 ? e.touches[0].clientY : null
+        if (e.touches.length !== 1 || sh.drag) {
+          tDrag = null
+          return
+        }
+        if (e.target.closest(EXCLUDED)) {
+          tDrag = null
+          return
+        }
+        const t = e.touches[0]
+        tDrag = {
+          id: t.identifier,
+          x0: t.clientX,
+          y0: t.clientY,
+          y: t.clientY,
+          s0: sh.y,
+          startTarget: sh.target,
+          t: performance.now(),
+          v: 0,
+          moved: false,
+          mode: 'pending', // 'pending' | 'sheet' | 'native'
+          inHScroll: !!e.target.closest(HSCROLL_SEL),
+          wall: 0,
+        }
       },
       { passive: true },
     )
     bodyEl.addEventListener(
       'touchmove',
       e => {
+        if (!tDrag) return
         if (e.touches.length !== 1) {
-          ty = null
+          if (tDrag.mode === 'sheet') {
+            sheetEl.classList.remove('dragging')
+            sh.drag = null
+            to(sh.target, 0, { silent: true })
+          }
+          tDrag = null
           return
         }
-        if (ty !== null && e.touches[0].clientY - ty > 64 && sh.target !== 'peek') {
-          ty = null
-          to(sh.target === 'full' ? 'half' : 'peek')
+        const t = [...e.touches].find(pt => pt.identifier === tDrag.id) || e.touches[0]
+        const now = performance.now()
+        if (tDrag.mode === 'native') return
+        if (tDrag.mode === 'pending') {
+          const dx = t.clientX - tDrag.x0
+          const dy = t.clientY - tDrag.y0
+          if (Math.hypot(dx, dy) < 7) return
+          if (Math.abs(dx) > Math.abs(dy) * 1.1 || (tDrag.inHScroll && Math.abs(dx) > Math.abs(dy) * 0.8)) {
+            tDrag.mode = 'native'
+            return
+          }
+          const atTop = bodyEl.scrollTop <= 1
+          const canScroll = bodyEl.scrollHeight > bodyEl.clientHeight + 2
+          const pullDown = dy > 0 && atTop
+          const pullUp = dy < 0 && (sh.target !== 'full' || !canScroll)
+          if (pullDown || pullUp) {
+            tDrag.mode = 'sheet'
+            tDrag.y0 = tDrag.y = t.clientY
+            tDrag.s0 = sh.y
+            tDrag.t = now
+            sh.active = false
+            sh.drag = tDrag
+            sheetEl.classList.add('dragging')
+            e.preventDefault()
+          } else {
+            tDrag.mode = 'native'
+            return
+          }
+        }
+        if (tDrag.mode === 'sheet') {
+          e.preventDefault()
+          updateLiveDrag(tDrag, t.clientY, now)
         }
       },
-      { passive: true },
+      { passive: false },
     )
-    bodyEl.addEventListener(
-      'touchcancel',
-      () => {
-        ty = null
-      },
-      { passive: true },
-    )
+    const endBodyTouch = cancel => {
+      if (!tDrag) return
+      const d = tDrag
+      tDrag = null
+      if (d.mode !== 'sheet') return
+      sh.drag = null
+      sheetEl.classList.remove('dragging')
+      if (cancel) {
+        to(sh.target, 0, { silent: true })
+        return
+      }
+      eatNextClick()
+      settleLiveDrag(d)
+    }
+    bodyEl.addEventListener('touchend', () => endBodyTouch(false), { passive: true })
+    bodyEl.addEventListener('touchcancel', () => endBodyTouch(true), { passive: true })
+
+    // Mouse / pen drag inside #sheet-body (e.g. desktop drag up/down anywhere in the bottom pane!)
+    bodyEl.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'touch' || e.button > 0 || sh.drag) return
+      if (e.target.closest(EXCLUDED + ', code, pre, a')) return
+      sh.drag = {
+        id: e.pointerId,
+        el: bodyEl,
+        x0: e.clientX,
+        y0: e.clientY,
+        y: e.clientY,
+        s0: sh.y,
+        startTarget: sh.target,
+        t: performance.now(),
+        v: 0,
+        moved: false,
+        pending: true,
+        wall: 0,
+      }
+    })
+    bodyEl.addEventListener('pointermove', e => {
+      const d = sh.drag
+      if (!d || d.id !== e.pointerId || d.el !== bodyEl) return
+      const now = performance.now()
+      const ax = Math.abs(e.clientX - d.x0)
+      const ay = Math.abs(e.clientY - d.y0)
+      if (d.pending) {
+        if (ax >= 10 && ax >= ay) {
+          sh.drag = null
+          return
+        }
+        if (ay < 12) return
+        const dy = e.clientY - d.y0
+        const atTop = bodyEl.scrollTop <= 1
+        const canScroll = bodyEl.scrollHeight > bodyEl.clientHeight + 2
+        if ((dy > 0 && atTop) || (dy < 0 && (sh.target !== 'full' || !canScroll))) {
+          d.pending = false
+          d.moved = true
+          d.y0 = d.y = e.clientY
+          d.s0 = sh.y
+          d.t = now
+          sh.active = false
+          sheetEl.classList.add('dragging')
+          bodyEl.setPointerCapture?.(e.pointerId)
+          eatNextClick()
+        } else {
+          sh.drag = null
+          return
+        }
+      }
+      updateLiveDrag(d, e.clientY, now)
+    })
+    const finishBodyMouse = e => {
+      const d = sh.drag
+      if (!d || d.id !== e.pointerId || d.el !== bodyEl) return
+      sh.drag = null
+      sheetEl.classList.remove('dragging')
+      if (d.pending) return
+      settleLiveDrag(d)
+    }
+    bodyEl.addEventListener('pointerup', finishBodyMouse)
+    bodyEl.addEventListener('pointercancel', e => {
+      const d = sh.drag
+      if (!d || d.id !== e.pointerId || d.el !== bodyEl) return
+      sh.drag = null
+      sheetEl.classList.remove('dragging')
+      to(sh.target, 0, { silent: true })
+    })
   }
 
   const ro = new ResizeObserver(() => measure(true))

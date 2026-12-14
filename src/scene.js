@@ -44,6 +44,7 @@ export class SceneView {
     this.spotlightTarget = 0
     this.spotlightPulse = 0
     this.spotlightT = null
+    this.spotlightStrong = false
     this.focusAfterMotion = null
     this.onEmptyTap = null
     this.points = new Map()
@@ -126,6 +127,7 @@ export class SceneView {
     this.spotlightTarget = 0
     this.spotlightPulse = 0
     this.spotlightT = null
+    this.spotlightStrong = false
     this.focusAfterMotion = null
     this.clearHover()
     this.model = prepare(modelGraph)
@@ -154,10 +156,41 @@ export class SceneView {
     this.el.dataset.state = 'model'
     this.invalidateLayout()
   }
-  focusPart(id, { zoom = null } = {}) {
-    const part = this.model?.byId?.get(id) || this.detail?.byId?.get(id)
+  focusPart(id, { zoom = null, faceOn = false } = {}) {
+    const part = this.detail?.byId?.get(id) || this.model?.byId?.get(id)
     if (!part || !this.w || !this.h) return
     const p = part.pose || part
+    this.vel.yaw = this.vel.pitch = this.vel.x = this.vel.y = 0
+    if (faceOn) {
+      // Exact closed-form orthographic framing onto an expanded Level-3 component plate!
+      const targetYaw = 0.28
+      const targetPitch = 0.12
+      const targetMag = clamp(zoom ?? 1.66, 1.15, 2.5)
+      const topSafe = this.topSafe || (this.w < 650 ? 96 : 90)
+      const fitH = Math.max(160, this.h - topSafe - this.insetFit * 0.88)
+      const baseScale = this.model.fitScale
+        ? this.model.fitScale(this.w, fitH, this.open, this.solo)
+        : fitScale(this.w, fitH, this.open, this.solo)
+      const targetScale = baseScale * targetMag
+      const focus = this.model.byId.get('layer-' + this.focus)
+      const track = focus && !this.model.staticLayout ? focus.x * Math.sin(this.open * Math.PI) * 0.18 : 0
+      const px = p.x - track
+      const py = p.y
+      const pz = p.z
+      const sxWorld = px * Math.cos(targetYaw) - pz * Math.sin(targetYaw)
+      const syWorld =
+        -px * Math.sin(targetYaw) * Math.sin(targetPitch) +
+        py * Math.cos(targetPitch) -
+        pz * Math.cos(targetYaw) * Math.sin(targetPitch)
+      this.aim.yaw = targetYaw
+      this.aim.pitch = targetPitch
+      this.aim.magnification = targetMag
+      this.aim.x = clamp(-sxWorld * targetScale, -this.w * 0.92, this.w * 0.92)
+      this.aim.y = clamp(syWorld * targetScale, -this.h * 0.72, this.h * 0.72)
+      if (this.reduce) Object.assign(this.view, this.aim)
+      this.cameraDirty = this.dirty = true
+      return
+    }
     const visH = Math.max(150, this.visH || this.h)
     // Project relative to visible upper canvas center so tapped plates never hide behind the bottom deck
     const cur = this.screen(p.x, p.y, p.z)
@@ -166,7 +199,6 @@ export class SceneView {
     const pullY = cur.y > visH - 44 || cur.y < topSafe + 24 ? 0.78 : 0.45
     const offsetX = (this.w / 2 - cur.x) * 0.48
     const offsetY = (midY - cur.y) * pullY
-    this.vel.yaw = this.vel.pitch = this.vel.x = this.vel.y = 0
     this.aim.x = clamp(this.aim.x + offsetX, -this.w * 0.42, this.w * 0.42)
     this.aim.y = clamp(this.aim.y + offsetY, -this.h * 0.36, this.h * 0.36)
     if (zoom != null) this.aim.magnification = clamp(Math.max(this.aim.magnification, zoom), 0.7, 2.2)
@@ -184,11 +216,12 @@ export class SceneView {
     this.selectedId = id || null
     this.dirty = true
   }
-  setSpotlight(ids, { pulse = true, t = null } = {}) {
+  setSpotlight(ids, { pulse = true, t = null, strong = false } = {}) {
     const list = Array.isArray(ids) ? ids.filter(Boolean) : ids ? [ids] : []
     if (!list.length) return this.clearSpotlight()
     this.spotlightIds = new Set(list)
     this.spotlightTarget = 1
+    this.spotlightStrong = !!strong
     if (pulse) {
       const part = this.detail?.byId?.get(list[0]) || this.model?.byId?.get(list[0])
       this.spotlightT = t != null ? t : part?.t != null ? part.t : null
@@ -199,9 +232,10 @@ export class SceneView {
     this.dirty = true
   }
   clearSpotlight() {
-    if (!this.spotlightTarget && !this.spotlightIds) return
+    if (!this.spotlightTarget && !this.spotlightIds && !this.spotlightStrong) return
     this.spotlightTarget = 0
     this.spotlightPulse = 0
+    this.spotlightStrong = false
     this.dirty = true
   }
   refreshPlate(plateId, inDetail = false) {
@@ -496,6 +530,7 @@ export class SceneView {
       spotlightLevel: this.spotlightLevel,
       spotlightPulse: this.spotlightPulse * this.spotlightLevel,
       spotlightT: this.spotlightT,
+      spotlightStrong: this.spotlightStrong,
       focusY: clamp(0.5 + effOcc / (2 * this.h), 0.5, 0.85),
     })
     this.lastDraw = now
@@ -579,6 +614,23 @@ export class SceneView {
         haptic('drillIn')
         this.inspect('layer-' + target)
       }
+      return
+    }
+    // Level-3 fractal zoom: pinching or scrolling IN on an internal component plate expands it!
+    const inDetail = this.mode === 'layer' && id && this.detail?.byId?.has(id)
+    if (inDetail && forward && amount >= 0.13 && this.selectedId !== id) {
+      if (gesture) gesture.latched = true
+      haptic('drillIn')
+      this.inspect(id)
+      return
+    }
+    // Level-3 zoom out: collapse expanded component back to Layer BEFORE folding Layer back to Model!
+    const hasExpandedComp =
+      this.mode === 'layer' && this.selectedId && this.detail?.byId?.has(this.selectedId)
+    if (hasExpandedComp && !forward && this.aim.magnification * factor < 1.14) {
+      if (gesture) gesture.latched = true
+      haptic('drillOut')
+      this.inspect('layer-reset')
       return
     }
     if (this.mode === 'layer' && !forward && this.aim.magnification * factor < 0.89) {

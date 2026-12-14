@@ -364,17 +364,22 @@ export class Renderer {
         mesh.position.set(x, y, z)
         mesh.scale.set(w, h, d)
         const glow = outer ? p.layer === state.current : state.current && Math.abs(p.t - state.phase) < 0.1
-        const dim = hasSpot && !spot && !hover ? 1 - 0.52 * spotLevel : 1
+        const dimFactor = state.spotlightStrong ? 0.74 : 0.52
+        const dim = hasSpot && !spot && !hover ? 1 - dimFactor * spotLevel : 1
         mesh.renderOrder = hover ? 4 : spot ? 3 : sel ? 2 : outer && glow ? 1 : 0
         uniforms.intensity.value =
           (hover || spot ? 1 : sel ? Math.min(1, p.opacity + 0.14) : p.opacity) * opacity * dim
         uniforms.highlight.value =
-          (hover ? 1 : spot ? 0.94 * spotLevel : sel ? 0.62 : glow ? 0.82 : 0) * opacity
+          (hover ? 1 : spot ? (state.spotlightStrong ? 1 : 0.94) * spotLevel : sel ? 0.62 : glow ? 0.82 : 0) *
+          opacity
         const waveEnergy =
           (outer && state.open > 0.5) || !state.playing
             ? 0
             : Math.exp(-(((p.t - state.phase) * 16) ** 2)) * opacity
-        uniforms.energy.value = Math.min(1.2, waveEnergy + (spot ? 0.46 * spotLevel * opacity : 0))
+        uniforms.energy.value = Math.min(
+          1.28,
+          waveEnergy + (spot ? (state.spotlightStrong ? 0.68 : 0.46) * spotLevel * opacity : 0),
+        )
       }
     }
     const renderer = this.webgl

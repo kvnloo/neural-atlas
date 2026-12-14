@@ -36,6 +36,46 @@ try {
   assert.equal((await page.locator('#active-model-name').innerText()).trim(), 'Voltron-1.3-mini')
   assert.equal(await page.locator('#sheet').getAttribute('data-snap'), 'peek')
   assert.equal(await page.locator('#depth-reel .reel-bar').count(), 24)
+
+  // Verify default sound ON + 1-tap mute toggle synced with Settings + distinct Center vs Fullscreen icons!
+  assert.equal(await page.locator('#sound-toggle-btn').getAttribute('aria-pressed'), 'true')
+  assert.equal(await page.locator('#sound-toggle-btn svg.Volume2').count(), 1)
+  assert.equal(await page.locator('[data-action="resetView"] svg.Crosshair').count(), 1)
+  assert.equal(await page.locator('[data-action="fullscreen"] svg.Maximize2').count(), 1)
+  await page.locator('#sound-toggle-btn').click()
+  assert.equal(await page.locator('#sound-toggle-btn').getAttribute('aria-pressed'), 'false')
+  assert.equal(await page.locator('#sound-toggle-btn svg.VolumeX').count(), 1)
+  await page.locator('[data-action="settings"]').click()
+  assert.equal(await page.locator('#modal [data-toggle="sound"]').getAttribute('aria-checked'), 'false')
+  await page.locator('#modal [data-toggle="sound"]').click()
+  assert.equal(await page.locator('#modal [data-toggle="sound"]').getAttribute('aria-checked'), 'true')
+  await page.locator('#modal [data-do="close"]').click()
+  assert.equal(await page.locator('#sound-toggle-btn').getAttribute('aria-pressed'), 'true')
+
+  // Verify full-pane swipe UP directly on #deck-now (not just the tiny top pill!) opens peek -> half,
+  // and swipe DOWN directly inside #sheet-body folds half -> peek!
+  const deckBox = await page.locator('#deck-now').boundingBox()
+  await page.mouse.move(deckBox.x + deckBox.width / 2, deckBox.y + deckBox.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(deckBox.x + deckBox.width / 2, deckBox.y - 120, { steps: 10 })
+  await page.mouse.up()
+  await page.waitForTimeout(450)
+  assert.equal(
+    await page.locator('#sheet').getAttribute('data-snap'),
+    'half',
+    'Expected vertical drag on #deck-now to expand bottom pane to half',
+  )
+  const bodyBox = await page.locator('#sheet-body').boundingBox()
+  await page.mouse.move(bodyBox.x + bodyBox.width * 0.5, bodyBox.y + 80)
+  await page.mouse.down()
+  await page.mouse.move(bodyBox.x + bodyBox.width * 0.5, bodyBox.y + 240, { steps: 10 })
+  await page.mouse.up()
+  await page.waitForTimeout(450)
+  assert.equal(
+    await page.locator('#sheet').getAttribute('data-snap'),
+    'peek',
+    'Expected vertical drag down inside #sheet-body to fold bottom pane back to peek',
+  )
   await page.screenshot({ path: `${outDir}/01-voltron-peek-1440.png` })
 
   // 1b. Switch to GCP Trace tab inside Music Glide bottom deck -> springs to half & plays 0.125x slow-mo!
@@ -67,18 +107,34 @@ try {
   await page.waitForTimeout(180)
   await page.screenshot({ path: `${outDir}/02-voltron-half-lora-audio-1440.png` })
 
-  // 3. Click Depth Reel bar L03 -> unfold in 3D, click matrix row q_proj, step smoothly to Layer 04!
+  // 3. Unfold Layer 03 -> expand individual component q_proj (Level-3 deep dive + interactive heatmap!) -> pan to neighbor -> collapse -> step to Layer 04!
   await page.locator('[data-atlas-unfold]').click()
   await page.waitForTimeout(1050)
   assert.match(await page.locator('#layer-name').innerText(), /Layer 03/)
   assert.equal(await page.locator('#sheet').getAttribute('data-snap'), 'half')
   await page.locator('[data-plate-id="proj-0"]').click()
-  await page.waitForTimeout(250)
-  assert.ok(
-    await page.locator('[data-plate-id="proj-0"]').evaluate(el => el.classList.contains('is-picked')),
-    'Expected clicked matrix row to mark is-picked',
+  await page.waitForTimeout(450)
+  assert.match(await page.locator('#deck-title').innerText(), /L03 .*q_proj/i)
+  assert.equal(await page.locator('#comp-heat').count(), 1, 'Expected interactive component heatmap canvas')
+  const heatBox = await page.locator('#comp-heat').boundingBox()
+  assert.ok(heatBox && heatBox.width > 120 && heatBox.height > 80)
+  await page.mouse.move(heatBox.x + heatBox.width * 0.42, heatBox.y + heatBox.height * 0.35)
+  await page.waitForTimeout(120)
+  assert.match(
+    await page.locator('#comp-cell-readout').innerText(),
+    /^\[r\d{2}, c\d{2}\] · [+\u2212]\d/,
+    'Expected live coordinate and signed weight readout on heatmap hover',
   )
-  await page.screenshot({ path: `${outDir}/03-voltron-layer-unfold-1440.png` })
+  await page.screenshot({ path: `${outDir}/03-voltron-component-expand-1440.png` })
+  // Click downstream neighbor ("Full Attn" -> memory) inside Component Deep-Dive!
+  await page.locator('.comp-flow-chip[data-plate-id="memory"]').click()
+  await page.waitForTimeout(350)
+  assert.match(await page.locator('#deck-title').innerText(), /Global Full GQA Attention/i)
+  // Collapse Component back to Layer 03 overview cleanly!
+  await page.locator('[data-collapse-component]').first().click()
+  await page.waitForTimeout(350)
+  assert.equal(await page.locator('#comp-heat').count(), 0)
+  assert.match(await page.locator('#deck-title').innerText(), /Layer 03 \/ 24/)
   await page.locator('[data-deck-step="1"]').click()
   await page.waitForTimeout(1150)
   assert.match(await page.locator('#layer-name').innerText(), /Layer 04/)
@@ -131,7 +187,16 @@ try {
     await page.waitForTimeout(450)
   }
 
-  // 4b. Test direct Deep Links via URL hash (#hobbylm-embed/layer/7, #exp/math500-rescue, #trace/item/4200, #exp/inkling-48)!
+  // 4b. Test direct Deep Links including Level-3 component deep link (#voltron/layer/3/proj-0, #cua-s1/layer/2/memory)!
+  await page.evaluate(() => {
+    location.hash = '#cua-s1/layer/2/memory'
+  })
+  await page.waitForTimeout(950)
+  assert.equal((await page.locator('#active-model-name').innerText()).trim(), 'CUA-S1 (Nano & 4B)')
+  assert.equal(await page.locator('#viewport').getAttribute('data-state'), 'layer')
+  assert.match(await page.locator('#deck-title').innerText(), /Option-Attention/i)
+  assert.equal(await page.locator('#comp-heat').count(), 1)
+
   await page.evaluate(() => {
     location.hash = '#hobbylm-embed/layer/7'
   })
@@ -241,7 +306,84 @@ try {
   await page.waitForTimeout(450)
   assert.equal(await page.locator('#sheet').getAttribute('data-snap'), 'half')
   await page.screenshot({ path: `${outDir}/08b-mobile-390-half.png` })
+  // Mobile Level-3 component expand + zero-overflow verification!
+  await page.evaluate(() => {
+    location.hash = '#voltron/layer/3/proj-0'
+  })
+  await page.waitForTimeout(950)
+  assert.equal(await page.locator('#comp-heat').count(), 1)
+  const mobileCompOverflow = await page.evaluate(() => {
+    const out = []
+    for (const sel of ['html', 'body', '.navbar', '#sheet', '#inspector']) {
+      const el = document.querySelector(sel)
+      if (el && el.scrollWidth > el.clientWidth + 2) out.push([sel, el.clientWidth, el.scrollWidth])
+    }
+    return out
+  })
+  assert.deepEqual(mobileCompOverflow, [], `Mobile component overflow: ${JSON.stringify(mobileCompOverflow)}`)
+  await page.screenshot({ path: `${outDir}/08c-mobile-390-component.png` })
   await page.close()
+
+  // 9b. Real touch-enabled mobile 390x844 full-pane swipe UP & swipe DOWN verification!
+  const touchCtx = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  })
+  const touchPage = await touchCtx.newPage()
+  touchPage.on('pageerror', e => errors.push(String(e)))
+  await touchPage.goto(fileUrl, { timeout: 25000 })
+  await touchPage.locator('#network[data-backend]').waitFor()
+  await touchPage.waitForTimeout(350)
+  const cdp = await touchCtx.newCDPSession(touchPage)
+  const touchSwipe = async (x, y0, y1, steps = 8) => {
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x, y: y0, id: 1 }],
+    })
+    for (let s = 1; s <= steps; s++) {
+      const y = y0 + ((y1 - y0) * s) / steps
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x, y, id: 1 }],
+      })
+      await touchPage.waitForTimeout(16)
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await touchPage.waitForTimeout(450)
+  }
+  // Swipe UP starting directly on the tab bar (NOT the tiny top pill!) -> peek -> half
+  const tabBox = await touchPage.locator('.sheet-tabs').boundingBox()
+  await touchSwipe(tabBox.x + tabBox.width * 0.5, tabBox.y + tabBox.height * 0.5, tabBox.y - 130)
+  assert.equal(
+    await touchPage.locator('#sheet').getAttribute('data-snap'),
+    'half',
+    'Mobile touch swipe UP on .sheet-tabs must open peek -> half',
+  )
+  // Swipe UP starting directly inside #sheet-body -> half -> full
+  const tBodyBox = await touchPage.locator('#sheet-body').boundingBox()
+  await touchSwipe(tBodyBox.x + 195, tBodyBox.y + 90, tBodyBox.y - 90)
+  assert.equal(
+    await touchPage.locator('#sheet').getAttribute('data-snap'),
+    'full',
+    'Mobile touch swipe UP inside #sheet-body must open half -> full',
+  )
+  // Swipe DOWN starting directly inside #sheet-body (at scrollTop=0) -> full -> half -> peek
+  const tBodyFull = await touchPage.locator('#sheet-body').boundingBox()
+  await touchSwipe(tBodyFull.x + 195, tBodyFull.y + 120, tBodyFull.y + 280)
+  assert.equal(
+    await touchPage.locator('#sheet').getAttribute('data-snap'),
+    'half',
+    'Mobile touch swipe DOWN inside #sheet-body must fold full -> half',
+  )
+  const tBodyHalf = await touchPage.locator('#sheet-body').boundingBox()
+  await touchSwipe(tBodyHalf.x + 195, tBodyHalf.y + 100, tBodyHalf.y + 270)
+  assert.equal(
+    await touchPage.locator('#sheet').getAttribute('data-snap'),
+    'peek',
+    'Mobile touch swipe DOWN inside #sheet-body must fold half -> peek',
+  )
+  await touchCtx.close()
 
   // 10. Live loopback bridge E2E (same-origin http://127.0.0.1:4185/)
   const venvPy = join(homedir(), '.local/share/z0int/venvs/voltron-mlx/bin/python')
