@@ -40,6 +40,17 @@ import {
   resetHints,
   selectActiveHint,
 } from '../src/fleet/hints.js'
+import {
+  TIMELINE_DOMAINS,
+  TIMELINE_NODES,
+  MODEL_SORT_MODES,
+  MODEL_TECH_TAGS,
+  filterTimelineNodes,
+  organizeModels,
+  stickyTimelineSnap,
+  timelineChildrenOf,
+  timelineNodeById,
+} from '../src/fleet/timeline.js'
 import { parseRoute, serializeRoute, EXPERIMENT_PRESETS } from '../src/fleet/routes.js'
 import {
   buildSharePayload,
@@ -822,4 +833,101 @@ test('first-time user discovery hints progress naturally, stay quiet on open she
   assert.equal(hintsProgress(h).active, true)
   h = dismissHints(h, store)
   assert.equal(selectActiveHint(loadHintsState(store), { view: 'model', sheetSnap: 'peek' }), null)
+})
+
+test('minimal model organizer sorts by time/RAM/params/depth, filters by tech tags, and sticky timeline enforces dual-weight physics & DAG integrity', () => {
+  // 1. Catalog metadata & minimal organizer
+  assert.equal(MODEL_SORT_MODES.length, 5)
+  assert.ok(MODEL_TECH_TAGS.length >= 8)
+  const byTime = organizeModels(MODEL_CATALOG, { sort: 'time', minResidentGb: minResidentGbForModel })
+  assert.equal(byTime[0].id, 'qwen-0.5b')
+  assert.equal(byTime[byTime.length - 1].id, 'network')
+  assert.equal(byTime[byTime.length - 2].id, 'inkling')
+
+  const byRam = organizeModels(MODEL_CATALOG, { sort: 'ram', minResidentGb: minResidentGbForModel })
+  assert.equal(byRam[0].id, 'cua-s1')
+  assert.equal(byRam[1].id, 'hobbylm-embed')
+  assert.equal(byRam[2].id, 'qwen-0.5b')
+  assert.equal(byRam[3].id, 'inkling') // 617.6 MB @shinboson LookAtMyQuant!
+
+  const byParams = organizeModels(MODEL_CATALOG, { sort: 'params' })
+  assert.equal(byParams[0].id, 'cua-s1')
+  assert.equal(byParams[byParams.length - 2].id, 'qwen4')
+
+  const byDepth = organizeModels(MODEL_CATALOG, { sort: 'complexity' })
+  assert.equal(byDepth[0].id, 'inkling')
+
+  const shortConv = organizeModels(MODEL_CATALOG, { tag: 'shortconv' }).map(m => m.id)
+  assert.deepEqual(shortConv, ['voltron', 'inkling'])
+  assert.deepEqual(
+    organizeModels(MODEL_CATALOG, { tag: 'cca' }).map(m => m.id),
+    ['zaya'],
+  )
+  assert.deepEqual(
+    organizeModels(MODEL_CATALOG, { tag: 'byte-level' }).map(m => m.id),
+    ['cua-s1'],
+  )
+
+  // 2. Timeline DAG integrity (chronological, acyclic parent links, valid exploreHash routes, all domains represented)
+  const domainsSeen = new Set()
+  let prevPos = -1
+  for (const n of TIMELINE_NODES) {
+    assert.ok(n.pos > prevPos, `Timeline pos not strictly ascending at ${n.id}`)
+    prevPos = n.pos
+    domainsSeen.add(n.domain)
+    for (const pid of n.parents) {
+      const parent = timelineNodeById(pid)
+      assert.ok(parent, `Missing parent ${pid} on ${n.id}`)
+      assert.ok(parent.pos < n.pos, `Parent ${pid} must precede child ${n.id}`)
+    }
+    const parsedExplore = parseRoute(n.exploreHash, { meta })
+    assert.ok(parsedExplore && typeof parsedExplore === 'object', `Invalid exploreHash on ${n.id}`)
+  }
+  for (const d of TIMELINE_DOMAINS) {
+    if (d.id !== 'all') assert.ok(domainsSeen.has(d.id), `Missing timeline nodes for domain ${d.id}`)
+  }
+  assert.ok(timelineChildrenOf('transformer-2017').length >= 4)
+  assert.ok(filterTimelineNodes('physics').every(n => n.domain === 'physics'))
+
+  // 3. Dual-weight magnetic stickiness: major breakthroughs hard-lock wider & stronger than minor ones
+  const tx = timelineNodeById('transformer-2017') // major at 0.51
+  const rms = timelineNodeById('rmsnorm-2019') // minor at 0.555
+  const hardLock = stickyTimelineSnap(tx.pos + 0.015)
+  assert.equal(hardLock.activeNode.id, 'transformer-2017')
+  assert.equal(hardLock.stickKind, 'hard')
+  assert.equal(hardLock.locked, true)
+  assert.equal(hardLock.visualPos, tx.pos)
+
+  // Same 0.014 offset from minor node is NOT hard-locked (gentle soft pull instead!)
+  const softPull = stickyTimelineSnap(rms.pos + 0.014)
+  assert.equal(softPull.activeNode.id, 'rmsnorm-2019')
+  assert.equal(softPull.stickKind, 'soft')
+  assert.equal(softPull.locked, false)
+  assert.ok(softPull.visualPos > rms.pos && softPull.visualPos < rms.pos + 0.014)
+
+  // Close to minor node (0.004) softly locks
+  const softLock = stickyTimelineSnap(rms.pos + 0.004)
+  assert.equal(softLock.stickKind, 'soft')
+  assert.equal(softLock.locked, true)
+  assert.equal(softLock.visualPos, rms.pos)
+
+  // 4. Deep-link route & share payload round-trip for #timeline/<slug>
+  const rTl = parseRoute('#timeline/transformer-2017?domain=arch', { meta })
+  assert.equal(rTl.timeline, true)
+  assert.equal(rTl.timelineNode, 'transformer-2017')
+  assert.equal(rTl.timelineDomain, 'arch')
+  const serTl = serializeRoute({
+    timelineOpen: true,
+    timelineNodeId: 'transformer-2017',
+    timelineDomain: 'arch',
+  })
+  assert.equal(serTl, '#timeline/transformer-2017?domain=arch')
+  const shareTl = buildSharePayload({
+    activeModel: 'voltron',
+    timelineOpen: true,
+    timelineNodeId: 'shannon-1948',
+    timelineDomain: 'all',
+  })
+  assert.ok(shareTl.title.includes('1948'))
+  assert.ok(shareTl.url.endsWith('#timeline/shannon-1948'))
 })

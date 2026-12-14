@@ -2,6 +2,7 @@
 // Strictly zero network requests on file:// or local loopback previews.
 import { catalogById } from './catalog.js'
 import { breakthroughBySlug, RAM_TIERS } from './community.js'
+import { timelineNodeById } from './timeline.js'
 import { serializeRoute } from './routes.js'
 import { two } from '../model.js'
 
@@ -26,7 +27,15 @@ export function buildSharePayload(
   let title = 'Neural Atlas · ' + cat.name
   let text = `Explore ${cat.name} (${cat.familyLabel}) in interactive 3D`
 
-  if (state.view === 'trace') {
+  if (state.timelineOpen) {
+    const node = timelineNodeById(state.timelineNodeId)
+    title = node
+      ? `Neural Atlas · ${node.yearLabel} ${node.title}`
+      : 'Neural Atlas · Research & Model Timeline'
+    text = node
+      ? `Trace ${node.yearLabel} ${node.title} → modern SLMs & Voltron on the interactive Neural Atlas timeline`
+      : 'Scrub from 1900 Tensor Calculus & 2017 Transformer to Voltron & Inkling on Neural Atlas'
+  } else if (state.view === 'trace') {
     title = 'Neural Atlas · GCP Spot TPU Swarm Trace'
     text =
       state.traceSelectedItem >= 0
