@@ -76,7 +76,20 @@ try {
     'peek',
     'Expected vertical drag down inside #sheet-body to fold bottom pane back to peek',
   )
+  // Verify first-time user discovery hint pill is visible above #stage-foot on fresh load and can be dismissed!
+  assert.equal(await page.locator('#first-time-hint').isVisible(), true)
+  assert.equal(await page.locator('#first-time-hint').getAttribute('data-hint-step'), 'orbit')
   await page.screenshot({ path: `${outDir}/01-voltron-peek-1440.png` })
+  await page.locator('[data-hint-dismiss]').click()
+  await page.waitForTimeout(180)
+  assert.equal(await page.locator('#first-time-hint').isVisible(), false)
+  // Re-enable hints via Settings switch to confirm full round-trip, then dismiss for clean subsequent shots
+  await page.locator('[data-action=settings]').click()
+  await page.waitForTimeout(180)
+  await page.locator('#modal [data-toggle=hints]').click()
+  await page.locator('#modal [data-do=close]').click()
+  await page.waitForTimeout(200)
+  assert.equal(await page.locator('#first-time-hint').isVisible(), true)
 
   // 1b. Switch to GCP Trace tab inside Music Glide bottom deck -> springs to half & plays 0.125x slow-mo!
   await page.locator('[data-sheet-tab="trace"]').click()

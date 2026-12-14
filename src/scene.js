@@ -47,6 +47,7 @@ export class SceneView {
     this.spotlightStrong = false
     this.focusAfterMotion = null
     this.onEmptyTap = null
+    this.onOrbit = null
     this.points = new Map()
     this.variants = new Map()
     this.model = prepare(makeNetwork('model'))
@@ -812,6 +813,7 @@ export class SceneView {
             this.aim.pitch = clamp(this.aim.pitch + dy * 0.006, -1.44, 1.44)
             this.vel.yaw = mix(this.vel.yaw, clamp((-dx * 0.007) / dt, -3.6, 3.6), 0.38)
             this.vel.pitch = mix(this.vel.pitch, clamp((dy * 0.006) / dt, -2.4, 2.4), 0.38)
+            if (distance(point, this.start) > 16) this.onOrbit?.()
           }
         }
         this.points.set(e.pointerId, point)

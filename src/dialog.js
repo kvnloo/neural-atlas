@@ -38,7 +38,7 @@ const aliases = {
   moeMix: ['matrices', { key: 'mlp_hyper_connection.input_mix_weight_down' }],
   shared: ['experts', { rank: 8 }],
 }
-export function makeDialog({ scene, playing, seek, read, navigate, choose }) {
+export function makeDialog({ scene, playing, seek, read, navigate, choose, onHintsToggle }) {
   const el = document.querySelector('#modal')
   let route,
     page,
@@ -150,6 +150,12 @@ export function makeDialog({ scene, playing, seek, read, navigate, choose }) {
       if (data.toggle === 'sound') {
         const next = !getSoundFeel()
         setSoundFeel(next)
+        haptic(next ? 'keep' : 'release')
+        button.setAttribute('aria-checked', next)
+        return
+      }
+      if (data.toggle === 'hints') {
+        const next = onHintsToggle?.() ?? false
         haptic(next ? 'keep' : 'release')
         button.setAttribute('aria-checked', next)
         return

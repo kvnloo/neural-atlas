@@ -3,6 +3,7 @@ import { esc, clean, parts, pct } from './model.js'
 import { go } from './probes.js'
 import { catalogById, MODEL_CATALOG, LM_FAMILIES, ATLAS_REPOS } from './fleet/catalog.js'
 import { getSoundFeel } from './fleet/haptics.js'
+import { hintsProgress } from './fleet/hints.js'
 const sources = [
   ['Qwen model card', 'https://huggingface.co/Qwen/Qwen4-35B-A3B#model-overview'],
   ['Model configuration', 'https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/main/config.json'],
@@ -204,7 +205,8 @@ export function guidePanel({ pass, frame, ex }, opt) {
   }
 }
 
-export function settingsPanel({ scene }) {
+export function settingsPanel({ scene, hints }) {
+  const hintsOn = hints ? hintsProgress(hints).active : false
   const keys = [
     ['Play or pause', 'Space'],
     ['Step backward or forward', '← →'],
@@ -228,6 +230,7 @@ export function settingsPanel({ scene }) {
       <button role="switch" data-toggle="labels" aria-checked="${scene.showLabels}"><span>3D labels<small>Show names and callouts</small></span><i></i></button>
       <button role="switch" data-toggle="reduce" aria-checked="${scene.reduce}"><span>Reduce motion<small>Freeze ambient drift and skip view animations</small></span><i></i></button>
       <button role="switch" data-toggle="sound" aria-checked="${getSoundFeel()}"><span>Acoustic micro-ticks<small>Subtle &lt;8ms resonant clicks paired with tactile detents</small></span><i></i></button>
+      <button role="switch" data-toggle="hints" aria-checked="${hintsOn}"><span>First-time hints<small>Contextual spatial gesture coach (toggle on to replay)</small></span><i></i></button>
       <button role="switch" data-toggle="theme" aria-checked="${document.documentElement.dataset.theme === 'living-night'}"><span>Living Night glass<small>Warm obsidian and champagne-gold frosted panels</small></span><i></i></button>
       </div>
       <section class="sub-section"><h3>Touch &amp; mobile gestures</h3><div class="shortcuts">
