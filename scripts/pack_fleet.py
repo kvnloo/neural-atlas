@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
-"""Pack verified public-benchmark Voltron GCP trace & fleet metadata for Neural Atlas.
+"""Pack verified Voltron-1.3-mini real weights, GCP trace & fleet metadata for Neural Atlas.
 
 Outputs:
-  data/fleet_items.bin  - 8 bytes per item x 10,209 items (81,672 bytes), zero prompts/PII
-  data/fleet_meta.json  - Reconciled benchmarks, TPU slices, engine scaling ladder, fleet models
+  data/fleet_items.bin     - 8 bytes/item x 10,209 items (81,672 B), zero prompts/PII
+  data/voltron_weights.bin - Real strided BF16 weight crops from voltron-1.3-mini-v3-bf16/model.safetensors (114,688 B)
+  data/fleet_meta.json     - Reconciled benchmarks, TPU slices, engine scaling ladder, fleet models, real Voltron tensor stats
 """
 import json
+import math
 import struct
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DOSSIER = Path.home() / '.hermes/profiles/tek/workspace/video-director/dossiers/voltron-gcp-swarm-prime'
 LFM3_CFG = Path.home() / 'workspace/repos/lfm3-mlx/fixtures/voltron_1_3_config.json'
+SAFETENSORS = Path.home() / '.local/share/z0int/models/voltron-1.3-mini-v3-bf16/model.safetensors'
 
 BENCHES = [
     # Core 6 (schedule order)
@@ -34,15 +37,148 @@ BENCHES = [
     ('rarebench', 'RareBench', 1, 4, 0.00, 0, 1122, 2963391, 0, 0, 'asia-ne1-b · v6e-4 (Slice C)'),
 ]
 
-SLICE_MAP = {
-    'core_a': 0,
-    'core_b': 1,
-    'oe1a': 2,
-    'oe1b': 3,
-    'oe1c': 4,
-    'oe1ar2': 5,
-    'arem': 5,
-}
+
+def bf16_to_float(u16: int) -> float:
+    return struct.unpack('<f', struct.pack('<I', u16 << 16))[0]
+
+
+def sample_bf16_crop(f, data_base: int, meta: dict, rows: int, cols: int):
+    """Read a real strided BF16 crop via f.seek() without mapping the 4 GB checkpoint."""
+    shape = meta['shape']
+    start, end = meta['data_offsets']
+    total_elems = (end - start) // 2
+    if len(shape) == 3:
+        r_dim, c_dim = shape[0], shape[1] * shape[2]
+    elif len(shape) == 2:
+        r_dim, c_dim = shape[0], shape[1]
+    else:
+        r_dim, c_dim = shape[0], 1
+
+    vals = []
+    for ri in range(rows):
+        src_r = int((ri + 0.5) * r_dim / rows)
+        if src_r >= r_dim:
+            src_r = r_dim - 1
+        row_offset = data_base + start + src_r * c_dim * 2
+        f.seek(row_offset)
+        raw_row = f.read(c_dim * 2)
+        for ci in range(cols):
+            src_c = int((ci + 0.5) * c_dim / cols)
+            if src_c >= c_dim:
+                src_c = c_dim - 1
+            u16 = struct.unpack_from('<H', raw_row, src_c * 2)[0]
+            v = bf16_to_float(u16)
+            if not math.isfinite(v):
+                v = 0.0
+            vals.append(v)
+
+    n = len(vals)
+    mean_abs = sum(abs(v) for v in vals) / max(1, n) or 1e-6
+    rms = math.sqrt(sum(v * v for v in vals) / max(1, n))
+    max_abs = max((abs(v) for v in vals), default=0.0)
+    pos_frac = sum(1 for v in vals if v > 0) / max(1, n)
+
+    encoded = bytearray(n)
+    for idx, v in enumerate(vals):
+        mag = abs(v) / mean_abs
+        q = min(127, max(1, int(round((1.0 - math.exp(-mag * 0.92)) * 127))))
+        s = q if v >= 0 else -q
+        encoded[idx] = s & 0xFF
+    return bytes(encoded), {
+        'rms': round(rms, 5),
+        'maxAbs': round(max_abs, 5),
+        'posFrac': round(pos_frac, 4),
+        'shape': shape,
+        'params': total_elems,
+    }
+
+
+def extract_voltron_weights(lfm3: dict):
+    with SAFETENSORS.open('rb') as f:
+        hlen = struct.unpack('<Q', f.read(8))[0]
+        hdr = json.loads(f.read(hlen))
+        data_base = 8 + hlen
+
+        wbuf = bytearray()
+        embed_bytes, embed_stats = sample_bf16_crop(f, data_base, hdr['model.embed_tokens.weight'], 64, 32)
+        wbuf.extend(embed_bytes)
+        head_bytes, head_stats = sample_bf16_crop(f, data_base, hdr['lm_head.weight'], 64, 32)
+        wbuf.extend(head_bytes)
+
+        layer_types = lfm3['layer_types']
+        layer_stats = []
+        # 1. Main 32x64 face for all 24 layers
+        for i, kind in enumerate(layer_types):
+            key = f'model.layers.{i}.conv.out_proj.weight' if kind == 'conv' else f'model.layers.{i}.self_attn.q_proj.weight'
+            b, st = sample_bf16_crop(f, data_base, hdr[key], 64, 32)
+            wbuf.extend(b)
+            layer_stats.append({'index': i, 'kind': kind, 'mainKey': key, **st, 'subs': []})
+
+        # 2. Six 16x24 unfolded internal projection crops for each layer
+        for i, kind in enumerate(layer_types):
+            if kind == 'conv':
+                sub_keys = [
+                    ('in_proj', f'model.layers.{i}.conv.in_proj.weight'),
+                    ('conv_k7', f'model.layers.{i}.conv.conv.weight'),
+                    ('out_proj', f'model.layers.{i}.conv.out_proj.weight'),
+                    ('ffn_w1', f'model.layers.{i}.feed_forward.w1.weight'),
+                    ('ffn_w3', f'model.layers.{i}.feed_forward.w3.weight'),
+                    ('ffn_w2', f'model.layers.{i}.feed_forward.w2.weight'),
+                ]
+            else:
+                sub_keys = [
+                    ('q_proj', f'model.layers.{i}.self_attn.q_proj.weight'),
+                    ('k_proj', f'model.layers.{i}.self_attn.k_proj.weight'),
+                    ('v_proj', f'model.layers.{i}.self_attn.v_proj.weight'),
+                    ('o_proj', f'model.layers.{i}.self_attn.o_proj.weight'),
+                    ('ffn_w1', f'model.layers.{i}.feed_forward.w1.weight'),
+                    ('ffn_w2', f'model.layers.{i}.feed_forward.w2.weight'),
+                ]
+            for label, key in sub_keys:
+                b, st = sample_bf16_crop(f, data_base, hdr[key], 24, 16)
+                wbuf.extend(b)
+                layer_stats[i]['subs'].append({'label': label, 'key': key, **st})
+
+        # 3. 16x16 gate/kernel detail crop for each layer
+        for i, kind in enumerate(layer_types):
+            key = f'model.layers.{i}.conv.conv.weight' if kind == 'conv' else f'model.layers.{i}.self_attn.gate_proj.weight'
+            b, st = sample_bf16_crop(f, data_base, hdr[key], 16, 16)
+            wbuf.extend(b)
+            layer_stats[i]['gateKey'] = key
+            layer_stats[i]['gateStats'] = st
+
+        # Exact parameter inventory from real checkpoint header
+        def count_matching(fn):
+            tot = 0
+            for k, v in hdr.items():
+                if k == '__metadata__':
+                    continue
+                if fn(k):
+                    p = 1
+                    for d in v['shape']:
+                        p *= d
+                    tot += p
+            return tot
+
+        param_groups = {
+            'embed': count_matching(lambda k: k == 'model.embed_tokens.weight'),
+            'lmHead': count_matching(lambda k: k == 'lm_head.weight'),
+            'shortConv': count_matching(lambda k: '.conv.' in k),
+            'slidingAttn': count_matching(
+                lambda k: '.self_attn.' in k
+                and any(k.startswith(f'model.layers.{i}.') for i, t in enumerate(layer_types) if t == 'sliding_attention')
+            ),
+            'fullAttn': count_matching(
+                lambda k: '.self_attn.' in k
+                and any(k.startswith(f'model.layers.{i}.') for i, t in enumerate(layer_types) if t == 'full_attention')
+            ),
+            'ffn': count_matching(lambda k: '.feed_forward.' in k),
+            'norms': count_matching(lambda k: 'norm' in k),
+            'total': count_matching(lambda k: True),
+        }
+
+    assert len(wbuf) == 2048 + 2048 + 24 * 2048 + 24 * 6 * 384 + 24 * 256, len(wbuf)
+    return bytes(wbuf), embed_stats, head_stats, layer_stats, param_groups
 
 
 def main():
@@ -82,7 +218,7 @@ def main():
             solves[0] += 1
         else:
             out = 0
-        flags = (0) | (2 if cl else 0)
+        flags = 0 | (2 if cl else 0)
         buf.extend(struct.pack('<BBBBI', bi, sl, out, flags, nt))
 
     for item in oe:
@@ -122,7 +258,6 @@ def main():
         flags = 1 | (2 if cl else 0)
         buf.extend(struct.pack('<BBBBI', bi, sl, out, flags, nt))
 
-    # Strict accounting assertions
     assert len(core) == 1583 and len(oe) == 8626
     assert len(buf) == (1583 + 8626) * 8
     assert item_tok_core == 3507517, item_tok_core
@@ -133,15 +268,17 @@ def main():
     assert solves == [1239, 2428], solves
     assert rubric_count == 250
 
-    closure_tok_core = 3682962 - item_tok_core  # 175,445
-    closure_tok_oe = 15076430 - item_tok_oe     # 392
+    closure_tok_core = 3682962 - item_tok_core
+    closure_tok_oe = 15076430 - item_tok_oe
     assert closure_tok_core == 175445 and closure_tok_oe == 392
     assert closure_tok_core + closure_tok_oe == 175837
     assert 18583555 + 175837 == 18759392
 
+    wbytes, embed_stats, head_stats, layer_stats, param_groups = extract_voltron_weights(lfm3)
+
     meta = {
-        'schema': 'neural-atlas-fleet-v1',
-        'caption': 'The TPU swarm ran Voltron-1.3-mini (e764b6c2 · Exact BF16). Qwen models appear in the routing network and upstream 40-layer baseline.',
+        'schema': 'neural-atlas-fleet-v2',
+        'caption': 'The TPU swarm ran Voltron-1.3-mini (e764b6c2 · Exact BF16). Qwen models appear in the routing network and 40-layer reference atlas.',
         'accounting': {
             'totalItems': 10209,
             'coreItems': 1583,
@@ -212,25 +349,26 @@ def main():
             for i, b in enumerate(BENCHES)
         ],
         'models': [
-            {'id': 'voltron-1.3', 'name': 'Voltron-1.3-mini', 'paramsB': 1.99, 'sizeGb': 1.50, 'silhouette': 'cylinder', 'status': 'LIVE', 'arch': 'LFM3 24L Hybrid (13 ShortConv k=7 · 5 Sliding-256 · 6 Full Attn)', 'speed': '216,014 tok/s (v6e-4) · 317.7 / 6,146 tok/s (M5 MLX)', 'route': 'functional-sr :8749 Shield + GCP TPU Swarm', 'reuse': 'Same-backbone LoRA cartridges + GCP replicas + C2C KV'},
-            {'id': 'voltron-1.2', 'name': 'Voltron-1.2-mini', 'paramsB': 1.99, 'sizeGb': 1.50, 'silhouette': 'cylinder', 'status': 'ACTIVE', 'arch': 'LFM3 24L Hybrid (ShortConv + Sliding + Full Attn)', 'speed': '288.8 Q4 / 310.7 Q3-w2 tok/s (M5 MLX)', 'route': '10-Benchmark Parallel SFT Hill-Climb', 'reuse': 'Same LFM3 family topology'},
-            {'id': 'inkling-2', 'name': 'Inkling-2-Mini', 'paramsB': 3.2, 'sizeGb': 3.70, 'silhouette': 'torus', 'status': 'CLIMBING', 'arch': '48-Visit Looped ShortConv + Sink/Window KV + MoE', 'speed': '47.5 tok/s (M5 mlx-dspark) · 113–126 tok/s (3090/4090)', 'route': 'Disagreement escalation pair w/ Voltron (:8749)', 'reuse': 'Intra-model 48-visit looped weight reuse'},
-            {'id': 'hobbylm-140m', 'name': 'HobbyLM-Embed-140M', 'paramsB': 0.14, 'sizeGb': 0.084, 'silhouette': 'prism', 'status': 'ACTIVE', 'arch': '12L Dense Embedder (d=512, 84 MB quant)', 'speed': '8.13× MLX scheduling · 40/41 MTEB wins', 'route': 'Local Semantic Retrieval & Routing', 'reuse': 'Shared embedding index across fleet'},
-            {'id': 'qwen3.5-4b', 'name': 'Qwen3.5-4B', 'paramsB': 4.2, 'sizeGb': 2.73, 'silhouette': 'stack', 'status': 'LIVE', 'arch': 'Q4_K_M GGUF (2.73 GB, 248k vocab)', 'speed': '1 ms local health · always-on Studio :11530', 'route': 'com.zer0.local-slm loopback lane', 'reuse': 'Distinct backbone · routed via functional-sr'},
-            {'id': 'qwen3.8-27b', 'name': 'Qwen3.8-27B', 'paramsB': 27.0, 'sizeGb': 16.0, 'silhouette': 'stack', 'status': 'ACTIVE', 'arch': '4-bit MLX (~16 GB UMA)', 'speed': 'Studio mlx-dspark + free saturation cascade', 'route': 'Primary local synthesizer + Stoa clinical', 'reuse': 'Distinct backbone · routed via functional-sr'},
-            {'id': 'qwen4-35b', 'name': 'Qwen4-35B-A3B', 'paramsB': 35.0, 'sizeGb': 32.15, 'silhouette': 'stack', 'status': 'FORKED', 'arch': '40L Hybrid DeltaNet + Sparse Attn · 256 MoE Experts (3B active)', 'speed': 'Upstream 40-layer Neural Atlas baseline (Model view)', 'route': 'Offline recorded traces in Model / Layer views', 'reuse': 'Distinct backbone · upstream visualizer'},
-            {'id': 'zaya', 'name': 'Zaya (Target)', 'paramsB': 2.0, 'sizeGb': 1.5, 'silhouette': 'wireframe', 'status': 'TARGET', 'arch': 'Next-gen expansion beyond Voltron line', 'speed': 'Target: 216k tok/s GCP TPU parity', 'route': 'Queued post-training track', 'reuse': 'Planned TPU parity line'},
+            {'id': 'voltron-1.3', 'name': 'Voltron-1.3-mini', 'paramsB': 1.99, 'sizeGb': 1.50, 'atlas': 'voltron', 'status': 'LIVE', 'arch': 'LFM3 24L Hybrid (13 ShortConv k=7 · 5 Sliding-256 · 6 Full Attn)', 'speed': '216,014 tok/s (v6e-4) · 317.7 / 6,146 tok/s (M5 MLX)', 'route': 'functional-sr :8749 Shield + GCP TPU Swarm', 'reuse': 'Same-backbone LoRA cartridges + GCP replicas + C2C KV'},
+            {'id': 'voltron-1.2', 'name': 'Voltron-1.2-mini', 'paramsB': 1.99, 'sizeGb': 1.50, 'atlas': 'voltron', 'status': 'ACTIVE', 'arch': 'LFM3 24L Hybrid (ShortConv + Sliding + Full Attn)', 'speed': '288.8 Q4 / 310.7 Q3-w2 tok/s (M5 MLX)', 'route': '10-Benchmark Parallel SFT Hill-Climb', 'reuse': 'Same LFM3 family topology'},
+            {'id': 'inkling-2', 'name': 'Inkling-2-Mini', 'paramsB': 3.2, 'sizeGb': 3.70, 'atlas': 'inkling', 'status': 'CLIMBING', 'arch': '48-Visit Looped ShortConv + Sink/Window KV + MoE', 'speed': '47.5 tok/s (M5 mlx-dspark) · 113–126 tok/s (3090/4090)', 'route': 'Disagreement escalation pair w/ Voltron (:8749)', 'reuse': 'Intra-model 48-visit looped weight reuse'},
+            {'id': 'hobbylm-140m', 'name': 'HobbyLM-Embed-140M', 'paramsB': 0.14, 'sizeGb': 0.084, 'atlas': None, 'status': 'ACTIVE', 'arch': '12L Dense Embedder (d=512, 84 MB quant)', 'speed': '8.13× MLX scheduling · 40/41 MTEB wins', 'route': 'Local Semantic Retrieval & Routing', 'reuse': 'Shared embedding index across fleet'},
+            {'id': 'qwen3.5-4b', 'name': 'Qwen3.5-4B', 'paramsB': 4.2, 'sizeGb': 2.73, 'atlas': None, 'status': 'LIVE', 'arch': 'Q4_K_M GGUF (2.73 GB, 248k vocab)', 'speed': '1 ms local health · always-on Studio :11530', 'route': 'com.zer0.local-slm loopback lane', 'reuse': 'Distinct backbone · routed via functional-sr'},
+            {'id': 'qwen3.8-27b', 'name': 'Qwen3.8-27B', 'paramsB': 27.0, 'sizeGb': 16.0, 'atlas': None, 'status': 'ACTIVE', 'arch': '4-bit MLX (~16 GB UMA)', 'speed': 'Studio mlx-dspark + free saturation cascade', 'route': 'Primary local synthesizer + Stoa clinical', 'reuse': 'Distinct backbone · routed via functional-sr'},
+            {'id': 'qwen4-35b', 'name': 'Qwen4-35B-A3B', 'paramsB': 35.0, 'sizeGb': 32.15, 'atlas': 'qwen4', 'status': 'REFERENCE', 'arch': '40L Hybrid DeltaNet + Sparse Attn · 256 MoE Experts (3B active)', 'speed': '40-layer Neural Atlas recorded reference', 'route': 'Offline recorded traces in Model / Layer views', 'reuse': 'Distinct backbone · upstream reference'},
+            {'id': 'zaya', 'name': 'Zaya (Target)', 'paramsB': 2.0, 'sizeGb': 1.5, 'atlas': None, 'status': 'TARGET', 'arch': 'Next-gen expansion beyond Voltron line', 'speed': 'Target: 216k tok/s GCP TPU parity', 'route': 'Queued post-training track', 'reuse': 'Planned TPU parity line'},
         ],
         'cartridges': [
-            {'id': 'shield', 'name': 'Known-State Shield', 'sizeMb': 48, 'role': 'Loopback fast reflex resolver (:8749, <80ms target)', 'targets': 'Full-Attn Q/V + FFN w1/w2'},
-            {'id': 'clinical', 'name': 'Stoa Clinical Evidence', 'sizeMb': 96, 'role': 'Multi-pass clinical synthesis & citation grounding', 'targets': 'Full-Attn Q/K/V/O + FFN'},
-            {'id': 'reasoning', 'name': 'Math & Code Closure', 'sizeMb': 64, 'role': 'Structured verification & closure repair', 'targets': 'ShortConv out_proj + Full-Attn + FFN'},
-            {'id': 'personal', 'name': 'z0 Personal Policy', 'sizeMb': 32, 'role': 'Provenance-backed personal routing & memory', 'targets': 'Full-Attn Q/V adapters'},
+            {'id': 'shield', 'name': 'Known-State Shield', 'sizeMb': 48, 'role': 'Loopback fast reflex resolver (:8749, <80ms target)', 'targets': 'Full-Attn Q/V + FFN w1/w2', 'layerFilter': 'full_attention'},
+            {'id': 'clinical', 'name': 'Stoa Clinical Evidence', 'sizeMb': 96, 'role': 'Multi-pass clinical synthesis & citation grounding', 'targets': 'Full-Attn Q/K/V/O + Sliding + FFN', 'layerFilter': 'attention'},
+            {'id': 'reasoning', 'name': 'Math & Code Closure', 'sizeMb': 64, 'role': 'Structured verification & closure repair', 'targets': 'ShortConv out_proj + Full-Attn + FFN', 'layerFilter': 'all'},
+            {'id': 'personal', 'name': 'z0 Personal Policy', 'sizeMb': 32, 'role': 'Provenance-backed personal routing & memory', 'targets': 'Full-Attn Q/V adapters', 'layerFilter': 'full_attention'},
         ],
         'voltron': {
             'name': 'Voltron-1.3-mini',
             'revision': 'e764b6c2',
-            'params': 1990000000,
+            'params': param_groups['total'],
+            'paramGroups': param_groups,
             'hidden': lfm3['hidden_size'],
             'ff': lfm3['intermediate_size'],
             'heads': lfm3['num_attention_heads'],
@@ -240,6 +378,9 @@ def main():
             'convK': lfm3['conv_L_cache'],
             'slidingWindow': lfm3['sliding_window'],
             'layerTypes': lfm3['layer_types'],
+            'embedStats': embed_stats,
+            'headStats': head_stats,
+            'layerStats': layer_stats,
             'counts': {
                 'conv': sum(1 for t in lfm3['layer_types'] if t == 'conv'),
                 'sliding_attention': sum(1 for t in lfm3['layer_types'] if t == 'sliding_attention'),
@@ -267,8 +408,12 @@ def main():
     }
 
     (ROOT / 'data/fleet_items.bin').write_bytes(bytes(buf))
+    (ROOT / 'data/voltron_weights.bin').write_bytes(wbytes)
     (ROOT / 'data/fleet_meta.json').write_text(json.dumps(meta, indent=2) + '\n')
-    print(f'Packed data/fleet_items.bin ({len(buf):,} bytes, 10,209 items) and data/fleet_meta.json')
+    print(
+        f'Packed data/fleet_items.bin ({len(buf):,} B), data/voltron_weights.bin ({len(wbytes):,} B, '
+        f'{param_groups["total"]:,} exact Voltron params), and data/fleet_meta.json'
+    )
 
 
 if __name__ == '__main__':

@@ -21,26 +21,33 @@ export class Labels {
   }
   mount(graph) {
     if (graph?.mode === 'model') {
+      this.el.innerHTML = ''
+      this.banks = []
+      this.detail = null
+      this.stack = null
+      this.active = null
       this.model = graph
       for (const item of graph.labels) {
         this.el.append((item.element = labelButton(item)))
         if (item.id === 'stack') this.stack = item
       }
-      for (const side of [-1, 1]) {
-        const element = labelButton({
-          id: 'bank',
-          side: 1,
-          title: '',
-          color: side < 0 ? '#73c9fa' : '#bb9bff',
-        })
-        element.classList.add('bank-label')
-        element.hidden = true
-        this.banks.push({ element, side })
-        this.el.append(element)
+      if (!graph.staticLayout && (graph.layerCount || N)) {
+        for (const side of [-1, 1]) {
+          const element = labelButton({
+            id: 'bank',
+            side: 1,
+            title: '',
+            color: side < 0 ? '#73c9fa' : '#bb9bff',
+          })
+          element.classList.add('bank-label')
+          element.hidden = true
+          this.banks.push({ element, side })
+          this.el.append(element)
+        }
       }
       return
     }
-    if (this.detail) for (const item of this.detail.labels) item.element.remove()
+    if (this.detail) for (const item of this.detail.labels) item.element?.remove()
     this.detail = graph
     if (graph)
       for (const item of graph.labels) {
@@ -48,23 +55,35 @@ export class Labels {
         this.el.append(item.element)
       }
   }
-  token(pass) {
+  token(pass, customInput, customOutput) {
+    if (!this.model) return
     for (const label of this.model.labels) {
       if (!label.token) continue
-      const t = label.token === 'input' ? pass.text : pass.choices[0][1]
-      label.element.querySelector('strong').textContent = clean(t)
-      label.element.setAttribute('aria-label', label.title + ' ' + clean(t))
+      const t =
+        customInput != null
+          ? label.token === 'input'
+            ? customInput
+            : customOutput
+          : label.token === 'input'
+            ? pass.text
+            : pass.choices[0][1]
+      const strong = label.element?.querySelector('strong')
+      if (strong) strong.textContent = clean(t)
+      label.element?.setAttribute('aria-label', label.title + ' ' + clean(t))
     }
   }
   mark(layer) {
+    if (!this.stack) return
     const btn = this.stack.element
-    if (btn.dataset.active === String(layer)) return
+    const total = this.model?.layerCount || N
+    if (btn.dataset.active === String(layer) && btn.dataset.total === String(total)) return
     btn.dataset.active = layer
+    btn.dataset.total = total
     this.active = layer ? this.model.byId.get('layer-' + layer) : null
     btn.style.setProperty('--tint', this.active?.color ?? '#a999ff')
     btn.querySelector('.callout').innerHTML = layer
-      ? `<i></i> Layer ${two(layer)} <b>/ 40</b>`
-      : '<i></i>Decoder <b>× 40</b>'
+      ? `<i></i> Layer ${two(layer)} <b>/ ${total}</b>`
+      : `<i></i>Decoder <b>× ${total}</b>`
     this.view.cameraDirty = true
   }
   avoid(card) {
@@ -147,11 +166,12 @@ export class Labels {
       }
     }
     const show = windowed(open, 0.6, 1) * (1 - windowed(solo, 0, 0.57))
+    const total = this.model?.layerCount || N
     for (const { element: el, side } of this.banks) {
       const start = side < 0 ? 1 : focus + 1,
-        end = side < 0 ? focus - 1 : N
+        end = side < 0 ? focus - 1 : total
       const neighbor = focus + side
-      if (start > end || show < 0.02) {
+      if (start > end || show < 0.02 || !this.model.byId.get('layer-' + start)) {
         el.hidden = true
         continue
       }
@@ -352,10 +372,14 @@ export class HoverLabel {
     const id = this.id === 'stack' && v.current ? 'layer-' + v.current : this.id
     const expanded = v.detail && id === 'layer-' + v.focus
     const primary = expanded ? v.detail.byId.get('mix') : v.model.byId.get(id)
-    const part = primary || (id === 'stack' ? v.model.byId.get('layer-20') : v.detail?.byId.get(id))
+    const part =
+      primary ||
+      (id === 'stack'
+        ? v.model.byId.get('layer-' + Math.min(12, v.model.layerCount || 20))
+        : v.detail?.byId.get(id))
     if (!part) return this.hide()
     this.target = part
-    const detail = explain(id, v.pass, v.focus, v.example)
+    const detail = part.explain || explain(id, v.pass, v.focus, v.example)
     const card = this.el
     card.dataset.part = id
     card.style.setProperty('--tone', part.color)

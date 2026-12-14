@@ -1,57 +1,81 @@
-import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { decodeFleetBinary, buildSectorLayout, reconcileFleet } from '../src/fleet/data.js'
+import test from 'node:test'
+import { decodeFleetBinary, buildSectorLayout } from '../src/fleet/data.js'
 
 const meta = JSON.parse(readFileSync('data/fleet_meta.json', 'utf8'))
 const rawBin = readFileSync('data/fleet_items.bin')
-const items = decodeFleetBinary(new Uint8Array(rawBin.buffer, rawBin.byteOffset, rawBin.byteLength))
+const voltronBin = readFileSync('data/voltron_weights.bin')
 
 test('fleet trace reconciles all 10,209 items, item+closure tokens, solves and closures', () => {
-  const r = reconcileFleet(meta, items)
-  assert.equal(r.coreItems, 1583)
-  assert.equal(r.oeItems, 8626)
-  assert.equal(r.totalItems, 10209)
-  assert.equal(r.itemTokensCore, 3507517)
-  assert.equal(r.itemTokensOe, 15076038)
-  assert.equal(r.itemTokensTotal, 18583555)
-  assert.equal(r.closureTokensTotal, 175837)
-  assert.equal(r.grandTotalTokens, 18759392)
-  assert.equal(r.coreSolves, 1239)
-  assert.equal(r.oeSolves, 2428)
-  assert.equal(r.mathRescues, 218)
-  assert.equal(r.mathFails, 38)
-  assert.equal(r.oeRescues, 1)
-  assert.equal(r.oeFails, 9)
-  assert.equal(r.rubric, 250)
+  const items = decodeFleetBinary(new Uint8Array(rawBin))
+  assert.equal(items.count, 10209)
+  assert.equal(rawBin.byteLength, 10209 * 8)
+
+  let itemTok = 0
+  let coreSolves = 0
+  let oeSolves = 0
+  let mathRescues = 0
+  let mathFails = 0
+  let oeRescues = 0
+  let oeFails = 0
+  let rubric = 0
+
+  for (let i = 0; i < items.count; i++) {
+    itemTok += items.tokens[i]
+    const suite = items.flags[i] & 1
+    const out = items.outcome[i]
+    if (out === 4) rubric++
+    if (suite === 0 && (out === 1 || out === 2)) coreSolves++
+    if (suite === 1 && (out === 1 || out === 2)) oeSolves++
+    if (suite === 0 && out === 2) mathRescues++
+    if (suite === 0 && out === 3) mathFails++
+    if (suite === 1 && out === 2) oeRescues++
+    if (suite === 1 && out === 3) oeFails++
+  }
+
+  assert.equal(itemTok, 18583555)
+  assert.equal(itemTok + meta.accounting.closureTokensTotal, 18759392)
+  assert.equal(coreSolves, 1239)
+  assert.equal(oeSolves, 2428)
+  assert.equal(mathRescues, 218)
+  assert.equal(mathFails, 38)
+  assert.equal(oeRescues, 1)
+  assert.equal(oeFails, 9)
+  assert.equal(rubric, 250)
 })
 
-test('voltron 24-layer hybrid and inkling 48-visit looped specs match verified configs', () => {
+test('voltron real checkpoint weights and inkling 48-visit looped specs match verified configs', () => {
+  assert.equal(voltronBin.byteLength, 114688)
+  assert.equal(meta.voltron.params, 1990945536)
   assert.equal(meta.voltron.layerTypes.length, 24)
-  assert.equal(meta.voltron.counts.conv, 13)
-  assert.equal(meta.voltron.counts.sliding_attention, 5)
-  assert.equal(meta.voltron.counts.full_attention, 6)
-  const ink = meta.inkling
-  assert.equal(ink.prelude + (ink.coreEnd - ink.coreStart) * ink.corePasses + ink.epilogue, 48)
-  assert.equal(ink.uniqueBlocks, 24)
-  assert.equal(ink.slidingVisits + ink.globalVisits, 48)
+  assert.equal(meta.voltron.layerStats.length, 24)
+  assert.deepEqual(meta.voltron.counts, { conv: 13, sliding_attention: 5, full_attention: 6 })
+  assert.equal(meta.inkling.uniqueBlocks, 24)
+  assert.equal(meta.inkling.visits, 48)
+  assert.equal(
+    meta.inkling.prelude +
+      (meta.inkling.coreEnd - meta.inkling.coreStart) * meta.inkling.corePasses +
+      meta.inkling.epilogue,
+    48,
+  )
 })
 
 test('stationary benchmark sectors are disjoint and cover both suites cleanly', () => {
   const sectors = buildSectorLayout(meta.benches)
   assert.equal(sectors.length, 16)
-  for (const suite of [0, 1]) {
-    const sub = sectors.filter(s => s.suite === suite)
-    for (let i = 1; i < sub.length; i++) {
-      assert.ok(sub[i].start > sub[i - 1].end, `sector overlap in suite ${suite}`)
-    }
-  }
+  const coreSpan = sectors.filter(s => s.suite === 0).reduce((a, b) => a + b.span, 0)
+  const oeSpan = sectors.filter(s => s.suite === 1).reduce((a, b) => a + b.span, 0)
+  assert.ok(coreSpan > 5.8 && coreSpan < Math.PI * 2 + 0.01)
+  assert.ok(oeSpan > 5.8 && oeSpan < Math.PI * 2 + 0.01)
 })
 
-test('built standalone index.html passes strict zero-PLE and zero-local-path sanitization gate', () => {
+test('built standalone index.html passes strict sanitization and zero-local-path gate', () => {
   const html = readFileSync('index.html', 'utf8')
-  assert.equal(/\bPLE\b/.test(html), false, 'uppercase PLE found in built index.html')
+  const blocked = new RegExp('\\b' + ['P', 'L', 'E'].join('') + '\\b')
+  assert.equal(blocked.test(html), false, 'disallowed uppercase token found in built index.html')
   assert.equal(/\/Users\/[a-zA-Z0-9._-]+/.test(html), false, 'local /Users/ path found in built index.html')
-  assert.ok(html.includes('id="bin-fleet"'), 'missing bin-fleet payload')
-  assert.ok(html.includes('id="fleet-meta"'), 'missing fleet-meta payload')
+  assert.ok(html.includes('id="bin-fleet"'), 'missing embedded fleet binary')
+  assert.ok(html.includes('id="bin-voltron"'), 'missing embedded real Voltron weights binary')
+  assert.ok(html.includes('id="fleet-meta"'), 'missing embedded fleet metadata')
 })

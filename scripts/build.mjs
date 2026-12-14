@@ -50,11 +50,13 @@ export async function bundle() {
       return `<script type="application/octet-stream" id="bin-${id}">${data}</script>`
     }),
   )
-  const [fleetRaw, fleetMeta] = await Promise.all([
+  const [fleetRaw, voltronWeightsRaw, fleetMeta] = await Promise.all([
     readFile('data/fleet_items.bin'),
+    readFile('data/voltron_weights.bin'),
     readFile('data/fleet_meta.json', 'utf8'),
   ])
   const fleetBin = `<script type="application/octet-stream" id="bin-fleet">${deflateRawSync(fleetRaw, { level: 6 }).toString('base64')}</script>`
+  const voltronBin = `<script type="application/octet-stream" id="bin-voltron">${deflateRawSync(voltronWeightsRaw, { level: 6 }).toString('base64')}</script>`
   const fleetMetaTag = `<script type="application/json" id="fleet-meta">${fleetMeta.replace(/<\/script/gi, '<\\/script')}</script>`
 
   const content = template
@@ -66,6 +68,8 @@ export async function bundle() {
         binaries.join('\n') +
         '\n' +
         fleetBin +
+        '\n' +
+        voltronBin +
         '\n' +
         fleetMetaTag +
         '\n<script type="text/plain" id="licenses">\n' +

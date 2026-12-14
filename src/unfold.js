@@ -12,10 +12,10 @@ const first = -10.3
 const last = 10.3
 const offset = i => 0.136 * i + Math.floor(i / 4) * 0.092
 
-export function arrangement(layer, solo = 0) {
+export function arrangement(layer, solo = 0, total = N) {
   const before = layer - 1,
-    after = N - layer
-  const firstGap = 1.96 + (layer === 2 ? 1.64 : 0)
+    after = total - layer
+  const firstGap = 1.96 + (total === 40 && layer === 2 ? 1.64 : 0)
   const endGap = 1.96
   const left = first - firstGap - (before ? offset(before - 1) + 0.89 : 0)
   const right = last + endGap + (after ? offset(after - 1) + 0.89 : 0)
@@ -34,8 +34,8 @@ export function prepare(graph) {
   for (const c of graph.cables) {
     c.pose = { a: [...c.a], b: [...c.b], c: [...c.c], d: [...c.d], gain: 1 }
     const dx = c.d[0] - c.a[0]
-    c.startT = (c.b[0] - c.a[0]) / dx
-    c.endT = (c.c[0] - c.d[0]) / dx
+    c.startT = Math.abs(dx) > 1e-4 ? (c.b[0] - c.a[0]) / dx : 0.33
+    c.endT = Math.abs(dx) > 1e-4 ? (c.c[0] - c.d[0]) / dx : -0.33
   }
   for (const dot of graph.dots) dot.pose = { p: [...dot.p], gain: 1 }
   graph.byId = new Map(graph.nodes.map(node => [node.id, node]))
@@ -65,7 +65,11 @@ function connect(graph, focus, expanded, gain, exposure = 1) {
     c[0] = d[0] + w.endT * dx
     const touches = source === focus || target === focus
     const short = source.layer && target.layer && target.layer % 4 !== 1
-    pose.gain = outer ? exposure * mix(1, touches ? (short ? 3.8 : 0.59) : 0.19, expanded) : gain
+    if (w.overlay) {
+      pose.gain = exposure * (1 - windowed(expanded, 0.02, 0.35))
+    } else {
+      pose.gain = outer ? exposure * mix(1, touches ? (short ? 3.8 : 0.59) : 0.19, expanded) : gain
+    }
   }
   for (const d of graph.dots) {
     const start = (d.side === 1 && d.owner.exit) || d.owner.pose
@@ -78,8 +82,14 @@ function connect(graph, focus, expanded, gain, exposure = 1) {
 // Open a single physical sheet into its operation meshes. The overview object
 // remains mounted while it unfolds, including all 39 other decoder sheets.
 export function arrange(model, detail, layer, open, solo) {
+  if (model.staticLayout) {
+    model.visible = true
+    model.focus = null
+    return { x: v => v, horizontal: 1, shift: 0, before: 0, after: 0, left: -10, right: 10 }
+  }
+  const total = model.layerCount || N
   const origin = model.byId.get('layer-' + layer)
-  const plan = arrangement(layer, solo)
+  const plan = arrangement(layer, solo, total)
   const { x, firstGap, endGap, left, right, horizontal } = plan
   const inner = windowed(open, 0.035, 0.59)
   const expose = 1 - solo * windowed(open, 0.27, 0.94)
@@ -90,6 +100,16 @@ export function arrange(model, detail, layer, open, solo) {
   for (const p of model.nodes) {
     const pose = p.pose
     p.exit = null
+    if (p.overlay) {
+      pose.x = p.x
+      pose.y = p.y
+      pose.z = p.z
+      pose.h = p.h
+      pose.d = p.d
+      pose.w = p.w
+      pose.opacity = mix(1, 0, windowed(open, 0.02, 0.35))
+      continue
+    }
     let toX,
       toY = 0,
       toZ = 0,
@@ -106,7 +126,7 @@ export function arrange(model, detail, layer, open, solo) {
       strength = 1 - windowed(open, 0.04, 0.48)
     } else if (p.layer) {
       const index = Math.abs(p.layer - layer) - 1
-      const far = Math.min(1, index / 28)
+      const far = Math.min(1, index / Math.max(16, total - 12))
       toX = p.layer < layer ? first - firstGap - offset(index) : last + endGap + offset(index)
       high = (p.dense ? 3.48 : 3.25) * (1 - 0.38 * far) * detailSize
       deep = (p.dense ? 1.02 : 0.88) * (1 - 0.3 * far) * detailSize
