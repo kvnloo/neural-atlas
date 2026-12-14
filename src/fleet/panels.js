@@ -211,16 +211,74 @@ export function networkInspector({ fleetData, selectedModelId, live }) {
     </div>`
 }
 
-export function traceInspector({ fleetData, selectedItem, benchFilter }) {
+export function traceInspector({
+  fleetData,
+  selectedItem,
+  benchFilter,
+  frontierS = 797.5,
+  liveMetrics = null,
+  sampleIndex = -1,
+}) {
   const acc = fleetData.meta.accounting
   const ep = fleetData.meta.enginePeak
-  let itemHtml = `<p class="note">Click any of the 10,209 real points in the dual galaxies to inspect its provenance (item order within real batch frontiers; zero per-item timestamps fabricated).</p>`
+  const chapters = fleetData.meta.chapters || []
+  const samples = fleetData.meta.samples || []
+
+  // Current decision chapter synced to playback clock t
+  let chapter = chapters[chapters.length - 1]
+  for (const ch of chapters) {
+    if (frontierS >= ch.t && frontierS <= ch.tEnd + 0.05) {
+      chapter = ch
+      break
+    }
+  }
+  const activePhases = (fleetData.meta.phases || []).filter(
+    p => frontierS >= p.t0 && frontierS <= p.t1 + 0.05 && p.kind !== 'preempted',
+  )
+  const activeSliceText =
+    frontierS >= acc.tMaxS - 0.1
+      ? 'All 6 slices reconciled · 10,209 items complete'
+      : activePhases.length
+        ? activePhases
+            .map(p => p.label.split(' (')[0])
+            .slice(0, 3)
+            .join(' · ')
+        : 'Cold weight load'
+
+  // Pick curated real public exam Input -> Voltron Output sample (manual override or synced to active chapter)
+  const autoIdx = Math.max(
+    0,
+    samples.findIndex(s => s.key === chapter?.sampleKey),
+  )
+  const sIdx = sampleIndex >= 0 && sampleIndex < samples.length ? sampleIndex : autoIdx
+  const sample = samples[sIdx] || samples[0]
+
+  const sampleHtml = sample
+    ? `<div class="trace-sample">
+        <div class="trace-sample-meta">
+          <span class="trace-tag">${esc(sample.bench)}</span>
+          <span class="mono">${esc(sample.slice)} · ${fmt(sample.tokens)} tok</span>
+          <span class="trace-out-pill" data-code="${sample.outcomeCode}">${esc(sample.outcome)}</span>
+        </div>
+        <div class="trace-io-box"><span class="trace-io-lbl">INPUT</span><p>${esc(sample.prompt)}</p></div>
+        ${
+          sample.rawTail
+            ? `<div class="trace-io-box warn"><span class="trace-io-lbl">RAW PASS (STALLED BEFORE &lt;/think&gt; → 0%)</span><p>${esc(sample.rawTail)}</p></div>`
+            : ''
+        }
+        <div class="trace-io-box out"><span class="trace-io-lbl">${sample.rawTail ? 'CLOSURE REPAIR (RESCUED)' : 'VOLTRON OUTPUT'}</span><p>${esc(sample.output)}</p></div>
+      </div>`
+    : ''
+
+  let itemHtml = `<p class="note">Click any of the 10,209 real points in the dual galaxies to pin its exact provenance.</p>`
   if (selectedItem >= 0) {
     const { items } = fleetData
     const bi = items.bench[selectedItem]
     const sl = items.slice[selectedItem]
     const out = items.outcome[selectedItem]
     const nt = items.tokens[selectedItem]
+    const it = items.initT[selectedItem]
+    const ft = items.finalT[selectedItem]
     const bench = fleetData.meta.benches[bi]
     const slice = fleetData.meta.slices[sl]
     itemHtml = `<dl class="atlas-kv">
@@ -228,6 +286,7 @@ export function traceInspector({ fleetData, selectedItem, benchFilter }) {
       <dt>Benchmark</dt><dd>${esc(bench.name)}</dd>
       <dt>Outcome</dt><dd>${esc(OUTCOME_META[out].label)}</dd>
       <dt>Item tokens</dt><dd>${fmt(nt)} tok</dd>
+      <dt>Phase window</dt><dd>${ft > it + 0.1 ? `${it.toFixed(1)}s → rescue ${ft.toFixed(1)}s` : `${it.toFixed(1)}s`}</dd>
       <dt>TPU replica</dt><dd>${esc(slice.name)} (${slice.hash})</dd>
     </dl>`
   }
@@ -235,7 +294,31 @@ export function traceInspector({ fleetData, selectedItem, benchFilter }) {
   return `<div class="ins-head"><h2>${icon('Activity', 18)}GCP Spot Trace</h2>
     <button data-action="panel" class="square" aria-label="Hide inspector" title="Hide inspector">${icon('PanelRightClose', 17)}</button></div>
     <div class="ins-block">
-      <div class="ins-line"><span class="eyebrow">Selected item provenance</span><span class="note">10,209 items</span></div>
+      <div class="ins-line"><span class="eyebrow">What’s happening · ${frontierS.toFixed(1)}s</span><span class="note">${liveMetrics ? fmt(liveMetrics.activeTokS) + ' tok/s' : '797.5s'}</span></div>
+      <div class="trace-beat-title">${esc(chapter?.title || 'Full 10,209-Item Reconciliation')}</div>
+      <p class="trace-beat-body">${esc(chapter?.decision || '')}</p>
+      <div class="note" style="margin-top:5px">${esc(activeSliceText)}</div>
+      <div class="trace-chapters">
+        ${chapters
+          .map(
+            (ch, idx) =>
+              `<button type="button" class="trace-chap-btn ${ch.id === chapter?.id ? 'active' : ''}" data-trace-chap="${ch.t}">${idx + 1}. ${esc(ch.id === 'load' ? 'Load' : ch.id === 'burst' ? 'Burst' : ch.id === 'math_spot' ? 'Spot Cut' : ch.id === 'closure' ? 'Rescue' : ch.id === 'code_rare' ? 'Code/Med' : 'Failover')}</button>`,
+          )
+          .join('')}
+      </div>
+    </div>
+    <div class="ins-block">
+      <div class="ins-line">
+        <span class="eyebrow">Real exam I/O (${sIdx + 1}/${samples.length})</span>
+        <span class="trace-sample-nav">
+          <button type="button" class="inline-mini" data-trace-sample="${(sIdx - 1 + samples.length) % Math.max(1, samples.length)}" aria-label="Previous exam sample">‹ Prev</button>
+          <button type="button" class="inline-mini" data-trace-sample="${(sIdx + 1) % Math.max(1, samples.length)}" aria-label="Next exam sample">Next ›</button>
+        </span>
+      </div>
+      ${sampleHtml}
+    </div>
+    <div class="ins-block">
+      <div class="ins-line"><span class="eyebrow">Selected item provenance</span><span class="note">${liveMetrics ? fmt(liveMetrics.doneItems) : '10,209'} done</span></div>
       ${itemHtml}
     </div>
     <div class="ins-block">
@@ -243,9 +326,7 @@ export function traceInspector({ fleetData, selectedItem, benchFilter }) {
       <dl class="atlas-kv">
         <dt>Eval peak (12-chip OE)</dt><dd>${fmt(acc.evalPeakOeConcurrentTokS)} tok/s</dd>
         <dt>Eval peak (Core v6e-4)</dt><dd>${fmt(acc.evalPeakCoreTokS)} tok/s</dd>
-        <dt>Item tokens</dt><dd>${fmt(acc.itemTokensTotal)}</dd>
-        <dt>Closure tokens</dt><dd>+${fmt(acc.closureTokensTotal)}</dd>
-        <dt>Grand total</dt><dd><b>${fmt(acc.grandTotalTokens)}</b></dd>
+        <dt>Item + closure tokens</dt><dd><b>${fmt(acc.grandTotalTokens)}</b></dd>
         <dt>MATH-500 closures</dt><dd>${acc.math500Rescues} rescued (39.8%→83.4%)</dd>
         <dt>OE closures</dt><dd>1 PubMedQA · 9 MedCalc miss</dd>
         <dt>HealthBench / RareBench</dt><dd>${acc.healthbenchRubric} rubric · 0.0% (2.96M tok)</dd>

@@ -1,5 +1,5 @@
 {
-  "schema": "neural-atlas-fleet-v2",
+  "schema": "neural-atlas-fleet-v3",
   "caption": "The TPU swarm ran Voltron-1.3-mini (e764b6c2 \u00b7 Exact BF16). Qwen models appear in the routing network and 40-layer reference atlas.",
   "accounting": {
     "totalItems": 10209,
@@ -28,6 +28,360 @@
     "evalPeakOeConcurrentTokS": 92151,
     "tMaxS": 797.5
   },
+  "phases": [
+    {
+      "slice": 0,
+      "t0": 0.0,
+      "t1": 6.2,
+      "label": "Load BF16 weights (e764b6c2)",
+      "tokS": 0,
+      "kind": "load"
+    },
+    {
+      "slice": 0,
+      "t0": 6.2,
+      "t1": 121.6,
+      "label": "IFEval (541 items \u00b7 90.2%)",
+      "tokS": 5282,
+      "kind": "eval",
+      "bench": 0
+    },
+    {
+      "slice": 0,
+      "t0": 121.6,
+      "t1": 211.1,
+      "label": "MATH-500 Fast Pass (453 items)",
+      "tokS": 5800,
+      "kind": "eval",
+      "bench": 1
+    },
+    {
+      "slice": 0,
+      "t0": 211.1,
+      "t1": 348.4,
+      "label": "MATH-500 Overflow (47 long items)",
+      "tokS": 1420,
+      "kind": "eval",
+      "bench": 1
+    },
+    {
+      "slice": 0,
+      "t0": 348.4,
+      "t1": 516.1,
+      "label": "MATH-500 Closure Repair (256 -> 218 rescued)",
+      "tokS": 1046,
+      "kind": "closure",
+      "bench": 1
+    },
+    {
+      "slice": 0,
+      "t0": 516.1,
+      "t1": 611.2,
+      "label": "HumanEval (164 items \u00b7 92.7%)",
+      "tokS": 2283,
+      "kind": "eval",
+      "bench": 2
+    },
+    {
+      "slice": 0,
+      "t0": 611.2,
+      "t1": 689.2,
+      "label": "GPQA Standard (191 items)",
+      "tokS": 8625,
+      "kind": "eval",
+      "bench": 3
+    },
+    {
+      "slice": 1,
+      "t0": 0.0,
+      "t1": 5.1,
+      "label": "Load BF16 weights",
+      "tokS": 0,
+      "kind": "load"
+    },
+    {
+      "slice": 1,
+      "t0": 5.1,
+      "t1": 365.5,
+      "label": "Long-Horizon (60 AIME + 120 LCB + 7 GPQA)",
+      "tokS": 3657,
+      "kind": "eval",
+      "bench": 4
+    },
+    {
+      "slice": 2,
+      "t0": 0.0,
+      "t1": 6.3,
+      "label": "Load BF16 weights",
+      "tokS": 0,
+      "kind": "load"
+    },
+    {
+      "slice": 2,
+      "t0": 6.3,
+      "t1": 339.3,
+      "label": "Bucket S (2,518 MedQA + MedXpertQA)",
+      "tokS": 12708,
+      "kind": "eval",
+      "bench": 12
+    },
+    {
+      "slice": 2,
+      "t0": 339.3,
+      "t1": 797.5,
+      "label": "Spot Preempted \u00b7 2,518 items saved to GCS",
+      "tokS": 0,
+      "kind": "preempted"
+    },
+    {
+      "slice": 3,
+      "t0": 0.0,
+      "t1": 6.3,
+      "label": "Load BF16 weights",
+      "tokS": 0,
+      "kind": "load"
+    },
+    {
+      "slice": 3,
+      "t0": 6.3,
+      "t1": 245.4,
+      "label": "Bucket S (1,847 PubMedQA/Limitless/HealthBench)",
+      "tokS": 7292,
+      "kind": "eval",
+      "bench": 7
+    },
+    {
+      "slice": 3,
+      "t0": 245.4,
+      "t1": 590.5,
+      "label": "Bucket M (1,207 MedCalc/LAB-Bench)",
+      "tokS": 8731,
+      "kind": "eval",
+      "bench": 11
+    },
+    {
+      "slice": 3,
+      "t0": 590.5,
+      "t1": 697.9,
+      "label": "Bucket L (3 mega-context items)",
+      "tokS": 89,
+      "kind": "eval",
+      "bench": 10
+    },
+    {
+      "slice": 3,
+      "t0": 697.9,
+      "t1": 794.8,
+      "label": "OE Closure Pass (1 PubMedQA rescue \u00b7 9 MedCalc)",
+      "tokS": 22,
+      "kind": "closure",
+      "bench": 7
+    },
+    {
+      "slice": 4,
+      "t0": 0.0,
+      "t1": 6.3,
+      "label": "Load BF16 weights",
+      "tokS": 0,
+      "kind": "load"
+    },
+    {
+      "slice": 4,
+      "t0": 6.3,
+      "t1": 261.5,
+      "label": "Bucket S (1,899 C-Eval 95.5% / Clinical)",
+      "tokS": 17416,
+      "kind": "eval",
+      "bench": 6
+    },
+    {
+      "slice": 4,
+      "t0": 261.5,
+      "t1": 411.7,
+      "label": "Bucket M (271 MedCaseReasoning)",
+      "tokS": 2590,
+      "kind": "eval",
+      "bench": 13
+    },
+    {
+      "slice": 4,
+      "t0": 411.7,
+      "t1": 793.2,
+      "label": "Bucket L (449 RareBench / Long Clinical)",
+      "tokS": 714,
+      "kind": "eval",
+      "bench": 15
+    },
+    {
+      "slice": 5,
+      "t0": 718.4,
+      "t1": 727.0,
+      "label": "Provision v6e-8 + Load GCS checkpoint",
+      "tokS": 0,
+      "kind": "load"
+    },
+    {
+      "slice": 5,
+      "t0": 727.0,
+      "t1": 797.5,
+      "label": "GCS Failover Bucket M (432 items in 70.5s)",
+      "tokS": 13785,
+      "kind": "recovery",
+      "bench": 12
+    }
+  ],
+  "chapters": [
+    {
+      "id": "load",
+      "t": 0.0,
+      "tEnd": 6.3,
+      "title": "Cold Launch \u00b7 5 Identical BF16 Replicas",
+      "decision": "Five Spot TPU v6e-4 slices load identical Voltron-1.3-mini BF16 weights (e764b6c2) in ~6.2s. Zero cross-slice weight sharing \u2014 pure data-parallel replication across us-east1-d and asia-northeast1-b.",
+      "sampleKey": "ifeval"
+    },
+    {
+      "id": "burst",
+      "t": 6.3,
+      "tEnd": 121.6,
+      "title": "Short-Horizon Saturation (~46k tok/s combined)",
+      "decision": "Core Slice A clears all 541 IFEval constraint items (90.2% strict) while OE Slices A/B/C saturate Bucket S (MedQA, C-Eval 95.5%, PubMedQA, HealthBench) at peak batch efficiency.",
+      "sampleKey": "medqa"
+    },
+    {
+      "id": "math_spot",
+      "t": 121.6,
+      "tEnd": 348.4,
+      "title": "Reasoning Depth & Spot Preemption at 339.3s",
+      "decision": "Core A runs MATH-500 fast+overflow while Core B grinds 8.4k-token Dev AIME proofs. At 339.3s, GCP preempts OE Slice A \u2014 GCS checkpointing preserves all 2,518 finished items cleanly.",
+      "sampleKey": "dev_aime"
+    },
+    {
+      "id": "closure",
+      "t": 348.4,
+      "tEnd": 516.1,
+      "title": "MATH-500 Closure Inflection (39.8% \u2192 83.4%)",
+      "decision": "Voltron often solves math correctly inside <think> before hitting EOS without emitting a final boxed line. A 167.7s closure pass (+175k tok, 0.9% overhead) flips 218 of 256 items from miss to strict solve.",
+      "sampleKey": "math500_rescue"
+    },
+    {
+      "id": "code_rare",
+      "t": 516.1,
+      "tEnd": 718.4,
+      "title": "Code Peak (92.7%) & RareBench 0.0% Signal",
+      "decision": "Core A completes HumanEval (92.7%) and GPQA (53.5%). On the medical galaxy, OE Slice C\u2019s 449-item Bucket L exposes 0.0% strict accuracy on RareBench over 2.96M tokens \u2014 clear evidence for targeted medical post-training.",
+      "sampleKey": "humaneval"
+    },
+    {
+      "id": "failover",
+      "t": 718.4,
+      "tEnd": 797.5,
+      "title": "v6e-8 GCS Failover & $2.76 Reconciliation",
+      "decision": "An 8-chip v6e-8 recovery slice in us-east1-d restores the GCS checkpoint and drains all 432 remaining MedQA/MedXpertQA items in 70.5s (13,785 tok/s eff). Final ledger: 10,209 items, 18,759,392 tokens, $2.76 Spot TPU.",
+      "sampleKey": "medxpertqa"
+    }
+  ],
+  "samples": [
+    {
+      "key": "ifeval",
+      "bench": "IFEval",
+      "slice": "Core A \u00b7 v6e-4",
+      "t": 48.0,
+      "outcome": "Strict solve",
+      "outcomeCode": 1,
+      "tokens": 413,
+      "prompt": "Write a riddle about Camilla that doesn't use commas.",
+      "output": "\u2026d a crown of elegance I am not a king yet I lead the court Who am I? Check for commas: none. Good.</think>I am a name that begins with C I hold a crown of elegance I am not a king yet I lead the court Who am I?"
+    },
+    {
+      "key": "pubmedqa",
+      "bench": "PubMedQA",
+      "slice": "OE B \u00b7 v6e-4",
+      "t": 140.0,
+      "outcome": "Strict solve",
+      "outcomeCode": 1,
+      "tokens": 404,
+      "prompt": "ABSTRACT: OBJECTIVE: To report an uncommon association of prostate and lung cancer. METHODS: The characteristics of both tumors, their association with tumors in other sites and the time of \u2026",
+      "output": "\u2026rcinoma of the prostate was discarded due to the form of presentation.\" That suggests prostate cancer metastasis. Pleural effusion is fluid around lungs. Not related. So, I'll answer maybe.</think>Answer: maybe"
+    },
+    {
+      "key": "medqa",
+      "bench": "MedQA",
+      "slice": "OE A \u00b7 v6e-4",
+      "t": 180.0,
+      "outcome": "Strict solve",
+      "outcomeCode": 1,
+      "tokens": 384,
+      "prompt": "The only immunoglobulin found as a dimer has what primary function? A. Protect against invasive helminth infection B. Protect against viral infections C. Inhibiting bacterial adherance and c\u2026",
+      "output": "\u2026e monomeric or dimeric. Secretory IgA is a dimer. And its function is to neutralize pathogens at mucosal surfaces, preventing attachment and colonization. So C is correct. Therefore, answer: C.</think>Answer: C"
+    },
+    {
+      "key": "dev_aime",
+      "bench": "Dev AIME",
+      "slice": "Core B \u00b7 v6e-4",
+      "t": 210.0,
+      "outcome": "Strict solve",
+      "outcomeCode": 1,
+      "tokens": 782,
+      "prompt": "Find the sum of all integer bases $b>9$ for which $17_b$ is a divisor of $97_b.$ Please reason step by step, and put your final answer within \\boxed{}.",
+      "output": "\u2026nly divisors greater than \\(16\\) are \\(28\\) and \\(56\\). This gives: \\[ b + 7 = 28 \\implies b = 21 \\] \\[ b + 7 = 56 \\implies b = 49 \\] Both values satisfy \\(b > 9\\). The sum is \\(21 + 49 = 70\\). \\[ \\boxed{70} \\]"
+    },
+    {
+      "key": "dev_lcb",
+      "bench": "LiveCodeBench",
+      "slice": "Core B \u00b7 v6e-4",
+      "t": 290.0,
+      "outcome": "Strict solve",
+      "outcomeCode": 1,
+      "tokens": 105,
+      "prompt": "### Question: You are given an integer N between 1 and 9, inclusive, as input. Concatenate N copies of the digit N and print the resulting string. Input The input is given from Standard Inpu\u2026",
+      "output": "\u2026\"999999999\". Implementation: simply read input, convert to string, multiply by N. In Python: n = int(input().strip()) print(str(n) * n) That's it.</think>```python n = int(input().strip()) print(str(n) * n) ```"
+    },
+    {
+      "key": "math500_rescue",
+      "bench": "MATH-500",
+      "slice": "Core A \u00b7 v6e-4",
+      "t": 420.0,
+      "outcome": "Closure rescue",
+      "outcomeCode": 2,
+      "tokens": 123,
+      "prompt": "Evaluate $(1+2i)6-3i$. Please reason step by step, and put your final answer within \\boxed{}.",
+      "rawTail": "\u2026 6 = 1*6 + 2i*6 = 6 + 12i. Now subtract 3i: (6 + 12i) - 3i = 6 + (12i - 3i) = 6 + 9i. So the result is 6 + 9i. Thus, the final answer is \\boxed{6+9i}.",
+      "output": "\u20262i) * 6 = 1*6 + 2i*6 = 6 + 12i. Now subtract 3i: (6 + 12i) - 3i = 6 + (12i - 3i) = 6 + 9i. So the result is 6 + 9i. Thus, the final answer is \\boxed{6+9i}.</think> Final Answer: \\boxed{6+9i}"
+    },
+    {
+      "key": "humaneval",
+      "bench": "HumanEval",
+      "slice": "Core A \u00b7 v6e-4",
+      "t": 555.0,
+      "outcome": "Strict solve",
+      "outcomeCode": 1,
+      "tokens": 152,
+      "prompt": "Complete the following Python function. Return the complete function (including the signature) in a single ```python code block. ```python def strlen(string: str) -> int: \"\"\" Return length o\u2026",
+      "output": "\u2026'') 0 >>> strlen('abc') 3 \"\"\" return len(string) ``` That's it.</think>```python def strlen(string: str) -> int: \"\"\" Return length of given string >>> strlen('') 0 >>> strlen('abc') 3 \"\"\" return len(string) ```"
+    },
+    {
+      "key": "gpqa",
+      "bench": "GPQA",
+      "slice": "Core A \u00b7 v6e-4",
+      "t": 645.0,
+      "outcome": "Strict solve",
+      "outcomeCode": 1,
+      "tokens": 1776,
+      "prompt": "Answer the following multiple choice question. Think step by step, then finish with a line of the form \"The answer is (X)\" where X is the letter of the correct option. Question: Which of the\u2026",
+      "output": "\u2026stone modes from spontaneous breaking of continuous translational symmetry. Thus, the particle not directly associated with a spontaneously broken symmetry as a Goldstone mode is the Skyrmion. The answer is (B)"
+    },
+    {
+      "key": "medxpertqa",
+      "bench": "MedXpertQA",
+      "slice": "OE Rec \u00b7 v6e-8",
+      "t": 760.0,
+      "outcome": "Strict solve",
+      "outcomeCode": 1,
+      "tokens": 1826,
+      "prompt": "A 64-year-old female presents to the emergency department with generalized pruritus that she first noticed while bathing. This is her first experience with such symptoms. In recent months, s\u2026",
+      "output": "\u2026sis, particularly the psoriatic form. Long-term treatment for psoriasis often involves systemic agents such as hydroxyurea, which is effective for maintaining remission and managing joint involvement. Answer: C"
+    }
+  ],
   "enginePeak": {
     "note": "Separate engine throughput benchmark (t_f14a9829), distinct from the 92,151 tok/s concurrent eval peak.",
     "v6e4TokS": 216014.0,

@@ -72,8 +72,13 @@ const state = {
   inklingUnrolled: false,
   netModelId: 'voltron-1.3',
   traceFrontier: 797.5,
+  tracePlaying: false,
+  traceSpeed: 16,
   traceBenchFilter: -1,
   traceSelectedItem: -1,
+  traceSampleIndex: -1,
+  traceMetrics: null,
+  traceLastChapter: '',
 }
 
 let activeSwarmGraph = null
@@ -124,9 +129,7 @@ function updateTitleChrome() {
   $('#active-model-name').textContent = isTrace ? 'GCP Spot TPU Swarm' : cat.name
   $('#voltron-logo').hidden = !isTrace && state.activeModel === 'qwen4'
   $('#qwen-logo').hidden = isTrace || state.activeModel !== 'qwen4'
-  $('#active-model-stats').innerHTML = isTrace
-    ? '<span><b>10,209</b> real items</span><i></i><span><b>18.76M</b> tokens</span><i></i><span><b>$2.76</b> Spot TPU</span><i></i><span><b>216k</b> tok/s peak<span class="optional"> (engine)</span></span>'
-    : cat.statsHtml
+  $('#active-model-stats').innerHTML = isTrace ? traceStatsHtml() : cat.statsHtml
 
   const isVoltronModel = state.view === 'model' && state.activeModel === 'voltron'
   const isInklingModel = state.view === 'model' && state.activeModel === 'inkling'
@@ -162,6 +165,56 @@ function updateTitleChrome() {
   }
 }
 
+function traceStatsHtml() {
+  const m = state.traceMetrics
+  const t = state.traceFrontier
+  if (!m || t >= 797.4) {
+    return '<span><b>10,209</b> real items</span><i></i><span><b>18.76M</b> tokens</span><i></i><span><b>219</b> rescues</span><i></i><span><b>$2.76</b> Spot TPU</span><i></i><span><b>216k</b> tok/s<span class="optional"> engine peak</span></span>'
+  }
+  return `<span><b>${t.toFixed(1)}s</b> / 797.5s</span><i></i><span><b>${Math.round(m.activeTokS).toLocaleString('en-US')}</b> tok/s active</span><i></i><span><b>${m.doneItems.toLocaleString('en-US')}</b> / 10,209 items</span><i></i><span><b>${(m.doneTokens / 1e6).toFixed(2)}M</b> tok</span><i></i><span><b>${m.liveRescues}</b> rescues</span>`
+}
+
+function reflectTracePlay() {
+  const btn = $('#trace-play')
+  if (!btn) return
+  const atEnd = state.traceFrontier >= 797.4
+  const label = state.tracePlaying ? 'Pause' : atEnd ? 'Replay' : 'Play'
+  btn.innerHTML = icon(label === 'Replay' ? 'RefreshCw' : label, 18)
+  btn.setAttribute('aria-label', label + ' GCP trace')
+}
+
+function syncTraceState(renderPanel = false) {
+  if (!activeSwarmGraph) return
+  const m = activeSwarmGraph.updateSwarm({
+    frontierS: state.traceFrontier,
+    benchFilter: state.traceBenchFilter,
+    selectedItem: state.traceSelectedItem,
+    speed: state.traceSpeed,
+  })
+  state.traceMetrics = m
+  const scrub = $('#trace-scrub')
+  if (scrub) scrub.value = String(state.traceFrontier)
+  const tEl = $('#trace-t')
+  if (tEl) tEl.textContent = state.traceFrontier.toFixed(1) + 's'
+  if (state.view === 'trace') {
+    $('#active-model-stats').innerHTML = traceStatsHtml()
+  }
+  scene.dirty = true
+  const chapters = fleetData.meta.chapters || []
+  let chId = chapters[chapters.length - 1]?.id || ''
+  for (const ch of chapters) {
+    if (state.traceFrontier >= ch.t && state.traceFrontier <= ch.tEnd + 0.05) {
+      chId = ch.id
+      break
+    }
+  }
+  if (renderPanel || chId !== state.traceLastChapter) {
+    state.traceLastChapter = chId
+    state.traceSampleIndex = -1
+    renderCustomInspector()
+  }
+}
+
 function mountActiveGraph({ keepLayer = false } = {}) {
   activeSwarmGraph = null
   if (state.view === 'trace') {
@@ -172,6 +225,8 @@ function mountActiveGraph({ keepLayer = false } = {}) {
     })
     activeSwarmGraph = g
     scene.setGraph(g, { homePose: { yaw: 0, pitch: 0.02, magnification: 1, x: 0, y: 0 }, instant: true })
+    syncTraceState(true)
+    reflectTracePlay()
     return
   }
 
@@ -299,6 +354,9 @@ function renderCustomInspector() {
       fleetData,
       selectedItem: state.traceSelectedItem,
       benchFilter: state.traceBenchFilter,
+      frontierS: state.traceFrontier,
+      liveMetrics: state.traceMetrics,
+      sampleIndex: state.traceSampleIndex,
     })
   } else if (state.activeModel === 'voltron') {
     inspector.innerHTML = voltronInspector({
@@ -642,13 +700,7 @@ function selectPart(id) {
   if (state.view === 'trace') {
     if (id.startsWith('item:')) {
       state.traceSelectedItem = +id.slice(5)
-      activeSwarmGraph?.updateSwarm({
-        frontierS: state.traceFrontier,
-        benchFilter: state.traceBenchFilter,
-        selectedItem: state.traceSelectedItem,
-      })
-      scene.dirty = true
-      renderCustomInspector()
+      syncTraceState(true)
     }
     return
   }
@@ -827,6 +879,13 @@ function act(action) {
       scene.reset()
       break
     case 'play':
+      if (state.view === 'trace') {
+        if (state.traceFrontier >= 797.4) state.traceFrontier = 0
+        state.tracePlaying = !state.tracePlaying
+        reflectTracePlay()
+        syncTraceState(true)
+        break
+      }
       if (state.activeModel === 'qwen4') {
         if (state.tick >= maxTick(trace())) seek(0)
       } else {
@@ -951,18 +1010,43 @@ document.addEventListener('click', e => {
     switchModel(button.dataset.switchModel, { targetView: 'model' })
     return
   }
+  if (button.id === 'trace-play') {
+    act('play')
+    return
+  }
+  if (button.id === 'trace-restart') {
+    state.tracePlaying = false
+    state.traceFrontier = 0
+    reflectTracePlay()
+    syncTraceState(true)
+    return
+  }
+  if (button.dataset.traceSpd != null) {
+    state.traceSpeed = +button.dataset.traceSpd
+    $$('[data-trace-spd]').forEach(b =>
+      b.classList.toggle('active', +b.dataset.traceSpd === state.traceSpeed),
+    )
+    syncTraceState(false)
+    return
+  }
+  if (button.dataset.traceChap != null) {
+    state.traceFrontier = +button.dataset.traceChap
+    state.traceSampleIndex = -1
+    reflectTracePlay()
+    syncTraceState(true)
+    return
+  }
+  if (button.dataset.traceSample != null) {
+    state.traceSampleIndex = +button.dataset.traceSample
+    renderCustomInspector()
+    return
+  }
   if (button.dataset.traceBf != null) {
     state.traceBenchFilter = +button.dataset.traceBf
     $$('#trace-player [data-trace-bf]').forEach(b =>
       b.classList.toggle('active', +b.dataset.traceBf === state.traceBenchFilter),
     )
-    activeSwarmGraph?.updateSwarm({
-      frontierS: state.traceFrontier,
-      benchFilter: state.traceBenchFilter,
-      selectedItem: state.traceSelectedItem,
-    })
-    scene.dirty = true
-    renderCustomInspector()
+    syncTraceState(true)
     return
   }
 
@@ -975,14 +1059,10 @@ document.addEventListener('click', e => {
 
 $('#scrub').addEventListener('input', e => seek(+e.target.value))
 $('#trace-scrub').addEventListener('input', e => {
+  state.tracePlaying = false
   state.traceFrontier = +e.target.value
-  $('#trace-t').textContent = state.traceFrontier.toFixed(1) + 's'
-  activeSwarmGraph?.updateSwarm({
-    frontierS: state.traceFrontier,
-    benchFilter: state.traceBenchFilter,
-    selectedItem: state.traceSelectedItem,
-  })
-  scene.dirty = true
+  reflectTracePlay()
+  syncTraceState(true)
 })
 
 document.addEventListener('keydown', e => {
@@ -1035,25 +1115,40 @@ function loop(now) {
   const dt = Math.min(0.12, (now - prev) / 1000)
   prev = now
   if (state.view !== 'scale' && !dialog.isOpen()) {
-    if (state.playing) {
-      if (state.activeModel === 'qwen4') {
-        state.tick = Math.min(maxTick(trace()), state.tick + (dt * state.speed * STAGES) / 4.6)
-        if (state.tick >= maxTick(trace())) playing(false)
-        update()
-      } else if (state.activeModel === 'voltron') {
-        const before = Math.round(state.voltronTick)
-        state.voltronTick = Math.min(25, state.voltronTick + dt * state.speed * 4.5)
-        if (state.voltronTick >= 25) playing(false)
-        if (Math.round(state.voltronTick) !== before) {
-          updateVoltronPlayer()
-          renderCustomInspector()
-        } else {
-          scene.phase = 0.02 + (state.voltronTick / 25) * 0.96
-          scene.dirty = true
+    if (state.view === 'trace') {
+      if (state.tracePlaying) {
+        state.traceFrontier = Math.min(797.5, state.traceFrontier + dt * state.traceSpeed)
+        if (state.traceFrontier >= 797.5) {
+          state.tracePlaying = false
+          reflectTracePlay()
+        }
+        syncTraceState(false)
+      }
+      const sparkSpeed = state.tracePlaying
+        ? Math.max(0.08, Math.min(2.4, Math.sqrt(state.traceSpeed) * 0.55))
+        : 0.3
+      scene.tick(dt, now, state.tracePlaying, sparkSpeed)
+    } else {
+      if (state.playing) {
+        if (state.activeModel === 'qwen4') {
+          state.tick = Math.min(maxTick(trace()), state.tick + (dt * state.speed * STAGES) / 4.6)
+          if (state.tick >= maxTick(trace())) playing(false)
+          update()
+        } else if (state.activeModel === 'voltron') {
+          const before = Math.round(state.voltronTick)
+          state.voltronTick = Math.min(25, state.voltronTick + dt * state.speed * 4.5)
+          if (state.voltronTick >= 25) playing(false)
+          if (Math.round(state.voltronTick) !== before) {
+            updateVoltronPlayer()
+            renderCustomInspector()
+          } else {
+            scene.phase = 0.02 + (state.voltronTick / 25) * 0.96
+            scene.dirty = true
+          }
         }
       }
+      scene.tick(dt, now, state.playing, state.speed)
     }
-    scene.tick(dt, now, state.playing, state.speed)
   }
   requestAnimationFrame(loop)
 }

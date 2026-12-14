@@ -64,12 +64,23 @@ try {
   assert.equal((await page.locator('#active-model-name').innerText()).trim(), 'SLM Network')
   await page.screenshot({ path: `${outDir}/05-slm-network-1440.png` })
 
-  // 6. GCP Trace (10,209-item Dual Galaxies + luminous TPU replica banks + Bend-2 KV fork)
+  // 6. GCP Trace (10,209-item Dual Galaxies + luminous TPU replica banks + Bend-2 KV fork + slow-mo playback)
   await page.locator('[data-view=trace]').click()
   await page.waitForTimeout(450)
   const eqText = await page.locator('.trace-eq').innerText()
   assert.ok(eqText.includes('18,759,392'), `Missing reconciled total: ${eqText}`)
   await page.screenshot({ path: `${outDir}/06-gcp-trace-1440.png` })
+
+  // Jump to Chapter 4 (MATH-500 Closure Rescue at 348.4s), select 0.125x slow-motion, press Play!
+  await page.locator('[data-trace-chap="348.4"]').click()
+  await page.locator('[data-trace-spd="0.125"]').click()
+  await page.locator('#trace-play').click()
+  await page.waitForTimeout(600)
+  const midT = parseFloat(await page.locator('#trace-t').innerText())
+  assert.ok(midT > 348.4 && midT < 350.0, `Expected slow-mo 0.125x advance from 348.4s, got ${midT}`)
+  assert.ok((await page.locator('#inspector').innerText()).includes('MATH-500 Closure Inflection'))
+  await page.screenshot({ path: `${outDir}/06b-gcp-trace-rescue-slowmo-1440.png` })
+  await page.locator('#trace-play').click()
 
   // 7. Voltron Parameters map (1,990,945,536 exact weights)
   await page.locator('[data-view=model]').click()
