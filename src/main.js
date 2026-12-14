@@ -59,6 +59,15 @@ import {
 } from './fleet/panels.js'
 import { componentsForLayer, findComponent, drawComponentHeatmap, cellInfoAt } from './fleet/components.js'
 import { breakthroughBySlug, loadStamps, recordStamp } from './fleet/community.js'
+import {
+  HINT_STEPS,
+  dismissHints,
+  hintsProgress,
+  loadHintsState,
+  markHintDone,
+  resetHints,
+  selectActiveHint,
+} from './fleet/hints.js'
 import { createGlideSheet, flyDotToHeader, snapOnSelect } from './fleet/sheet.js'
 import { parseRoute, serializeRoute } from './fleet/routes.js'
 import { buildSharePayload, initVisitorCounter, resolvePublicUrl } from './fleet/share.js'
@@ -97,6 +106,7 @@ const state = {
   ramTier: 'all',
   lbLane: 'reasoning',
   stamps: loadStamps(),
+  hints: loadHintsState(),
   netModelId: 'voltron-1.3',
   traceFrontier: 420.0,
   tracePlaying: false,
@@ -120,9 +130,98 @@ let reelDragActive = false
 const trace = () => examples[state.example]
 const scene = new SceneView($('#viewport'), selectPart)
 let pass, frame, stamp, lastInspectorLayer
-const read = () => ({ pass, frame, ex: trace(), layer: state.cursor, scene, activeModel: state.activeModel })
+const read = () => ({
+  pass,
+  frame,
+  ex: trace(),
+  layer: state.cursor,
+  scene,
+  activeModel: state.activeModel,
+  hints: state.hints,
+})
 const inspector = $('#inspector')
 const stageFoot = $('#stage-foot')
+const firstTimeHintEl = $('#first-time-hint')
+let hintCelebrateTimer = null
+let hintCelebrateText = ''
+let hintAnchorEl = null
+let lastHintOcc = 0
+
+function clearHintAnchor() {
+  if (hintAnchorEl) {
+    hintAnchorEl.classList.remove('hint-pulse')
+    hintAnchorEl = null
+  }
+}
+
+function renderFirstTimeHint() {
+  if (!firstTimeHintEl) return
+  clearHintAnchor()
+  if (hintCelebrateText) {
+    firstTimeHintEl.hidden = false
+    $('#explorer')?.classList.add('has-active-hint')
+    firstTimeHintEl.classList.add('is-celebrate')
+    firstTimeHintEl.style.transform = `translate3d(-50%, ${-Math.round(lastHintOcc)}px, 0)`
+    firstTimeHintEl.innerHTML = `<i class="fth-beacon" aria-hidden="true"></i><span class="fth-text">${esc(hintCelebrateText)}</span>`
+    return
+  }
+  const isTouch = matchMedia('(pointer: coarse)').matches || innerWidth <= 680
+  const active = selectActiveHint(state.hints, {
+    view: state.view,
+    activeModel: state.activeModel,
+    sheetSnap: state.sheetSnap,
+    hasPart: !!state.sel.part,
+    isTouch,
+  })
+  firstTimeHintEl.classList.remove('is-celebrate')
+  if (!active) {
+    firstTimeHintEl.hidden = true
+    $('#explorer')?.classList.remove('has-active-hint')
+    return
+  }
+  $('#explorer')?.classList.add('has-active-hint')
+  const doneMap = state.hints.done || {}
+  const dots = HINT_STEPS.map(
+    s => `<i class="${doneMap[s.id] ? 'is-done' : s.id === active.id ? 'is-cur' : ''}"></i>`,
+  ).join('')
+  firstTimeHintEl.hidden = false
+  firstTimeHintEl.dataset.hintStep = active.id
+  firstTimeHintEl.style.transform = `translate3d(-50%, ${-Math.round(lastHintOcc)}px, 0)`
+  firstTimeHintEl.innerHTML = `<i class="fth-beacon" aria-hidden="true"></i>
+    <div class="fth-body">
+      <span class="fth-dots" aria-hidden="true">${dots}</span>
+      <span class="fth-text">${esc(active.text)}</span>
+    </div>
+    <button type="button" class="fth-action" data-hint-action="${esc(active.actionKind)}">${esc(active.actionLabel)} ›</button>
+    <button type="button" class="fth-close" data-hint-dismiss aria-label="Dismiss hints" title="Dismiss hints (re-enable in Settings)">${icon('X', 13)}</button>`
+  if (active.anchor) {
+    hintAnchorEl = $(active.anchor)
+    hintAnchorEl?.classList.add('hint-pulse')
+  }
+}
+
+function completeHint(stepId, { celebrate = true } = {}) {
+  const res = markHintDone(state.hints, stepId)
+  if (!res.changed) return
+  state.hints = res.state
+  const prog = hintsProgress(state.hints)
+  if (!state.hints.dismissed && celebrate) {
+    haptic('keep')
+    if (prog.allDone) {
+      hintCelebrateText = 'All 5 spatial gestures explored · Replay anytime in Settings'
+      clearTimeout(hintCelebrateTimer)
+      renderFirstTimeHint()
+      hintCelebrateTimer = setTimeout(() => {
+        hintCelebrateText = ''
+        renderFirstTimeHint()
+      }, 2400)
+      return
+    }
+  }
+  renderFirstTimeHint()
+}
+
+scene.onOrbit = () => completeHint('orbit', { celebrate: false })
 
 const canUnfoldModel = id => id !== 'network'
 const usesVoltronTrace = () => state.view === 'trace' || state.activeModel === 'voltron'
@@ -137,9 +236,13 @@ const glideSheet = createGlideSheet({
   viewportEl: $('#viewport'),
   isReduced: () => scene.reduce,
   onOcclusion(occ, settle) {
+    lastHintOcc = occ
     scene.setBottomOcclusion(occ, settle)
     if (stageFoot) {
       stageFoot.style.transform = `translate3d(0, ${-Math.round(occ)}px, 0)`
+    }
+    if (firstTimeHintEl && !firstTimeHintEl.hidden) {
+      firstTimeHintEl.style.transform = `translate3d(-50%, ${-Math.round(occ)}px, 0)`
     }
   },
   onSnapChange(snap) {
@@ -148,6 +251,8 @@ const glideSheet = createGlideSheet({
     if (btn) {
       btn.setAttribute('aria-label', snap === 'peek' ? 'Expand layer details' : 'Collapse layer details')
     }
+    if (hasMountedOnce && !suppressHashSync && snap !== 'peek') completeHint('sheet', { celebrate: false })
+    renderFirstTimeHint()
     syncUrlHash()
   },
   onSwipe(dir) {
@@ -1015,6 +1120,7 @@ function expandComponent(plateId, { layerNum = null, from3D = false, openSheet =
 
   state.sel.part = plateId
   state.sheetTab = 'layer'
+  if (hasMountedOnce && !suppressHashSync) completeHint('component')
   if (state.view === 'layer') {
     haptic('drillIn')
     scene.setSelected(plateId)
@@ -1096,6 +1202,7 @@ function selectLayer(layerNum, { unfold = false, openSheet = true, flyFrom3D = f
   scene.layer = n
 
   if (unfold && canUnfoldModel(state.activeModel)) {
+    if (hasMountedOnce && !suppressHashSync) completeHint('unfold', { celebrate: false })
     if (state.view !== 'layer') {
       changeView('layer', { part, tab: 'layer' })
     } else if (state.activeModel === 'qwen4') {
@@ -1209,8 +1316,10 @@ function switchModel(
   { targetView = 'model', layer = null, snap = null, tab = null, keepBreakthrough = false } = {},
 ) {
   if (!MODEL_CATALOG.some(m => m.id === modelId)) return
+  const changedModel = hasMountedOnce && modelId !== state.activeModel && !suppressHashSync
   playing(false)
   state.activeModel = modelId
+  if (changedModel) completeHint('models', { celebrate: false })
   state.sel.part = null
   state.sel.diffLayers = null
   if (!keepBreakthrough) state.activeBreakthrough = null
@@ -1241,6 +1350,7 @@ function switchModel(
   $('#announce').textContent = `Switched to ${cat.name} (${cat.familyLabel})`
   syncNavCurrent()
   updateTitleChrome()
+  renderFirstTimeHint()
   if (state.view === 'scale') {
     $('#explorer').hidden = true
     $('#parameters').hidden = false
@@ -1353,7 +1463,22 @@ const menus = attachMenus({
   },
 })
 
-const dialog = makeDialog({ scene, playing, seek, read, navigate: changeView, choose })
+const dialog = makeDialog({
+  scene,
+  playing,
+  seek,
+  read,
+  navigate: changeView,
+  choose,
+  onHintsToggle: () => {
+    const active = hintsProgress(state.hints).active
+    clearTimeout(hintCelebrateTimer)
+    hintCelebrateText = ''
+    state.hints = active ? dismissHints(state.hints) : resetHints()
+    renderFirstTimeHint()
+    return !active
+  },
+})
 
 function tokenInspector() {
   const context = frame.index < trace().count
@@ -1719,6 +1844,7 @@ function changeView(view, { part = null, tab = null } = {}) {
   else if (view === 'trace') state.sheetTab = 'story'
   syncNavCurrent()
   updateTitleChrome()
+  renderFirstTimeHint()
 
   const scale = view === 'scale'
   const layer = view === 'layer'
@@ -2122,6 +2248,36 @@ document.addEventListener('click', e => {
       renderCustomInspector()
     }
     syncUrlHash()
+    return
+  }
+  if (button.hasAttribute('data-hint-dismiss')) {
+    haptic('release')
+    clearTimeout(hintCelebrateTimer)
+    hintCelebrateText = ''
+    state.hints = dismissHints(state.hints)
+    renderFirstTimeHint()
+    return
+  }
+  if (button.dataset.hintAction) {
+    const kind = button.dataset.hintAction
+    haptic('keep')
+    if (kind === 'unfold') {
+      const targetL =
+        state.activeModel === 'voltron' ? clamp(state.voltronStage || 3, 1, 24) : state.sel.layer || 1
+      selectLayer(targetL, { unfold: true, openSheet: false })
+      completeHint('orbit', { celebrate: false })
+      completeHint('unfold', { celebrate: false })
+    } else if (kind === 'component') {
+      const lNum =
+        state.activeModel === 'voltron' ? clamp(state.voltronStage || 3, 1, 24) : state.sel.layer || 1
+      const isConv = state.activeModel === 'voltron' && fleetData.meta.voltron.layerTypes[lNum - 1] === 'conv'
+      expandComponent(isConv ? 'proj-2' : 'proj-0', { layerNum: lNum, from3D: false, openSheet: true })
+    } else if (kind === 'sheet') {
+      glideSheet.to('half')
+      completeHint('sheet')
+    } else if (kind === 'models') {
+      $('#model-picker')?.click()
+    }
     return
   }
   if (button.dataset.btSlug) {
@@ -2566,6 +2722,8 @@ function applyRouteHash() {
 
 update()
 applyRouteHash()
+renderFirstTimeHint()
 initVisitorCounter({ pillEl: $('#visitor-pill'), countEl: $('#visitor-count') })
 window.addEventListener('hashchange', applyRouteHash)
+window.addEventListener('resize', renderFirstTimeHint)
 requestAnimationFrame(loop)

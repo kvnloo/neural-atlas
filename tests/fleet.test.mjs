@@ -31,6 +31,15 @@ import {
   recordStamp,
   stampSummary,
 } from '../src/fleet/community.js'
+import {
+  HINT_STEPS,
+  dismissHints,
+  hintsProgress,
+  loadHintsState,
+  markHintDone,
+  resetHints,
+  selectActiveHint,
+} from '../src/fleet/hints.js'
 import { parseRoute, serializeRoute, EXPERIMENT_PRESETS } from '../src/fleet/routes.js'
 import {
   buildSharePayload,
@@ -776,4 +785,41 @@ test('100% color & directed-edge parity between 3D layer graphs and Level-3 comp
     ['memory', 'proj-3'],
   )
   assert.deepEqual(findComponent(inkC, 'proj-0').shape, [3072, 2304])
+})
+
+test('first-time user discovery hints progress naturally, stay quiet on open sheets, and persist dismiss/reset', () => {
+  const mem = new Map()
+  const store = { getItem: k => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)) }
+
+  let h = loadHintsState(store)
+  assert.equal(hintsProgress(h).completed, 0)
+  assert.equal(hintsProgress(h).total, HINT_STEPS.length)
+
+  // Clean model peek shows initial orbit hint (tailored for desktop vs touch)
+  const desk = selectActiveHint(h, { view: 'model', sheetSnap: 'peek', isTouch: false })
+  const mob = selectActiveHint(h, { view: 'model', sheetSnap: 'peek', isTouch: true })
+  assert.equal(desk.id, 'orbit')
+  assert.ok(desk.text !== mob.text && mob.text.toLowerCase().includes('hold'))
+
+  // Stays completely quiet when a breakthrough/records half or full sheet is already open in model view
+  assert.equal(selectActiveHint(h, { view: 'model', sheetSnap: 'half' }), null)
+  assert.equal(selectActiveHint(h, { view: 'scale', sheetSnap: 'peek' }), null)
+
+  // Prioritizes X-ray component hint the moment user unfolds a layer
+  const inLayer = selectActiveHint(h, { view: 'layer', sheetSnap: 'peek', hasPart: false })
+  assert.equal(inLayer.id, 'component')
+  assert.equal(selectActiveHint(h, { view: 'layer', sheetSnap: 'half', hasPart: true }), null)
+
+  // Completing steps persists across reloads and advances cleanly
+  h = markHintDone(h, 'orbit', store).state
+  assert.equal(selectActiveHint(loadHintsState(store), { view: 'model', sheetSnap: 'peek' }).id, 'unfold')
+  for (const s of HINT_STEPS) h = markHintDone(h, s.id, store).state
+  assert.equal(hintsProgress(h).allDone, true)
+  assert.equal(selectActiveHint(h, { view: 'model', sheetSnap: 'peek' }), null)
+
+  // Resetting re-enables hints; dismissing silences permanently
+  h = resetHints(store)
+  assert.equal(hintsProgress(h).active, true)
+  h = dismissHints(h, store)
+  assert.equal(selectActiveHint(loadHintsState(store), { view: 'model', sheetSnap: 'peek' }), null)
 })
