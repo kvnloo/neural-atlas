@@ -446,10 +446,16 @@ body.focus-mode #app:not(.scale-view) .navbar {
     font-size: 12px;
   }
   .header-tools {
-    gap: 17px;
+    gap: 10px;
   }
   .brand {
-    font-size: 18px;
+    font-size: 17px;
+    gap: 8px;
+  }
+  .brand svg {
+    width: 28px;
+    height: 28px;
+    flex: none;
   }
   .stage {
     height: clamp(335px, 45dvh, 419px);
@@ -846,6 +852,20 @@ body.focus-mode #app:not(.scale-view) .navbar {
   }
 }
 @media (max-width: 480px) {
+  .brand {
+    font-size: 16.5px;
+    gap: 7px;
+  }
+  .brand svg {
+    width: 26px;
+    height: 26px;
+  }
+  .header-tools {
+    gap: 7px;
+  }
+  .header-tools [data-action='guide'] span {
+    display: none;
+  }
   .sequence .select span {
     display: none;
   }

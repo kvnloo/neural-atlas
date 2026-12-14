@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import {
+  authoredToDisplay,
+  displayToAuthored,
+  stickyTimelineSnapDisplay,
+  TIMELINE_NODES as TL_ALL,
+} from '../src/fleet/timeline.js'
+import * as audit from './e2e/army/sweep-audit.mjs'
 import { decodeFleetBinary, buildSectorLayout } from '../src/fleet/data.js'
 import { MODEL_CATALOG, LM_FAMILIES, allNetworkModels, catalogById } from '../src/fleet/catalog.js'
 import {
@@ -52,6 +59,7 @@ import {
   MODEL_TECH_TAGS,
   filterTimelineNodes,
   organizeModels,
+  resolveConceptModelTarget,
   stickyTimelineSnap,
   timelineChildrenOf,
   timelineNodeById,
@@ -71,6 +79,7 @@ import {
   makeInklingLayerGraph,
   makeFamilyModelGraph,
   makeFamilyLayerGraph,
+  makeConceptSpecimenGraph,
 } from '../src/fleet/graphs.js'
 import { arrange, prepare } from '../src/unfold.js'
 
@@ -144,8 +153,19 @@ test('stationary benchmark sectors are disjoint and cover both suites cleanly', 
 test('built standalone index.html passes strict sanitization and zero-local-path gate', () => {
   const html = readFileSync('index.html', 'utf8')
   const blocked = new RegExp('\\b' + ['P', 'L', 'E'].join('') + '\\b')
-  assert.equal(blocked.test(html), false, 'disallowed uppercase token found in built index.html')
-  assert.equal(/\/Users\/[a-zA-Z0-9._-]+/.test(html), false, 'local /Users/ path found in built index.html')
+  const privateOps = /:11530\b|mbp_live|Studio loopback|always-on mechanical lane|t_f14a9829/i
+  for (const [label, text] of [
+    ['index.html', html],
+    ['src/fleet/catalog.js', readFileSync('src/fleet/catalog.js', 'utf8')],
+    ['src/fleet/panels.js', readFileSync('src/fleet/panels.js', 'utf8')],
+    ['src/fleet/graphs.js', readFileSync('src/fleet/graphs.js', 'utf8')],
+    ['docs/COMPONENT_MAP.md', readFileSync('docs/COMPONENT_MAP.md', 'utf8')],
+    ['docs/DESIGN_SYSTEM.md', readFileSync('docs/DESIGN_SYSTEM.md', 'utf8')],
+  ]) {
+    assert.equal(blocked.test(text), false, `disallowed uppercase token found in ${label}`)
+    assert.equal(/\/Users\/[a-zA-Z0-9._-]+/.test(text), false, `local /Users/ path found in ${label}`)
+    assert.equal(privateOps.test(text), false, `private operational metadata found in ${label}`)
+  }
   assert.ok(html.includes('id="bin-fleet"'), 'missing embedded fleet binary')
   assert.ok(html.includes('id="bin-voltron"'), 'missing embedded real Voltron weights binary')
   assert.ok(html.includes('id="fleet-meta"'), 'missing embedded fleet metadata')
@@ -978,13 +998,42 @@ test('minimal model organizer sorts by time/RAM/params/depth, filters by tech ta
     ['cua-s1'],
   )
 
-  // 2. Timeline DAG integrity (chronological, acyclic parent links, valid exploreHash routes, all domains represented)
+  // 2. Timeline DAG integrity (chronological, acyclic parent links, verified paper URLs, valid exploreHash routes)
+  assert.ok(TIMELINE_NODES.length >= 29, 'Expected >=29 NN & research milestones including AlexNet 2012')
+  assert.ok(timelineNodeById('alexnet-2012'), 'Missing AlexNet 2012 milestone')
+  assert.ok(timelineNodeById('lenet-1998'), 'Missing LeNet-5 1998 milestone')
+  assert.ok(timelineNodeById('bahdanau-2014'), 'Missing Bahdanau Attention 2014 milestone')
+  assert.ok(timelineNodeById('vit-scaling-2020'), 'Missing ViT & Scaling Laws 2020 milestone')
+  assert.ok(timelineNodeById('ddpm-2020'), 'Missing DDPM Diffusion 2020 milestone')
+
   const domainsSeen = new Set()
+  const rawLatex = /[\^_]\{|\\[a-zA-Z]+/
+  const collectStrings = val => {
+    if (typeof val === 'string') return [val]
+    if (Array.isArray(val)) return val.flatMap(collectStrings)
+    if (val && typeof val === 'object') return Object.values(val).flatMap(collectStrings)
+    return []
+  }
+  const VALID_STRUCTURES = new Set(['single', 'pair', 'skip', 'lora', 'gated', 'moe', 'pyramid'])
   let prevPos = -1
   for (const n of TIMELINE_NODES) {
     assert.ok(n.pos > prevPos, `Timeline pos not strictly ascending at ${n.id}`)
     prevPos = n.pos
     domainsSeen.add(n.domain)
+    assert.match(n.paperUrl || '', /^https:\/\//, `Missing verified HTTPS paperUrl on ${n.id}`)
+    assert.ok(n.paperTitle && n.paperVenue, `Missing paperTitle/paperVenue on ${n.id}`)
+    assert.ok(
+      ['paper', 'model-card', 'repo'].includes(n.sourceKind),
+      `Missing explicit sourceKind on ${n.id}`,
+    )
+    for (const ref of n.papers || []) {
+      assert.match(ref.url || '', /^https:\/\//, `Invalid multi-paper URL on ${n.id}`)
+      assert.ok(ref.venue && ref.title, `Missing multi-paper venue/title on ${n.id}`)
+    }
+    for (const txt of collectStrings(n)) {
+      if (txt.startsWith('https://')) continue
+      assert.equal(rawLatex.test(txt), false, `Raw LaTeX markup found in ${n.id}: ${txt}`)
+    }
     for (const pid of n.parents) {
       const parent = timelineNodeById(pid)
       assert.ok(parent, `Missing parent ${pid} on ${n.id}`)
@@ -992,6 +1041,15 @@ test('minimal model organizer sorts by time/RAM/params/depth, filters by tech ta
     }
     const parsedExplore = parseRoute(n.exploreHash, { meta })
     assert.ok(parsedExplore && typeof parsedExplore === 'object', `Invalid exploreHash on ${n.id}`)
+    assert.equal(parsedExplore.view, 'concept', `Milestone ${n.id} must open a standalone #concept/ specimen`)
+    assert.ok(
+      n.concept && VALID_STRUCTURES.has(n.concept.structure),
+      `Missing genuine concept spec on ${n.id}`,
+    )
+    assert.ok(Array.isArray(n.concept.supportedModels), `Missing explicit supportedModels on ${n.id}`)
+    const gConcept = makeConceptSpecimenGraph(n, null)
+    assert.ok(gConcept.plates.length >= 1, `Concept specimen ${n.id} must render at least 1 plate`)
+    assert.equal(gConcept.conceptId, n.id)
   }
   for (const d of TIMELINE_DOMAINS) {
     if (d.id !== 'all') assert.ok(domainsSeen.has(d.id), `Missing timeline nodes for domain ${d.id}`)
@@ -999,21 +1057,82 @@ test('minimal model organizer sorts by time/RAM/params/depth, filters by tech ta
   assert.ok(timelineChildrenOf('transformer-2017').length >= 4)
   assert.ok(filterTimelineNodes('physics').every(n => n.domain === 'physics'))
 
+  // 2b. Standalone #concept/<id> routing & truthful mechanism-to-model bridge (no false exact=true!)
+  const rConcept = parseRoute('#concept/tensors-1900?from=inkling', { meta })
+  assert.equal(rConcept.view, 'concept')
+  assert.equal(rConcept.conceptId, 'tensors-1900')
+  assert.equal(rConcept.fromModel, 'inkling')
+  assert.equal(
+    serializeRoute({
+      view: 'concept',
+      conceptId: 'tensors-1900',
+      timelineReturnModel: 'inkling',
+      sheetSnap: 'peek',
+      sheetTab: 'primitive',
+    }),
+    '#concept/tensors-1900?from=inkling',
+  )
+  const tInk = resolveConceptModelTarget(timelineNodeById('tensors-1900'), 'inkling', MODEL_CATALOG)
+  assert.equal(tInk.exact, true)
+  assert.equal(tInk.modelId, 'inkling')
+  assert.equal(tInk.modelName, 'Inkling-2-Mini')
+  assert.ok(tInk.hash.startsWith('#inkling/layer/'))
+
+  // AlexNet & DDPM are 2D CNN / diffusion ancestors — must report exact=false, isAnalogy=true!
+  const tAlex = resolveConceptModelTarget(timelineNodeById('alexnet-2012'), 'muse-glimmer-30b', MODEL_CATALOG)
+  assert.equal(tAlex.exact, false)
+  assert.equal(tAlex.isAnalogy, true)
+  assert.equal(tAlex.modelId, 'voltron')
+  const tDdpm = resolveConceptModelTarget(timelineNodeById('ddpm-2020'), 'voltron', MODEL_CATALOG)
+  assert.equal(tDdpm.exact, false)
+  assert.equal(tDdpm.isAnalogy, true)
+  // Inkling ShortConv maps to mix (Norm + attn_sconv k=4), NOT memory (Sliding Attention)!
+  const tShortConvInk = resolveConceptModelTarget(
+    timelineNodeById('hybrid-shortconv-2025'),
+    'inkling',
+    MODEL_CATALOG,
+  )
+  assert.equal(tShortConvInk.exact, true)
+  assert.equal(tShortConvInk.part, 'mix')
+  assert.equal(tShortConvInk.hash, '#inkling/layer/7/mix')
+  // Stamp summary non-network denominator matches 11 real models (never 12 with network)
+  const nonNetCount = MODEL_CATALOG.filter(m => m.id !== 'network').length
+  assert.equal(nonNetCount, 11)
+  assert.equal(stampSummary({}, nonNetCount).totalModels, 11)
+  const tGqaMuse = resolveConceptModelTarget(timelineNodeById('gqa-2023'), 'muse-glimmer-30b', MODEL_CATALOG)
+  assert.equal(tGqaMuse.exact, true)
+  assert.ok(tGqaMuse.hash.startsWith('#muse-glimmer-30b/layer/'))
+
+  const tMoeFallback = resolveConceptModelTarget(
+    timelineNodeById('sparse-moe-2024'),
+    'qwen-0.5b',
+    MODEL_CATALOG,
+  )
+  assert.equal(tMoeFallback.exact, false)
+  assert.equal(tMoeFallback.modelId, 'inkling')
+  assert.equal(tMoeFallback.priorModelId, 'qwen-0.5b')
+
+  // Evenly spaced display <-> authored round-trip stays strictly monotone
+  for (const n of TIMELINE_NODES) {
+    const rt = displayToAuthored(authoredToDisplay(n.pos))
+    assert.ok(Math.abs(rt - n.pos) < 1e-6, `Display round-trip drift on ${n.id}`)
+  }
+
   // 3. Dual-weight magnetic stickiness: major breakthroughs hard-lock wider & stronger than minor ones
-  const tx = timelineNodeById('transformer-2017') // major at 0.51
-  const rms = timelineNodeById('rmsnorm-2019') // minor at 0.555
-  const hardLock = stickyTimelineSnap(tx.pos + 0.015)
+  const tx = timelineNodeById('transformer-2017') // major
+  const rms = timelineNodeById('rmsnorm-2019') // minor
+  const hardLock = stickyTimelineSnap(tx.pos + 0.011)
   assert.equal(hardLock.activeNode.id, 'transformer-2017')
   assert.equal(hardLock.stickKind, 'hard')
   assert.equal(hardLock.locked, true)
   assert.equal(hardLock.visualPos, tx.pos)
 
-  // Same 0.014 offset from minor node is NOT hard-locked (gentle soft pull instead!)
-  const softPull = stickyTimelineSnap(rms.pos + 0.014)
+  // Same 0.011 offset from minor node is NOT hard-locked (gentle soft pull instead!)
+  const softPull = stickyTimelineSnap(rms.pos + 0.011)
   assert.equal(softPull.activeNode.id, 'rmsnorm-2019')
   assert.equal(softPull.stickKind, 'soft')
   assert.equal(softPull.locked, false)
-  assert.ok(softPull.visualPos > rms.pos && softPull.visualPos < rms.pos + 0.014)
+  assert.ok(softPull.visualPos > rms.pos && softPull.visualPos < rms.pos + 0.011)
 
   // Close to minor node (0.004) softly locks
   const softLock = stickyTimelineSnap(rms.pos + 0.004)
@@ -1040,4 +1159,83 @@ test('minimal model organizer sorts by time/RAM/params/depth, filters by tech ta
   })
   assert.ok(shareTl.title.includes('1948'))
   assert.ok(shareTl.url.endsWith('#timeline/shannon-1948'))
+})
+
+test('mobile timeline display space is evenly spaced and round-trips authored pos', () => {
+  const sorted = [...TL_ALL].sort((a, b) => a.pos - b.pos)
+  const n = sorted.length
+  sorted.forEach((node, i) => {
+    assert.ok(Math.abs(authoredToDisplay(node.pos) - i / (n - 1)) < 1e-9)
+    assert.ok(Math.abs(displayToAuthored(i / (n - 1)) - node.pos) < 1e-9)
+  })
+  for (const p of [sorted[0].pos, 0.2, 0.5, 0.77, sorted[n - 1].pos]) {
+    assert.ok(Math.abs(displayToAuthored(authoredToDisplay(p)) - p) < 1e-9, 'round trip ' + p)
+  }
+  // monotone
+  let prev = -1
+  for (let p = 0; p <= 1; p += 0.01) {
+    const d = authoredToDisplay(p)
+    assert.ok(d >= prev)
+    prev = d
+  }
+  // tape gap >= 50px on 1200px
+  // 1680px tape spacing across all 29 milestones stays >= 50px (60px per tick)
+  assert.ok(1680 / (n - 1) >= 50)
+  const snap = stickyTimelineSnapDisplay(authoredToDisplay(sorted[10].pos), filterTimelineNodes('all'))
+  assert.equal(snap.activeNode.id, sorted[10].id)
+})
+
+test('sweep-audit: colour, contrast, pixels, outcome, shift, repetition, overlap, recall', () => {
+  const white = audit.parseColor('rgb(255, 255, 255)')
+  const black = audit.parseColor('rgba(0,0,0,1)')
+  assert.ok(Math.abs(audit.contrastRatio(white, black) - 21) < 0.01)
+  assert.equal(audit.requiredContrast(14, 400), 4.5)
+  assert.equal(audit.requiredContrast(24, 400), 3)
+  assert.equal(audit.requiredContrast(19, 700), 3)
+  const mix = audit.compositeColor({ r: 255, g: 0, b: 0, a: 0.5 }, { r: 0, g: 0, b: 0, a: 1 })
+  assert.ok(Math.abs(mix.r - 127.5) < 0.01)
+  assert.equal(audit.hasPixelVariation(new Uint8Array(4 * 5000).fill(9)), false)
+  const noisy = new Uint8Array(4 * 5000).map((_, i) => (i * 37) % 251)
+  assert.equal(audit.hasPixelVariation(noisy), true)
+  assert.equal(audit.controlOutcome({ hash: '#a' }, { hash: '#a' }).ok, false)
+  assert.deepEqual(audit.controlOutcome({ hash: '#a' }, { hash: '#b' }).changed, ['hash'])
+  const mk = ys => ys.map(y => ({ rects: { head: { y } }, overlayH: 844, scrollH: 844 }))
+  assert.equal(audit.checkLayoutShift(mk([0, 0, 0.4]), { tolerance: 0.5 }).ok, true)
+  assert.equal(audit.checkLayoutShift(mk([0, 3]), { tolerance: 1 }).ok, false)
+  assert.equal(audit.checkLayoutShift([], {}).ok, false)
+  assert.equal(audit.checkGlobalRepetition(['Layer 3 · FooModel'], ['FooModel']).ok, false)
+  assert.equal(audit.checkGlobalRepetition(['Layer 3 · local'], ['FooModel']).ok, true)
+  assert.equal(
+    audit.checkTickOverlap([
+      { id: 'a', left: 0, right: 40 },
+      { id: 'b', left: 30, right: 70 },
+    ]).ok,
+    false,
+  )
+  assert.equal(
+    audit.checkTickOverlap([
+      { id: 'a', left: 0, right: 40 },
+      { id: 'b', left: 60, right: 90 },
+    ]).ok,
+    true,
+  )
+  const seeds = [{ seed: 's', detector: 'd', selector: '#x' }]
+  assert.equal(audit.canaryRecall(seeds, [{ seed: 's', detector: 'd', selector: '#x' }]).ok, true)
+  assert.equal(audit.canaryRecall(seeds, [{ seed: 's', detector: 'd', selector: '#y' }]).ok, false)
+  assert.equal(typeof audit.auditDOM, 'function')
+})
+
+test('catalog tip text does not repeat model identity or install lines', () => {
+  let testedProducers = 0
+  for (const m of MODEL_CATALOG.filter(x => x.id !== 'network')) {
+    const statFn = m.archSpec?.statAt || m.statAt
+    const bodyFn = m.archSpec?.bodyAt || m.bodyAt
+    const lines = [0, 1, 2, 3, 4, 5].flatMap(i => [statFn?.(i), bodyFn?.(i)].filter(Boolean))
+    if (lines.length) testedProducers++
+    for (const t of lines) {
+      assert.ok(!String(t).toLowerCase().includes(String(m.name).toLowerCase()), m.id + ' repeats name: ' + t)
+      if (m.tryCmd) assert.ok(!String(t).includes(m.tryCmd), m.id + ' repeats install')
+    }
+  }
+  assert.ok(testedProducers >= 8, `Expected >= 8 archSpec producers tested, got ${testedProducers}`)
 })

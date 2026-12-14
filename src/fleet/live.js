@@ -91,7 +91,7 @@ export function createLiveBridge(onUpdate) {
       state.mode = 'offline'
       state.telemetry = null
       state.mlxAdmitted = null
-      state.error = 'Local bridge offline — run `npm run rt` on Studio to stream live.'
+      state.error = 'Local bridge offline — run `npm run rt` locally to stream live.'
       emit()
     }
   }

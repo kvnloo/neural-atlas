@@ -356,7 +356,7 @@ export const MODEL_CATALOG = Object.freeze([
         i === 0
           ? 'Causal GQA + dense SwiGLU opening layer anchoring token representations.'
           : 'Causal attention + sparse routed MoE experts delivering 71.0% real-world CUA stage-0.5 grounding.',
-      statAt: () => '1.0B total · HobbyLM family · local MLX/CPU',
+      statAt: i => (i === 0 ? 'Causal GQA · dense FFN' : 'Causal GQA · routed experts'),
       highlights: [
         { idx: 4, title: 'Causal GQA', sub: 'RoPE', side: -1, color: '#4fd69a' },
         { idx: 11, title: 'Sparse MoE', sub: '1.0B', side: 1, color: '#53a8ff' },
@@ -449,7 +449,7 @@ export const MODEL_CATALOG = Object.freeze([
           : 'Attends candidate UI actions (fill, check, click, skip) directly against encoded screen context in a single forward pass.',
       statAt: i =>
         i === 0
-          ? '706,048 params total · 2.8 MB on disk'
+          ? '4 heads · d=128 · byte context'
           : 'Single-pass closed-option logits · optional SigLIP-224 vision',
       highlights: [
         { idx: 0, title: 'Byte Encoder', sub: 'd=128 · 4H', side: 1, color: '#ff9c59' },
@@ -530,7 +530,7 @@ export const MODEL_CATALOG = Object.freeze([
         i % 5 === 4
           ? 'Compressed Convolutional Attention with learnable residual stream scaling that stabilizes deep 40-layer norms.'
           : 'Latent-space CCA cuts KV cache & prefill cost, followed by Zyphra’s non-linear EDA + 3-layer MLP MoE router (~760M active).',
-      statAt: () => '8.3B total · ~760M active/tok · Gemma-3 vocab',
+      statAt: i => (i % 5 === 4 ? 'CCA · residual scalar gate' : 'CCA · 3-layer MLP router'),
       highlights: [
         { idx: 8, title: 'Latent CCA', sub: 'compressed KV', side: -1, color: '#ff7aa8' },
         { idx: 28, title: 'ZAYA Router', sub: 'non-linear MoE', side: 1, color: '#b17aff' },
@@ -611,7 +611,7 @@ export const MODEL_CATALOG = Object.freeze([
       labelAt: () => 'Dense GQA (14Q / 2KV) + SwiGLU',
       bodyAt: () =>
         'Compact textbook transformer block: 14 query / 2 KV GQA heads (d=896, head_dim=64) with SwiGLU FFN and RoPE.',
-      statAt: () => '494M total · tied embed/LM head · 380 MB Q4',
+      statAt: () => '14Q / 2KV heads · d=896 · SwiGLU',
       highlights: [
         { idx: 6, title: 'Dense GQA', sub: '14Q / 2KV', side: -1, color: '#6ea8ff' },
         { idx: 17, title: '24L Uniform', sub: 'd=896', side: 1, color: '#a38bff' },
@@ -629,7 +629,7 @@ export const MODEL_CATALOG = Object.freeze([
     familyLabel: 'Qwen · Alibaba',
     familyColor: '#a38bff',
     name: 'Qwen3.5-4B',
-    badge: '4.2B · Studio :11530 · LIVE',
+    badge: '4.2B · 2.73 GB Q4_K_M · CUA Base',
     status: 'LIVE',
     paramsB: 4.2,
     sizeGb: 2.73,
@@ -639,30 +639,30 @@ export const MODEL_CATALOG = Object.freeze([
     tags: ['lora', 'quant'],
     statsHtml:
       '<span><b>4.2B</b> parameters</span><i></i><span><b>36</b> layers · <b>248k</b> vocab</span><i></i><span><b>2.73 GB</b> Q4_K_M</span><i></i><span><b>CUA-S1-4B</b> frozen base</span>',
-    orbs: ['local :11530', '1ms health'],
-    headline: 'Always-on local Studio SLM lane & frozen backbone for CUA-S1-4B LoRA',
+    orbs: ['2.73 GB Q4', '248k vocab'],
+    headline: 'Compact 4.2B dense GQA local backbone & frozen base for CUA-S1-4B LoRA',
     whySpecial:
-      'Runs 24/7 on Studio loopback (:11530) in just 2.73 GB for instant private mechanical routing, AND doubles as the frozen base model underneath trycua’s CUA-S1-4B computer-use LoRA adapters.',
+      'Runs locally on-device in just 2.73 GB (Q4_K_M) with 248k vocabulary, AND doubles as the frozen base model underneath trycua’s CUA-S1-4B computer-use LoRA adapters.',
     howItWorks:
-      '36 compact GQA layers handle private local subagent tasks with zero cloud latency; attaching a rank-16 LoRA adapter turns the exact same weights into a multimodal GUI decision model.',
+      '36 compact GQA layers handle fast local inference with zero cloud latency; attaching a rank-16 LoRA adapter turns the exact same weights into a multimodal GUI decision model.',
     tryCmd: 'ollama run qwen3.5:4b',
-    statusPill: 'Studio :11530 · 2.73 GB LIVE',
+    statusPill: '2.73 GB Q4_K_M · 36L Dense GQA',
     experiments: {
-      headline: 'Studio Always-On Local Lane & CUA-S1-4B Shared Base',
+      headline: 'Compact 4.2B Edge Backbone & CUA-S1-4B Shared Base',
       summary:
-        'Runs 24/7 on Studio loopback (:11530) in 2.73 GB Q4_K_M for private mechanical routing, and serves as the shared frozen backbone for CUA-S1-4B rank-16 multimodal GUI LoRA adapters.',
+        'Runs on-device in 2.73 GB Q4_K_M with zero cloud latency, and serves as the shared frozen backbone for CUA-S1-4B rank-16 multimodal GUI LoRA adapters.',
       metrics: [
         {
-          k: 'Studio Loopback Health',
-          v: '~1ms local',
-          sub: '127.0.0.1:11530 always-on mechanical lane',
-          pct: 98,
+          k: 'Local On-Device Fit',
+          v: '2.73 GB Q4',
+          sub: 'Fits comfortably inside 4 GB edge RAM budget',
+          pct: 96,
         },
         {
-          k: 'Resident Footprint',
-          v: '2.73 GB Q4_K_M',
+          k: 'Architecture Depth',
+          v: '36L Dense GQA',
           sub: '4.2B params · 36 layers · 248k vocab',
-          pct: 45,
+          pct: 72,
         },
         {
           k: 'CUA-S1-4B Adapter',
@@ -670,7 +670,7 @@ export const MODEL_CATALOG = Object.freeze([
           sub: 'Shared text + vision-merger LoRA on frozen base',
           pct: 85,
         },
-        { k: 'Cloud API Cost', v: '$0.00 / token', sub: 'Private local Apple Silicon execution', pct: 100 },
+        { k: 'Cloud API Cost', v: '$0.00 / token', sub: 'Local Apple Silicon / edge execution', pct: 100 },
       ],
       links: [
         { label: 'CUA LoRA Target Layer (L12)', hash: '#qwen3.5-4b/layer/12' },
@@ -692,8 +692,8 @@ export const MODEL_CATALOG = Object.freeze([
       kindAt: i => (i % 6 === 5 ? 'full' : 'dense'),
       labelAt: i => (i % 6 === 5 ? 'GQA Block (+ CUA-S1 LoRA target)' : 'Dense GQA + SwiGLU Block'),
       bodyAt: () =>
-        'Always-on Studio local-slm layer (2.73 GB Q4_K_M). Shared frozen backbone for CUA-S1-4B rank-16 text & vision-merger LoRAs.',
-      statAt: () => '4.2B · 248k vocab · Studio :11530 loopback',
+        'Compact 36-layer local GQA block (2.73 GB Q4_K_M). Shared frozen backbone for CUA-S1-4B rank-16 text & vision-merger LoRAs.',
+      statAt: () => 'Dense GQA · SwiGLU · shared backbone',
       highlights: [
         { idx: 10, title: 'Local SLM', sub: '2.73 GB', side: -1, color: '#53a8ff' },
         { idx: 26, title: 'CUA-S1 LoRA', sub: 'r=16 base', side: 1, color: '#ff9c59' },
@@ -779,7 +779,7 @@ export const MODEL_CATALOG = Object.freeze([
       labelAt: () => 'High-Width 27B Verifier Layer',
       bodyAt: () =>
         '4-bit MLX dense verifier block paired with mlx-dspark parallel speculative verification for lossless 4× Apple Silicon decode.',
-      statAt: () => '27B · ~16 GB UMA · lossless DSpark verification',
+      statAt: () => 'Dense GQA · SwiGLU · 4-bit verifier',
       highlights: [
         { idx: 8, title: '4-bit UMA', sub: '~16 GB', side: -1, color: '#7a7cff' },
         { idx: 23, title: 'DSpark Verify', sub: 'up to 4×', side: 1, color: '#ffd580' },

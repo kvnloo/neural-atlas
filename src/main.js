@@ -38,6 +38,7 @@ import {
   makeFamilyLayerGraph,
   makeSLMNetworkGraph,
   makeSwarmTraceGraph,
+  makeConceptSpecimenGraph,
   voltronLayerLabel,
 } from './fleet/graphs.js'
 import {
@@ -55,6 +56,7 @@ import {
   componentDetailInspector,
   networkInspector,
   traceInspector,
+  conceptInspector,
   renderVoltronScale,
 } from './fleet/panels.js'
 import { componentsForLayer, findComponent, drawComponentHeatmap, cellInfoAt } from './fleet/components.js'
@@ -75,7 +77,11 @@ import {
   TIMELINE_DOMAINS,
   TIMELINE_NODES,
   filterTimelineNodes,
+  resolveConceptModelTarget,
   stickyTimelineSnap,
+  stickyTimelineSnapDisplay,
+  authoredToDisplay,
+  displayToAuthored,
   timelineChildrenOf,
   timelineNodeById,
 } from './fleet/timeline.js'
@@ -117,10 +123,12 @@ const state = {
   timelineOpen: false,
   timelineDomain: 'all',
   timelineNodeId: 'transformer-2017',
-  timelinePos: 0.51,
-  timelineRawPos: 0.51,
+  timelinePos: 0.52,
+  timelineRawPos: 0.52,
   timelineStick: 'hard',
   timelineLocked: true,
+  conceptId: null,
+  timelineReturnModel: 'voltron',
   lbLane: 'reasoning',
   stamps: loadStamps(),
   hints: loadHintsState(),
@@ -174,6 +182,29 @@ function clearHintAnchor() {
 function renderFirstTimeHint() {
   if (!firstTimeHintEl) return
   clearHintAnchor()
+  if (state.view === 'concept' && state.conceptId) {
+    const node = timelineNodeById(state.conceptId)
+    if (node) {
+      const target = resolveConceptModelTarget(node, state.timelineReturnModel, MODEL_CATALOG)
+      const dom = TIMELINE_DOMAINS.find(d => d.id === node.domain) || TIMELINE_DOMAINS[0]
+      const msg = target.exact
+        ? `See this technology in ${target.modelName}`
+        : target.isAnalogy
+          ? target.analogyNote || `Analogy · compare in ${target.modelName}`
+          : `Not in ${target.priorModelName} · see in ${target.modelName}`
+      const actionLabel = target.isAnalogy ? `Compare ${target.modelName} ↗` : `Open ${target.modelName} ↗`
+      firstTimeHintEl.hidden = false
+      firstTimeHintEl.classList.remove('is-celebrate')
+      firstTimeHintEl.dataset.hintStep = 'concept-bridge'
+      $('#explorer')?.classList.add('has-active-hint')
+      firstTimeHintEl.style.transform = `translate3d(-50%, ${-Math.round(lastHintOcc)}px, 0)`
+      firstTimeHintEl.innerHTML = `<i class="fth-beacon" style="background:${node.concept?.accent || dom.color}" aria-hidden="true"></i>
+        <div class="fth-body"><span class="fth-text">${esc(msg)}</span></div>
+        <button type="button" class="fth-action" data-concept-goto="${esc(target.hash)}">${esc(actionLabel)}</button>
+        <button type="button" class="fth-secondary" data-concept-timeline="${esc(node.id)}">← Timeline</button>`
+      return
+    }
+  }
   if (hintCelebrateText) {
     firstTimeHintEl.hidden = false
     $('#explorer')?.classList.add('has-active-hint')
@@ -275,6 +306,11 @@ const glideSheet = createGlideSheet({
   onSwipe(dir) {
     if (state.view === 'trace') {
       stepBy(dir)
+      animateDeckTitle(dir)
+      return
+    }
+    if (state.view === 'concept') {
+      stepConcept(dir)
       animateDeckTitle(dir)
       return
     }
@@ -465,6 +501,8 @@ function syncDeckChrome(previewLayer = null) {
     sampleIndex: state.traceSampleIndex,
     frame,
     pass,
+    conceptId: state.conceptId,
+    timelineReturnModel: state.timelineReturnModel,
   })
 
   const dot = $('#deck-dot')
@@ -488,6 +526,7 @@ function syncDeckChrome(previewLayer = null) {
       inklingUnrolled: state.inklingUnrolled,
       netModelId: state.netModelId,
       frontierS: state.traceFrontier,
+      conceptId: state.conceptId,
     })
   }
 
@@ -510,6 +549,8 @@ function syncDeckChrome(previewLayer = null) {
           : state.tourPlaying
     miniPlay.innerHTML = icon(isPlaying ? 'Pause' : 'Play', 15)
     miniPlay.setAttribute('aria-label', isPlaying ? 'Pause' : 'Play')
+    miniPlay.setAttribute('aria-pressed', String(!!isPlaying))
+    miniPlay.classList.toggle('active', !!isPlaying)
     miniPlay.title = usesVoltronTrace()
       ? isPlaying
         ? 'Pause GCP trace (Space)'
@@ -527,9 +568,10 @@ function syncDeckChrome(previewLayer = null) {
   const prevBtn = $('[data-deck-step="-1"]')
   const nextBtn = $('[data-deck-step="1"]')
   if (prevBtn && nextBtn) {
-    const hasSteps = totalL > 1 || state.view === 'trace' || state.activeModel === 'network'
+    const hasSteps =
+      totalL > 1 || state.view === 'trace' || state.view === 'concept' || state.activeModel === 'network'
     prevBtn.hidden = nextBtn.hidden = !hasSteps
-    if (totalL > 1 && state.view !== 'trace' && state.activeModel !== 'network') {
+    if (totalL > 1 && state.view !== 'trace' && state.view !== 'concept' && state.activeModel !== 'network') {
       prevBtn.disabled = selLayer <= 1
       nextBtn.disabled = selLayer >= totalL
     } else {
@@ -557,7 +599,7 @@ function updateLayerHeader() {
     const total = state.inklingUnrolled ? 48 : 24
     const l = clamp(state.sel.layer || 1, 1, total)
     const isGlobal = (l - 1) % 6 === 5
-    nameEl.textContent = `${state.inklingUnrolled ? 'Visit' : 'Block'} ${two(l)} / ${total} · Inkling-2-Mini`
+    nameEl.textContent = `${state.inklingUnrolled ? 'Visit' : 'Block'} ${two(l)} / ${total}`
     statsEl.innerHTML = `<span><b>${isGlobal ? 'Global Attn' : 'Sliding w=1024'}</b></span><i></i><span><b>ShortConv</b> k=4</span><i></i><span><b>2,304</b> hidden · <b>3×</b> looped core</span>`
   } else {
     const cat = catalogById(state.activeModel)
@@ -565,34 +607,58 @@ function updateLayerHeader() {
     if (a) {
       const l = clamp(state.sel.layer || 1, 1, a.layers)
       nameEl.textContent = `Layer ${two(l)} / ${a.layers} · ${a.labelAt(l - 1)}`
-      statsEl.innerHTML = `<span><b>${esc(cat.name)}</b></span><i></i><span><b>d = ${a.dim}</b></span><i></i><span>Config schematic · exact shapes</span>`
+      statsEl.innerHTML = `<span><b>d = ${a.dim}</b></span><i></i><span>Config schematic · exact shapes</span>`
     }
   }
 }
 
 function updateTitleChrome() {
   const isTrace = state.view === 'trace'
+  const isConcept = state.view === 'concept' && !!state.conceptId
+  const conceptNode = isConcept ? timelineNodeById(state.conceptId) : null
+  const conceptDom = conceptNode
+    ? TIMELINE_DOMAINS.find(d => d.id === conceptNode.domain) || TIMELINE_DOMAINS[0]
+    : null
   const cat = catalogById(state.activeModel)
-  $('#active-model-name').textContent = isTrace ? 'GCP Spot TPU Swarm' : cat.name
+  $('#active-model-name').textContent =
+    isConcept && conceptNode ? conceptNode.title : isTrace ? 'GCP Spot TPU Swarm' : cat.name
   const famPill = $('#active-family-pill')
   if (famPill) {
-    famPill.textContent = isTrace ? 'GCP Spot TPU' : cat.familyLabel
-    famPill.style.setProperty('--fc', isTrace ? '#46f5de' : cat.familyColor)
+    famPill.textContent =
+      isConcept && conceptNode
+        ? `${conceptNode.yearLabel} · ${conceptDom.label}`
+        : isTrace
+          ? 'GCP Spot TPU'
+          : cat.familyLabel
+    famPill.style.setProperty(
+      '--fc',
+      isConcept && conceptNode
+        ? conceptNode.concept?.accent || conceptDom.color
+        : isTrace
+          ? '#46f5de'
+          : cat.familyColor,
+    )
   }
   const repoLink = $('#repo-link')
   const repoLabel = $('#repo-link-label')
   if (repoLink) {
-    const primaryRepo = isTrace
-      ? { label: 'lfm3-mlx', url: 'https://github.com/kvnloo/lfm3-mlx' }
-      : cat.repos?.[0] || { label: 'GitHub', url: 'https://github.com/kvnloo/neural-atlas' }
+    const primaryRepo =
+      isConcept && conceptNode?.paperUrl
+        ? { label: conceptNode.paperVenue || 'Original Paper', url: conceptNode.paperUrl }
+        : isTrace
+          ? { label: 'lfm3-mlx', url: 'https://github.com/kvnloo/lfm3-mlx' }
+          : cat.repos?.[0] || { label: 'GitHub', url: 'https://github.com/kvnloo/neural-atlas' }
     repoLink.href = primaryRepo.url
     repoLink.title = `Open ${primaryRepo.label}`
-    if (repoLabel) repoLabel.textContent = 'Repo'
+    if (repoLabel) repoLabel.textContent = isConcept && conceptNode?.paperUrl ? 'Paper' : 'Repo'
   }
-  $('#voltron-logo').hidden = !isTrace && state.activeModel === 'qwen4'
-  $('#qwen-logo').hidden = isTrace || state.activeModel !== 'qwen4'
+  $('#voltron-logo').hidden = !isTrace && !isConcept && state.activeModel === 'qwen4'
+  $('#qwen-logo').hidden = isTrace || isConcept || state.activeModel !== 'qwen4'
   const activeBt = state.activeBreakthrough ? breakthroughBySlug(state.activeBreakthrough) : null
-  if (!isTrace && activeBt && activeBt.modelId === state.activeModel && activeBt.tiers?.length) {
+  if (isConcept && conceptNode) {
+    $('#active-model-stats').innerHTML =
+      `<span><b>${esc(conceptNode.equation)}</b></span><i></i><span>${esc(conceptNode.who)}</span>${conceptNode.paperVenue ? `<i></i><span>${esc(conceptNode.paperVenue)}</span>` : ''}`
+  } else if (!isTrace && activeBt && activeBt.modelId === state.activeModel && activeBt.tiers?.length) {
     const tObj = activeBt.tiers.find(t => t.id === state.btTier) || activeBt.tiers[0]
     $('#active-model-stats').innerHTML =
       `<span><b>${esc(activeBt.creator)}</b> LookAtMyQuant</span><i></i><span><b>${esc(tObj.shortLabel || tObj.label)}</b> GPU RAM (0.5b+2b)</span><i></i><span><b>${esc(tObj.macro)}</b> BF16</span><i></i><span><b>${esc(tObj.m5TokS)}</b> M5 Max</span>`
@@ -604,13 +670,14 @@ function updateTitleChrome() {
   }
 
   const isVoltronModel = state.view === 'model' && state.activeModel === 'voltron'
-  const isInkling = state.activeModel === 'inkling' && !isTrace
+  const isInkling = state.activeModel === 'inkling' && !isTrace && !isConcept
   const isLayer = state.view === 'layer'
 
   $('#lora-btn').hidden = !isVoltronModel
   $('#audio-btn').hidden = !isVoltronModel
   $('#inkling-mode-btn').hidden = !isInkling
-  $('#live-connect').hidden = state.activeModel !== 'voltron' && state.activeModel !== 'network' && !isTrace
+  $('#live-connect').hidden =
+    isConcept || (state.activeModel !== 'voltron' && state.activeModel !== 'network' && !isTrace)
   $('#layers-menu').hidden = !isLayer
 
   const cartName =
@@ -739,6 +806,19 @@ function mountActiveGraph({ keepLayer = false, preserveView = false } = {}) {
   previewingSubPlate = null
   const instant = !hasMountedOnce || keepLayer
   hasMountedOnce = true
+  if (state.view === 'concept' && state.conceptId) {
+    const node = timelineNodeById(state.conceptId)
+    if (node) {
+      const g = makeConceptSpecimenGraph(node, voltronWeights)
+      scene.setGraph(g, {
+        homePose: { yaw: 0.34, pitch: 0.2, magnification: 1, x: 0, y: 0 },
+        instant,
+        preserveView,
+      })
+      scene.labels.token(null, node.concept?.inLabel || 'Input', node.concept?.outLabel || 'Output')
+      return
+    }
+  }
   if (state.view === 'trace') {
     const g = makeSwarmTraceGraph(fleetData, voltronWeights, {
       frontierS: state.traceFrontier,
@@ -979,6 +1059,17 @@ function renderCustomInspector() {
       bindInspectorEvents()
       return
     }
+  }
+  if (state.view === 'concept' && state.conceptId) {
+    const node = timelineNodeById(state.conceptId)
+    inspector.innerHTML = conceptInspector({
+      node,
+      previousModelId: state.timelineReturnModel,
+      tab: state.sheetTab,
+    })
+    syncDeckChrome()
+    bindInspectorEvents()
+    return
   }
   if (state.view === 'trace') {
     inspector.innerHTML = traceInspector({
@@ -2111,15 +2202,23 @@ function act(action) {
         scene.mark(l)
         syncDeckChrome(l)
       }
+    } else if (bar.dataset.reelConcept && bar.dataset.reelConcept !== lastReelLayer) {
+      haptic('micro')
+      lastReelLayer = bar.dataset.reelConcept
     }
   }
 
+  reel?.addEventListener('contextmenu', e => e.preventDefault())
+  reel?.addEventListener('selectstart', e => e.preventDefault())
+  reel?.addEventListener('touchstart', e => e.preventDefault(), { passive: false })
   reel?.addEventListener('pointerdown', e => {
     if (e.button > 0) return
     dragId = e.pointerId
     reelDragActive = true
     lastReelLayer = null
     lastReelKind = null
+    document.body.classList.add('is-canvas-touch')
+    window.getSelection?.()?.removeAllRanges?.()
     reel.setPointerCapture?.(e.pointerId)
     previewBar(barAt(e.clientX))
   })
@@ -2131,6 +2230,7 @@ function act(action) {
     if (dragId !== e.pointerId) return
     dragId = null
     reelDragActive = false
+    document.body.classList.remove('is-canvas-touch')
     const bar = barAt(e.clientX)
     scene.clearSpotlight()
     if (!bar) return
@@ -2146,12 +2246,20 @@ function act(action) {
       syncUrlHash()
     } else if (bar.dataset.reelNet) {
       selectNetworkModel(bar.dataset.reelNet, { openSheet: true })
+    } else if (bar.dataset.reelConcept) {
+      openConceptSpecimen(bar.dataset.reelConcept, {
+        fromModel: state.timelineReturnModel,
+        snap: state.sheetSnap,
+        tab: state.sheetTab,
+        syncHash: true,
+      })
     }
   }
   reel?.addEventListener('pointerup', commitReel)
   reel?.addEventListener('pointercancel', () => {
     dragId = null
     reelDragActive = false
+    document.body.classList.remove('is-canvas-touch')
     scene.clearSpotlight()
     syncDeckChrome()
   })
@@ -2269,6 +2377,12 @@ function tlDomainMeta(id) {
   return TIMELINE_DOMAINS.find(d => d.id === id) || TIMELINE_DOMAINS[0]
 }
 
+// <900px: evenly spaced 1680px tape (60px/tick across 29 milestones); authored pos <-> display pos conversions live in fleet/timeline.js
+const TL_TAPE_PX = 1680
+const tlMobileMQ = window.matchMedia ? window.matchMedia('(max-width: 899px)') : { matches: false }
+const isTlMobile = () => !!tlMobileMQ.matches
+const tlX = pos => (isTlMobile() ? authoredToDisplay(pos) : pos)
+
 function renderTimelineArcsSvg(activeNode) {
   const activeId = activeNode?.id
   const parentSet = new Set(activeNode?.parents || [])
@@ -2283,8 +2397,8 @@ function renderTimelineArcsSvg(activeNode) {
     for (const pid of child.parents) {
       const parent = byId.get(pid)
       if (!parent) continue
-      const x1 = +(parent.pos * 1000).toFixed(1)
-      const x2 = +(child.pos * 1000).toFixed(1)
+      const x1 = +(tlX(parent.pos) * 1000).toFixed(1)
+      const x2 = +(tlX(child.pos) * 1000).toFixed(1)
       const span = Math.abs(x2 - x1)
       const lift = clamp(24 + span * 0.24, 26, 94)
       const cx1 = +(x1 + (x2 - x1) * 0.28).toFixed(1)
@@ -2310,11 +2424,15 @@ function renderTimelineCardHtml(node) {
   const dom = tlDomainMeta(node.domain)
   const parents = node.parents.map(timelineNodeById).filter(Boolean)
   const children = timelineChildrenOf(node.id)
+  const maxChips = isTlMobile() ? 2 : 3
+  const shownParents = parents.slice(0, maxChips)
+  const shownChildren = children.slice(0, maxChips)
+  const moreParents = parents.length - shownParents.length
+  const moreChildren = children.length - shownChildren.length
   return `<div class="tl-card-main">
       <div class="tl-card-badges">
         <span class="tl-year-badge">${esc(node.yearLabel)}</span>
         <span class="tl-dom-pill" style="--dc:${dom.color}"><i aria-hidden="true"></i>${esc(dom.label)}</span>
-        <span class="tl-weight-pill ${node.weight === 'major' ? 'is-major' : ''}">${node.weight === 'major' ? '◆ Major · Hard stick' : '· Breakthrough · Soft stick'}</span>
       </div>
       <h2 class="tl-title">${esc(node.title)}</h2>
       <div class="tl-who">${esc(node.who)}</div>
@@ -2323,11 +2441,11 @@ function renderTimelineCardHtml(node) {
     </div>
     <div class="tl-card-side">
       <div class="tl-lineage-group">
-        <span class="tl-lineage-lbl">Built on ←</span>
+        <span class="tl-lineage-lbl">Built on ←${moreParents > 0 ? ` (+${moreParents})` : ''}</span>
         <div class="tl-lineage-chips">
           ${
-            parents.length
-              ? parents
+            shownParents.length
+              ? shownParents
                   .map(
                     p =>
                       `<button type="button" class="tl-node-chip" data-tl-jump="${p.id}" style="--dc:${tlDomainMeta(p.domain).color}"><b>${esc(p.yearLabel)}</b><span>${esc(p.title.split(' (')[0])}</span></button>`,
@@ -2338,11 +2456,11 @@ function renderTimelineCardHtml(node) {
         </div>
       </div>
       <div class="tl-lineage-group">
-        <span class="tl-lineage-lbl">Unlocked →</span>
+        <span class="tl-lineage-lbl">Unlocked →${moreChildren > 0 ? ` (+${moreChildren})` : ''}</span>
         <div class="tl-lineage-chips">
           ${
-            children.length
-              ? children
+            shownChildren.length
+              ? shownChildren
                   .map(
                     c =>
                       `<button type="button" class="tl-node-chip" data-tl-jump="${c.id}" style="--dc:${tlDomainMeta(c.domain).color}"><b>${esc(c.yearLabel)}</b><span>${esc(c.title.split(' (')[0])}</span></button>`,
@@ -2356,6 +2474,28 @@ function renderTimelineCardHtml(node) {
         <button type="button" class="tl-explore-btn" data-tl-explore="${esc(node.exploreHash)}">
           <span>${esc(node.exploreLabel)}</span>${icon('ArrowUpRight', 15)}
         </button>
+        ${
+          node.secondaryHash
+            ? `<button type="button" class="tl-copy-btn" data-tl-explore="${esc(node.secondaryHash)}" title="${esc(node.secondaryLabel || 'Open live view')}">${icon('ArrowUpRight', 13)}<span>${esc(node.secondaryLabel || 'Live')}</span></button>`
+            : ''
+        }
+        ${(Array.isArray(node.papers) && node.papers.length
+          ? node.papers
+          : node.paperUrl
+            ? [
+                {
+                  venue: node.paperVenue || 'Paper',
+                  title: node.paperTitle || 'Read original source',
+                  url: node.paperUrl,
+                },
+              ]
+            : []
+        )
+          .map(
+            ref =>
+              `<a class="tl-paper-btn" href="${esc(ref.url)}" target="_blank" rel="noopener noreferrer" title="${esc(ref.title)}">${icon('ExternalLink', 13)}<span>${esc(ref.venue)}</span></a>`,
+          )
+          .join('')}
         <button type="button" class="tl-copy-btn" data-copy-hash="#timeline/${esc(node.id)}" title="Copy link to this milestone">
           ${icon('Link2', 14)}<span>Link</span>
         </button>
@@ -2371,20 +2511,25 @@ function updateTimelineLive({ rebuildCard = true } = {}) {
   if (!active) return
   state.timelineNodeId = active.id
   const dom = tlDomainMeta(active.domain)
-  const pct = (clamp(state.timelinePos, 0, 1) * 100).toFixed(3) + '%'
+  const pct = (clamp(tlX(state.timelinePos), 0, 1) * 100).toFixed(3) + '%'
 
   const rail = timelineOverlay.querySelector('.tl-rail')
   if (rail) {
+    const stage = timelineOverlay.querySelector('.tl-stage')
+    if (stage && isTlMobile()) {
+      const tapeX = rail.clientWidth / 2 - clamp(tlX(state.timelinePos), 0, 1) * TL_TAPE_PX
+      stage.style.setProperty('--tape-x', tapeX.toFixed(1) + 'px')
+    } else stage?.style.removeProperty('--tape-x')
     rail.style.setProperty('--tl-pos', pct)
     rail.style.setProperty('--tl-col', dom.color)
+    rail.setAttribute('aria-valuenow', String(Math.round(active.year || 2017)))
+    rail.setAttribute('aria-valuetext', `${active.yearLabel} · ${active.title}`)
   }
   const cursor = timelineOverlay.querySelector('.tl-cursor')
   if (cursor) {
     cursor.classList.toggle('is-hard', state.timelineStick === 'hard')
     cursor.classList.toggle('is-soft', state.timelineStick === 'soft')
     cursor.classList.toggle('is-locked', !!state.timelineLocked)
-    const cyr = cursor.querySelector('.tl-cursor-yr')
-    if (cyr) cyr.textContent = active.yearLabel
   }
   const parentSet = new Set(active.parents)
   const childSet = new Set(timelineChildrenOf(active.id).map(c => c.id))
@@ -2405,10 +2550,10 @@ function updateTimelineLive({ rebuildCard = true } = {}) {
     )
     stickEl.textContent =
       state.timelineStick === 'hard'
-        ? `◆ ${active.yearLabel} · Hard stick (${idx + 1}/${visible.length})`
+        ? `◆ Hard stick · ${idx + 1}/${visible.length}`
         : state.timelineStick === 'soft'
-          ? `· ${active.yearLabel} · Soft stick (${idx + 1}/${visible.length})`
-          : `${active.yearLabel} · Scrubbing (${idx + 1}/${visible.length})`
+          ? `· Soft stick · ${idx + 1}/${visible.length}`
+          : `Scrubbing · ${idx + 1}/${visible.length}`
     stickEl.classList.toggle('is-hard', state.timelineStick === 'hard')
   }
 
@@ -2426,7 +2571,7 @@ function renderTimelineOverlay() {
   const active = timelineNodeById(state.timelineNodeId) || visible[0] || TIMELINE_NODES[0]
   if (active) state.timelineNodeId = active.id
   const dom = tlDomainMeta(active?.domain)
-  const pct = (clamp(state.timelinePos, 0, 1) * 100).toFixed(3) + '%'
+  const pct = (clamp(tlX(state.timelinePos), 0, 1) * 100).toFixed(3) + '%'
 
   timelineOverlay.innerHTML = `<div class="tl-shell">
       <header class="tl-head">
@@ -2474,7 +2619,7 @@ function renderTimelineOverlay() {
               const isAnchor = anchorSet.has(n.id)
               const isMobAnchor = mobileAnchorSet.has(n.id)
               const shortYr = n.id === 'inkling-frontier-2026' ? "'26" : n.yearLabel
-              return `<button type="button" class="tl-tick ${n.weight === 'major' ? 'is-major' : 'is-minor'}${isAnchor ? ' is-anchor' : ''}${isMobAnchor ? ' is-mob-anchor' : ''}" data-tl-tick="${n.id}" style="left:${(n.pos * 100).toFixed(2)}%;--dc:${nd.color}" title="${esc(n.yearLabel)} · ${esc(n.title)}">
+              return `<button type="button" class="tl-tick ${n.weight === 'major' ? 'is-major' : 'is-minor'}${isAnchor ? ' is-anchor' : ''}${isMobAnchor ? ' is-mob-anchor' : ''}" data-tl-tick="${n.id}" style="left:${(tlX(n.pos) * 100).toFixed(2)}%;--dc:${nd.color}" title="${esc(n.yearLabel)} · ${esc(n.title)}">
                 <i class="tl-stem" aria-hidden="true"></i>
                 <i class="tl-node-dot" aria-hidden="true"></i>
                 <span class="tl-tick-yr">${esc(shortYr)}</span>
@@ -2482,7 +2627,6 @@ function renderTimelineOverlay() {
             }).join('')}
           </div>
           <div class="tl-cursor ${state.timelineStick === 'hard' ? 'is-hard' : 'is-soft'} ${state.timelineLocked ? 'is-locked' : ''}" aria-hidden="true">
-            <span class="tl-cursor-yr">${esc(active?.yearLabel || '2017')}</span>
             <i class="tl-cursor-halo"></i>
             <i class="tl-cursor-core"></i>
           </div>
@@ -2546,7 +2690,9 @@ function stepTimeline(dir) {
 function scrubTimelineToRaw(rawPos) {
   const visible = filterTimelineNodes(state.timelineDomain)
   const clamped = clamp(rawPos, 0, 1)
-  const snap = stickyTimelineSnap(clamped, visible)
+  const snap = isTlMobile()
+    ? stickyTimelineSnapDisplay(authoredToDisplay(clamped), visible)
+    : stickyTimelineSnap(clamped, visible)
   state.timelineRawPos = clamped
   state.timelinePos = snap.visualPos
   state.timelineStick = snap.stickKind
@@ -2573,17 +2719,24 @@ function bindTimelineRail() {
   }
 
   let dragStartX = 0
+  let dragStartDisp = 0
   let didDrag = false
   let downTickId = null
 
+  rail.addEventListener('contextmenu', e => e.preventDefault())
+  rail.addEventListener('selectstart', e => e.preventDefault())
+  rail.addEventListener('touchstart', e => e.preventDefault(), { passive: false })
   rail.addEventListener('pointerdown', e => {
     if (e.button > 0) return
     tlDragId = e.pointerId
     dragStartX = e.clientX
+    dragStartDisp = authoredToDisplay(state.timelineRawPos)
     didDrag = false
     downTickId = e.target.closest('[data-tl-tick]')?.dataset?.tlTick || null
+    document.body.classList.add('is-canvas-touch')
+    window.getSelection?.()?.removeAllRanges?.()
     rail.setPointerCapture?.(e.pointerId)
-    if (!downTickId) {
+    if (!downTickId && !isTlMobile()) {
       rail.classList.add('is-dragging')
       scrubTimelineToRaw(posFromEvent(e))
     }
@@ -2594,7 +2747,13 @@ function bindTimelineRail() {
       didDrag = true
       rail.classList.add('is-dragging')
     }
-    if (didDrag || !downTickId) {
+    if (isTlMobile()) {
+      // left drag advances time, right drag reverses it
+      if (didDrag) {
+        const disp = clamp(dragStartDisp - (e.clientX - dragStartX) / TL_TAPE_PX, 0, 1)
+        scrubTimelineToRaw(displayToAuthored(disp))
+      }
+    } else if (didDrag || !downTickId) {
       scrubTimelineToRaw(posFromEvent(e))
     }
   })
@@ -2602,6 +2761,7 @@ function bindTimelineRail() {
     if (tlDragId !== e.pointerId) return
     tlDragId = null
     rail.classList.remove('is-dragging')
+    document.body.classList.remove('is-canvas-touch')
     if (!didDrag && downTickId) {
       setTimelineNode(downTickId, { sound: true, syncHash: true, ensureVisible: true })
       downTickId = null
@@ -2630,7 +2790,10 @@ function bindTimelineRail() {
       const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY
       // Dual-weight physical wheel resistance: hard-sticky on major shifts, gentle on minor
       const resist = state.timelineLocked ? (state.timelineStick === 'hard' ? 0.42 : 0.74) : 1.0
-      scrubTimelineToRaw(state.timelineRawPos + delta * 0.00058 * resist)
+      if (isTlMobile()) {
+        const disp = authoredToDisplay(state.timelineRawPos) + delta * 0.0004 * resist
+        scrubTimelineToRaw(displayToAuthored(clamp(disp, 0, 1)))
+      } else scrubTimelineToRaw(state.timelineRawPos + delta * 0.00058 * resist)
       clearTimeout(tlWheelTimer)
       tlWheelTimer = setTimeout(() => {
         const active = timelineNodeById(state.timelineNodeId)
@@ -2648,11 +2811,96 @@ function bindTimelineRail() {
   )
 }
 
+function stepConcept(dir) {
+  const nodes = TIMELINE_NODES.filter(n => !!n.concept)
+  if (!nodes.length) return
+  const idx = Math.max(
+    0,
+    nodes.findIndex(n => n.id === state.conceptId),
+  )
+  const next = nodes[(idx + dir + nodes.length) % nodes.length]
+  if (next) {
+    openConceptSpecimen(next.id, {
+      fromModel: state.timelineReturnModel,
+      snap: state.sheetSnap,
+      tab: state.sheetTab,
+      syncHash: true,
+    })
+  }
+}
+
+function navigateFromTimelineExplore(rawHash) {
+  let targetHash = rawHash
+  if (!targetHash) return
+  haptic('keep')
+  clearTimeout(tlWheelTimer)
+  state.timelineOpen = false
+  if (timelineOverlay) timelineOverlay.hidden = true
+  if (
+    targetHash.startsWith('#concept/') &&
+    state.timelineReturnModel &&
+    state.timelineReturnModel !== 'voltron' &&
+    state.timelineReturnModel !== 'network' &&
+    !targetHash.includes('?')
+  ) {
+    targetHash += `?from=${encodeURIComponent(state.timelineReturnModel)}`
+  }
+  if (location.hash === targetHash) {
+    applyRouteHash()
+  } else {
+    location.hash = targetHash
+  }
+}
+
+function openConceptSpecimen(
+  conceptId,
+  { fromModel = null, snap = 'peek', tab = 'primitive', syncHash = true } = {},
+) {
+  const node = timelineNodeById(conceptId)
+  if (!node) return
+  playing(false)
+  state.tourPlaying = false
+  state.timelineOpen = false
+  if (timelineOverlay) timelineOverlay.hidden = true
+  if (fromModel && fromModel !== 'network') state.timelineReturnModel = fromModel
+  else if (state.view !== 'concept' && state.activeModel && state.activeModel !== 'network') {
+    state.timelineReturnModel = state.activeModel
+  }
+  state.view = 'concept'
+  state.conceptId = node.id
+  state.timelineNodeId = node.id
+  state.sel.part = null
+  state.sel.diffLayers = null
+  state.sheetTab = tab || 'primitive'
+  $('#explorer').hidden = false
+  $('#parameters').hidden = true
+  $('#sheet').hidden = false
+  $('#app').classList.remove('scale-view')
+  $('#explorer').classList.remove('is-layer')
+  $('#model-title').hidden = false
+  $('#layer-title').hidden = true
+  $('#layer-alone').hidden = true
+  $('#announce').textContent = `Isolated component view: ${node.title} (${node.yearLabel})`
+  syncNavCurrent()
+  updateTitleChrome()
+  mountActiveGraph()
+  renderCustomInspector()
+  renderFirstTimeHint()
+  if (snap) glideSheet.to(snap, 0, { silent: true })
+  glideSheet.measure(true)
+  scene.resize()
+  if (syncHash) syncUrlHash()
+}
+
 function openTimeline(nodeId = null, { domain = null, syncHash = true } = {}) {
   if (!timelineOverlay) return
   playing(false)
+  if (state.view !== 'concept' && state.activeModel && state.activeModel !== 'network') {
+    state.timelineReturnModel = state.activeModel
+  }
   if (domain) state.timelineDomain = domain
-  const chosenId = nodeId || defaultTimelineNodeForModel(state.activeModel)
+  const chosenId =
+    nodeId || (state.view === 'concept' && state.conceptId) || defaultTimelineNodeForModel(state.activeModel)
   const node = timelineNodeById(chosenId) || TIMELINE_NODES[0]
   state.timelineOpen = true
   state.timelineNodeId = node.id
@@ -2678,6 +2926,9 @@ function closeTimeline({ syncHash = true } = {}) {
 
 timelineOverlay?.addEventListener('click', e => {
   if (e.target === timelineOverlay) closeTimeline({ syncHash: true })
+})
+tlMobileMQ.addEventListener?.('change', () => {
+  if (state.timelineOpen) renderTimelineOverlay()
 })
 
 // =========================================================================
@@ -2721,16 +2972,30 @@ document.addEventListener('click', e => {
     return
   }
   if (button.dataset.tlExplore) {
-    const targetHash = button.dataset.tlExplore
+    navigateFromTimelineExplore(button.dataset.tlExplore)
+    return
+  }
+  if (button.dataset.conceptGoto) {
     haptic('keep')
-    clearTimeout(tlWheelTimer)
-    state.timelineOpen = false
-    if (timelineOverlay) timelineOverlay.hidden = true
-    if (location.hash === targetHash) {
-      applyRouteHash()
-    } else {
-      location.hash = targetHash
-    }
+    const targetHash = button.dataset.conceptGoto
+    state.conceptId = null
+    if (location.hash === targetHash) applyRouteHash()
+    else location.hash = targetHash
+    return
+  }
+  if (button.dataset.conceptTimeline) {
+    haptic('detent')
+    openTimeline(button.dataset.conceptTimeline, { syncHash: true })
+    return
+  }
+  if (button.dataset.reelConcept && e.detail === 0) {
+    haptic('detent')
+    openConceptSpecimen(button.dataset.reelConcept, {
+      fromModel: state.timelineReturnModel,
+      snap: state.sheetSnap,
+      tab: state.sheetTab,
+      syncHash: true,
+    })
     return
   }
 
@@ -2741,10 +3006,20 @@ document.addEventListener('click', e => {
   }
   if (button.id === 'deck-status-pill') {
     haptic('touch')
+    if (state.view === 'concept' && state.conceptId) {
+      const node = timelineNodeById(state.conceptId)
+      if (node) {
+        const target = resolveConceptModelTarget(node, state.timelineReturnModel, MODEL_CATALOG)
+        state.conceptId = null
+        location.hash = target.hash
+        return
+      }
+    }
     const tabs = sheetTabsFor(state.activeModel, state.view)
     const targetTab = tabs.find(t => t.id === 'trace' || t.id === 'bench' || t.id === 'story') || tabs[0]
+    const alreadyOnTarget = state.sheetTab === targetTab.id
     state.sheetTab = targetTab.id
-    glideSheet.to(snapOnSelect(glideSheet.snap))
+    glideSheet.to(alreadyOnTarget && glideSheet.snap !== 'peek' ? 'peek' : snapOnSelect(glideSheet.snap))
     if (state.activeModel === 'qwen4') syncDeckChrome()
     else renderCustomInspector()
     syncUrlHash()
@@ -2835,6 +3110,7 @@ document.addEventListener('click', e => {
   if (button.dataset.deckStep != null) {
     const dir = +button.dataset.deckStep
     if (state.view === 'trace') stepBy(dir)
+    else if (state.view === 'concept') stepConcept(dir)
     else if (state.activeModel === 'network') {
       const models = allNetworkModels(fleetData)
       const idx = Math.max(
@@ -3097,9 +3373,7 @@ document.addEventListener('keydown', e => {
     } else if (k === 'enter' && !e.target.closest('button')) {
       const node = timelineNodeById(state.timelineNodeId)
       if (node?.exploreHash) {
-        state.timelineOpen = false
-        if (timelineOverlay) timelineOverlay.hidden = true
-        location.hash = node.exploreHash
+        navigateFromTimelineExplore(node.exploreHash)
         e.preventDefault()
       }
     }
@@ -3136,10 +3410,14 @@ document.addEventListener('keydown', e => {
   if (action) {
     if (!e.repeat || ['plus', 'minus'].includes(action)) act(action)
   } else if (key === 'arrowleft' || key === 'arrowright') {
-    if (state.activeModel === 'qwen4' || usesVoltronTrace()) {
-      stepBy(key === 'arrowleft' ? -1 : 1, e.shiftKey ? 'layer' : state.step)
+    const dir = key === 'arrowleft' ? -1 : 1
+    if (state.view === 'concept') {
+      stepConcept(dir)
+      animateDeckTitle(dir)
+    } else if (state.activeModel === 'qwen4' || usesVoltronTrace()) {
+      stepBy(dir, e.shiftKey ? 'layer' : state.step)
     } else {
-      stepLayer(key === 'arrowleft' ? -1 : 1)
+      stepLayer(dir)
     }
   } else if (key === 'o' && state.view === 'layer') act('isolate')
   else if (key === 'escape') {
@@ -3187,16 +3465,37 @@ function loop(now) {
         }
         scene.tick(dt, now, state.playing, state.speed)
       } else {
-        // Gentle calm layer-by-layer tour for Inkling / HobbyLM / CUA-S1 / ZAYA / Qwen 0.5B/4B/27B
+        // Gentle calm auto-tour across concepts, network models, or layers
         if (state.tourPlaying) {
-          const total = layerCountFor(state.activeModel, state.inklingUnrolled)
-          if (total > 0) {
-            state.tourAccum += dt
-            scene.phase = 0.06 + ((state.sel.layer - 1 + (state.tourAccum % 1)) / Math.max(1, total)) * 0.88
-            if (state.tourAccum >= 1.15) {
+          state.tourAccum += dt
+          if (state.view === 'concept') {
+            scene.phase = (state.tourAccum % 1.4) / 1.4
+            if (state.tourAccum >= 2.2) {
               state.tourAccum = 0
-              const next = (state.sel.layer % total) + 1
-              selectLayer(next, { unfold: state.view === 'layer', openSheet: false })
+              stepConcept(1)
+              animateDeckTitle(1)
+            }
+          } else if (state.activeModel === 'network') {
+            scene.phase = (state.tourAccum % 1.4) / 1.4
+            if (state.tourAccum >= 2.0) {
+              state.tourAccum = 0
+              const models = allNetworkModels(fleetData)
+              const idx = Math.max(
+                0,
+                models.findIndex(m => m.id === state.netModelId),
+              )
+              if (models.length)
+                selectNetworkModel(models[(idx + 1) % models.length].id, { openSheet: false })
+            }
+          } else {
+            const total = layerCountFor(state.activeModel, state.inklingUnrolled)
+            if (total > 0) {
+              scene.phase = 0.06 + ((state.sel.layer - 1 + (state.tourAccum % 1)) / Math.max(1, total)) * 0.88
+              if (state.tourAccum >= 1.15) {
+                state.tourAccum = 0
+                const next = (state.sel.layer % total) + 1
+                selectLayer(next, { unfold: state.view === 'layer', openSheet: false })
+              }
             }
           }
         }
@@ -3252,6 +3551,17 @@ function applyRouteHash() {
       state.timelineOpen = false
       if (timelineOverlay) timelineOverlay.hidden = true
     }
+
+    if (r.view === 'concept' && r.conceptId) {
+      openConceptSpecimen(r.conceptId, {
+        fromModel: r.fromModel || state.timelineReturnModel || 'voltron',
+        snap: r.snap || 'peek',
+        tab: r.tab || 'primitive',
+        syncHash: false,
+      })
+      return
+    }
+    state.conceptId = null
 
     if (r.view === 'trace') {
       const tab = r.tab || (state.traceSelectedItem >= 0 ? 'items' : 'story')

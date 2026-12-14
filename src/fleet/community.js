@@ -1437,7 +1437,7 @@ export function recordStamp(
   return data
 }
 
-export function stampSummary(stamps, totalModels = 10) {
+export function stampSummary(stamps, totalModels = 11) {
   const models = stamps?.models || {}
   const exploredModels = Object.keys(models).filter(id => id !== 'network').length
   // A model earns a full field stamp once the user has inspected both its layer/3D view AND its records/community

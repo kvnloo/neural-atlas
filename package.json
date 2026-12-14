@@ -11,6 +11,7 @@
     "rt": "sh -c 'PY=\"${VOLTRON_PYTHON:-$HOME/.local/share/z0int/venvs/voltron-mlx/bin/python}\"; [ -x \"$PY\" ] || PY=python3; exec \"$PY\" scripts/voltron_rt.py \"$@\"' --",
     "pack:fleet": "python3 scripts/pack_fleet.py",
     "test": "node --test tests/*.test.mjs",
+    "test:army": "node tests/e2e/army/run-army.mjs",
     "test:browser": "node tests/browser.mjs",
     "test:zoom": "node tests/zoom.mjs",
     "test:fallback": "node tests/browser.mjs --fallback",

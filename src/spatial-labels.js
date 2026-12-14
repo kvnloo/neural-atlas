@@ -112,6 +112,7 @@ export class Labels {
     ]
     const place = (el, point, side, width, size, length, opacity, bank = false) => {
       const { x, y } = point
+      width = Math.max(width, el.offsetWidth || 0)
       const px = clamp(x, width / 2 + 2, w - width / 2 - 2)
       const left = px - width / 2,
         right = px + width / 2

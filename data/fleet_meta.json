@@ -383,7 +383,7 @@
     }
   ],
   "enginePeak": {
-    "note": "Separate engine throughput benchmark (t_f14a9829), distinct from the 92,151 tok/s concurrent eval peak.",
+    "note": "Separate engine throughput benchmark (v6e-4), distinct from the 92,151 tok/s concurrent eval peak.",
     "v6e4TokS": 216014.0,
     "v6e1TokS": 56322.1,
     "v6e4PallasTokS": 175579.5,
@@ -848,9 +848,9 @@
       "atlas": null,
       "status": "LIVE",
       "arch": "Q4_K_M GGUF (2.73 GB, 248k vocab)",
-      "speed": "1 ms local health \u00b7 always-on Studio :11530",
-      "route": "com.zer0.local-slm loopback lane",
-      "reuse": "Distinct backbone \u00b7 routed via functional-sr"
+      "speed": "2.73 GB Q4_K_M · on-device local inference",
+      "route": "Compact 4.2B local lane & CUA-S1-4B frozen base",
+      "reuse": "Distinct backbone · routed via functional-sr"
     },
     {
       "id": "qwen3.8-27b",
@@ -860,7 +860,7 @@
       "atlas": null,
       "status": "ACTIVE",
       "arch": "4-bit MLX (~16 GB UMA)",
-      "speed": "Studio mlx-dspark + free saturation cascade",
+      "speed": "Apple Silicon mlx-dspark lossless decode",
       "route": "Primary local synthesizer + Stoa clinical",
       "reuse": "Distinct backbone \u00b7 routed via functional-sr"
     },
