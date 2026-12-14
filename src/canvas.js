@@ -30,24 +30,35 @@ export class CanvasRenderer {
     this.canvas.height = h * dpr
   }
   update(graph, pass, layer, subset) {
-    for (const { p, texture } of this.resources.get(graph)) {
+    const group = this.resources.get(graph)
+    if (!group) return
+    for (const { p, texture } of group) {
       if (subset && !subset.includes(p.layer)) continue
-      const data = new Uint8Array(p.rows * p.cols * 4)
-      textureBytes(p, pass, layer, data)
-      const g = texture.getContext('2d')
-      g.globalAlpha = 1
-      g.fillStyle = '#030716'
-      g.fillRect(0, 0, texture.width, texture.height)
-      g.fillStyle = p.color
-      g.globalAlpha = 0.13
-      g.fillRect(0, 0, texture.width, texture.height)
-      for (let j = 0; j < data.length / 4; j++) {
-        g.fillStyle = data[j * 4 + 3] ? '#ffdfaa' : p.color
-        g.globalAlpha = 0.27 + (0.73 * data[j * 4]) / 255
-        g.beginPath()
-        g.arc(((j % p.cols) + 0.5) * 7, (Math.floor(j / p.cols) + 0.5) * 7, 2.25, 0, 2 * Math.PI)
-        g.fill()
-      }
+      this._paintPlate(p, texture, pass, layer)
+    }
+  }
+  updatePlate(graph, plateId) {
+    const group = this.resources.get(graph)
+    if (!group) return
+    const item = group.find(entry => entry.p.id === plateId)
+    if (item) this._paintPlate(item.p, item.texture, null, 1)
+  }
+  _paintPlate(p, texture, pass, layer) {
+    const data = new Uint8Array(p.rows * p.cols * 4)
+    textureBytes(p, pass, layer, data)
+    const g = texture.getContext('2d')
+    g.globalAlpha = 1
+    g.fillStyle = '#030716'
+    g.fillRect(0, 0, texture.width, texture.height)
+    g.fillStyle = p.color
+    g.globalAlpha = 0.13
+    g.fillRect(0, 0, texture.width, texture.height)
+    for (let j = 0; j < data.length / 4; j++) {
+      g.fillStyle = data[j * 4 + 3] ? '#ffdfaa' : p.color
+      g.globalAlpha = 0.27 + (0.73 * data[j * 4]) / 255
+      g.beginPath()
+      g.arc(((j % p.cols) + 0.5) * 7, (Math.floor(j / p.cols) + 0.5) * 7, 2.25, 0, 2 * Math.PI)
+      g.fill()
     }
   }
   select(x, y) {
@@ -111,7 +122,17 @@ export class CanvasRenderer {
         [-1, -1],
       ].map(([a, b]) => point([x, y + (b * h) / 2, z + (a * d) / 2]))
     }
-    const order = p => (p.id === state.hover ? 2 : p.layer === state.current ? 1 : 0)
+    const spotLevel = state.spotlightLevel || 0
+    const spotIds = state.spotlightIds
+    const hasSpot = spotLevel > 0.01 && spotIds && spotIds.size > 0
+    const order = p =>
+      p.id === state.hover
+        ? 3
+        : hasSpot && spotIds.has(p.id)
+          ? 2
+          : p.id === state.selectedId || p.layer === state.current
+            ? 1
+            : 0
     this.plates.sort((a, b) => order(a.p) - order(b.p) || b.corners[0][2] - a.corners[0][2])
     for (const obj of this.plates) {
       const { p, corners, texture } = obj
@@ -119,13 +140,17 @@ export class CanvasRenderer {
       const path = (obj.path = new Path2D())
       for (const [x, y] of corners) path.lineTo(x, y)
       path.closePath()
+      const spot = hasSpot && spotIds.has(p.id)
       const lit =
         p.id === state.hover ||
+        spot ||
+        p.id === state.selectedId ||
         p.layer === state.current ||
         (!p.layer && state.current && Math.abs(p.t - state.phase) < 0.1)
+      const dim = hasSpot && !spot && p.id !== state.hover ? 1 - 0.5 * spotLevel : 1
       const [[a, b], [c, d], , [e, f]] = corners
       g.save()
-      g.globalAlpha = (lit ? 1 : p.opacity * 0.9) * p.pose.opacity
+      g.globalAlpha = (lit ? 1 : p.opacity * 0.9) * p.pose.opacity * dim
       g.transform(
         (c - a) / texture.width,
         (d - b) / texture.width,
@@ -136,7 +161,7 @@ export class CanvasRenderer {
       )
       g.drawImage(texture, 0, 0)
       g.restore()
-      g.globalAlpha = (lit ? 1 : p.opacity) * p.pose.opacity
+      g.globalAlpha = (lit ? 1 : p.opacity) * p.pose.opacity * dim
       g.lineWidth = lit ? 2 : 1.1
       g.shadowColor = g.strokeStyle = p.color
       g.shadowBlur = lit ? 18 : 7

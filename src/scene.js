@@ -35,6 +35,17 @@ export class SceneView {
     this.homePose = { ...home }
     this.layerHomePose = { ...layerHome }
     this.detailFactory = null
+    this.bottomOcc = 0
+    this.insetFit = 0
+    this.visH = 0
+    this.selectedId = null
+    this.spotlightIds = null
+    this.spotlightLevel = 0
+    this.spotlightTarget = 0
+    this.spotlightPulse = 0
+    this.spotlightT = null
+    this.focusAfterMotion = null
+    this.onEmptyTap = null
     this.points = new Map()
     this.variants = new Map()
     this.model = prepare(makeNetwork('model'))
@@ -74,6 +85,8 @@ export class SceneView {
     // just as the user starts opening a sheet.
     if (!force && this.w === w && this.h === h && this.dpr === dpr) return
     if (this.w && (this.w !== w || this.h !== h)) this.clearHover()
+    const stageTopH = document.querySelector('#explorer .stage-top')?.offsetHeight || (w < 650 ? 116 : 86)
+    this.topSafe = clamp(stageTopH + 4, w < 650 ? 74 : 84, Math.round(h * 0.32))
     this.w = w
     this.h = h
     this.dpr = dpr
@@ -98,10 +111,22 @@ export class SceneView {
     this.detail = null
     this.motion = null
     this.transfer = null
+    this.isolation = null
+    this.follow = false
+    this.wheel = null
     this.open = 0
     this.solo = 0
     this.isolated = false
     this.focus = 1
+    this.layer = 1
+    this.current = 0
+    this.selectedId = null
+    this.spotlightIds = null
+    this.spotlightLevel = 0
+    this.spotlightTarget = 0
+    this.spotlightPulse = 0
+    this.spotlightT = null
+    this.focusAfterMotion = null
     this.clearHover()
     this.model = prepare(modelGraph)
     this.homePose = homePose ? { ...home, ...homePose } : { ...home }
@@ -133,15 +158,66 @@ export class SceneView {
     const part = this.model?.byId?.get(id) || this.detail?.byId?.get(id)
     if (!part || !this.w || !this.h) return
     const p = part.pose || part
-    // Project relative to current center so camera smoothly glides to gently frame this sheet/stack
+    const visH = Math.max(150, this.visH || this.h)
+    // Project relative to visible upper canvas center so tapped plates never hide behind the bottom deck
     const cur = this.screen(p.x, p.y, p.z)
-    const offsetX = (this.w / 2 - cur.x) * 0.45
-    const offsetY = (this.h / 2 - cur.y) * 0.45
+    const topSafe = this.topSafe || 68
+    const midY = (topSafe + visH) * 0.5
+    const pullY = cur.y > visH - 44 || cur.y < topSafe + 24 ? 0.78 : 0.45
+    const offsetX = (this.w / 2 - cur.x) * 0.48
+    const offsetY = (midY - cur.y) * pullY
     this.vel.yaw = this.vel.pitch = this.vel.x = this.vel.y = 0
-    this.aim.x = clamp(this.aim.x + offsetX, -this.w * 0.38, this.w * 0.38)
-    this.aim.y = clamp(this.aim.y + offsetY, -this.h * 0.32, this.h * 0.32)
+    this.aim.x = clamp(this.aim.x + offsetX, -this.w * 0.42, this.w * 0.42)
+    this.aim.y = clamp(this.aim.y + offsetY, -this.h * 0.36, this.h * 0.36)
     if (zoom != null) this.aim.magnification = clamp(Math.max(this.aim.magnification, zoom), 0.7, 2.2)
     this.cameraDirty = this.dirty = true
+  }
+  setBottomOcclusion(px, settle = false) {
+    const next = Math.max(0, Number.isFinite(px) ? px : 0)
+    if (Math.abs(next - this.bottomOcc) < 0.25 && !settle) return
+    this.bottomOcc = next
+    if (settle && this.reduce) this.insetFit = Math.min(next, (this.h || 900) * 0.34)
+    this.cameraDirty = this.dirty = true
+  }
+  setSelected(id) {
+    if (this.selectedId === id) return
+    this.selectedId = id || null
+    this.dirty = true
+  }
+  setSpotlight(ids, { pulse = true, t = null } = {}) {
+    const list = Array.isArray(ids) ? ids.filter(Boolean) : ids ? [ids] : []
+    if (!list.length) return this.clearSpotlight()
+    this.spotlightIds = new Set(list)
+    this.spotlightTarget = 1
+    if (pulse) {
+      const part = this.detail?.byId?.get(list[0]) || this.model?.byId?.get(list[0])
+      this.spotlightT = t != null ? t : part?.t != null ? part.t : null
+      this.spotlightPulse = this.spotlightT != null ? 1 : 0
+    } else {
+      this.spotlightPulse = 0
+    }
+    this.dirty = true
+  }
+  clearSpotlight() {
+    if (!this.spotlightTarget && !this.spotlightIds) return
+    this.spotlightTarget = 0
+    this.spotlightPulse = 0
+    this.dirty = true
+  }
+  refreshPlate(plateId, inDetail = false) {
+    const g = inDetail ? this.detail : this.model
+    if (g?.hasCustomWeights && this.renderer.updatePlate) {
+      this.renderer.updatePlate(g, plateId)
+      this.dirty = true
+    }
+  }
+  screenOf(id) {
+    const part = this.detail?.byId?.get(id) || this.model?.byId?.get(id)
+    if (!part || !this.w || !this.h) return null
+    const p = part.pose || part
+    const pt = this.screen(p.x, p.y, p.z)
+    const rect = this.canvas.getBoundingClientRect()
+    return { x: rect.left + pt.x, y: rect.top + pt.y, color: part.color }
   }
   refreshWeights(subset = null) {
     if (this.model?.hasCustomWeights) this.renderer.update(this.model, this.pass, this.focus, subset)
@@ -237,17 +313,17 @@ export class SceneView {
         this.travel(0, this.overview || this.homePose, 0.79)
       }
     } else if (mode === 'layer' && (nextToken || changedLayer)) {
-      if (this.follow && this.open > 0.33 && !playing && !this.reduce) {
+      if (this.transfer) {
+        // Already mid-fold to overview: retarget cleanly without slamming open mid-flight!
+        this.transfer.layer = layer
+      } else if (this.follow && this.open > 0.33 && !playing && !this.reduce) {
         // Selecting a neighboring sheet closes the previous block first.
         // The two pieces of motion meet in the exact same overview pose.
         this.transfer = { layer }
         this.travel(0, this.homePose, 0.41)
       } else {
-        if (this.transfer) {
-          this.transfer = null
-          this.travel(1, this.layerHomePose, 0.56)
-        }
         this.activate(layer)
+        if (this.open < 0.99) this.travel(1, this.layerHomePose, 0.52)
       }
     }
     this.follow = false
@@ -288,8 +364,34 @@ export class SceneView {
           this.renderer.load(this.model)
           this.labels.mount(null)
         }
+        if (!this.motion && !this.transfer && this.open === 1 && this.focusAfterMotion) {
+          const target = this.focusAfterMotion
+          this.focusAfterMotion = null
+          this.focusPart(target.id, target.opts)
+        }
       }
       return
+    }
+    // Smoothly track bottom deck inset & 3-tier spotlight fade without frame pops
+    const fitGoal = Math.min(this.bottomOcc, (this.h || 900) * 0.46)
+    if (Math.abs(this.insetFit - fitGoal) > 0.25) {
+      this.insetFit = this.reduce ? fitGoal : mix(this.insetFit, fitGoal, 1 - Math.exp(-dt * 11))
+      this.cameraDirty = this.dirty = true
+    } else if (this.insetFit !== fitGoal) {
+      this.insetFit = fitGoal
+    }
+    if (Math.abs(this.spotlightLevel - this.spotlightTarget) > 0.005) {
+      this.spotlightLevel = this.reduce
+        ? this.spotlightTarget
+        : mix(this.spotlightLevel, this.spotlightTarget, 1 - Math.exp(-dt * 13))
+      this.dirty = true
+    } else if (this.spotlightLevel !== this.spotlightTarget) {
+      this.spotlightLevel = this.spotlightTarget
+      if (this.spotlightTarget === 0) {
+        this.spotlightIds = null
+        this.spotlightT = null
+      }
+      this.dirty = true
     }
     // Inertial fling coast after finger/mouse drag release (critically smooth Sound Atlas feel)
     if (!this.points.size && !this.reduce) {
@@ -329,8 +431,14 @@ export class SceneView {
   }
   updateCamera() {
     const { w, h, view: v, camera, open } = this
+    const topSafe = this.topSafe || (w < 650 ? 96 : 90)
+    const effOcc = clamp(this.bottomOcc, 0, Math.max(0, h - topSafe - 140))
+    this.visH = Math.max(topSafe + 140, h - effOcc)
+    const fitH = Math.max(160, h - topSafe - this.insetFit * 0.88)
     this.scale =
-      (this.model.fitScale ? this.model.fitScale(w, h) : fitScale(w, h, open, this.solo)) * v.magnification
+      (this.model.fitScale
+        ? this.model.fitScale(w, fitH, open, this.solo)
+        : fitScale(w, fitH, open, this.solo)) * v.magnification
     const width = w / this.scale,
       height = h / this.scale
     const focus = this.model.byId.get('layer-' + this.focus)
@@ -340,10 +448,11 @@ export class SceneView {
     const driftPitch = Math.cos(this.driftTime * 0.31) * 0.006 * damp
     const yaw = v.yaw + driftYaw
     const pitch = clamp(v.pitch + driftPitch, -1.44, 1.44)
+    const cy = (v.y - (effOcc - topSafe) * 0.5) / this.scale
     camera.left = -width / 2 - v.x / this.scale
     camera.right = width / 2 - v.x / this.scale
-    camera.top = height / 2 + v.y / this.scale
-    camera.bottom = -height / 2 + v.y / this.scale
+    camera.top = height / 2 + cy
+    camera.bottom = -height / 2 + cy
     camera.position.set(
       track + 70 * Math.sin(yaw) * Math.cos(pitch),
       70 * Math.sin(pitch),
@@ -373,6 +482,7 @@ export class SceneView {
     if (!this.reduce) this.time += dt * (playing ? speed : 0.34)
     if (!this.dirty && (this.reduce || now - this.lastDraw < (this.lowPower ? 66 : playing ? 15 : 32))) return
     if (this.cameraDirty) this.updateCamera()
+    const effOcc = clamp(this.bottomOcc, 0, Math.max(0, this.h - 150))
     this.renderer.draw(this.camera, {
       time: this.time,
       phase: this.phase,
@@ -381,6 +491,12 @@ export class SceneView {
       scale: this.scale * mix(1, detailSize, this.open),
       playing,
       hover: this.hover,
+      selectedId: this.selectedId,
+      spotlightIds: this.spotlightIds,
+      spotlightLevel: this.spotlightLevel,
+      spotlightPulse: this.spotlightPulse * this.spotlightLevel,
+      spotlightT: this.spotlightT,
+      focusY: clamp(0.5 + effOcc / (2 * this.h), 0.5, 0.85),
     })
     this.lastDraw = now
     this.cameraDirty = this.dirty = false
@@ -502,10 +618,11 @@ export class SceneView {
           this.wheel = { direction, x, y, id, amount: 0 }
         }
         this.wheel.at = now
+        const visH = Math.max(150, this.visH || this.h)
         this.zoom(
           Math.exp(-clamp(delta * (e.ctrlKey ? 0.011 : 0.00225), -0.44, 0.44)),
           x - this.w / 2,
-          y - this.h / 2,
+          y - visH / 2,
           this.wheel,
         )
         if (!this.wheel.id || !partNumber(this.wheel.id) || delta > 0) this.clearHover()
@@ -621,10 +738,11 @@ export class SceneView {
         if (this.points.size > 1) {
           const other = [...this.points.values()].find(p => p !== old)
           const center = this.local({ x: (point.x + other.x) / 2, y: (point.y + other.y) / 2 })
+          const visH = Math.max(150, this.visH || this.h)
           this.zoom(
             distance(point, other) / Math.max(1, distance(old, other)),
             center.x - this.w / 2,
-            center.y - this.h / 2,
+            center.y - visH / 2,
             this.pinch,
           )
           if (!this.motion && !this.pinch?.latched) {
@@ -691,6 +809,7 @@ export class SceneView {
         } else {
           this.lastTapAt = now
           this.lastTapPos = p
+          this.onEmptyTap?.()
         }
       }
     }
@@ -730,7 +849,7 @@ export class SceneView {
         this.inspect(this.hover || 'layer-' + current)
       } else if (
         this.keyboardExploring &&
-        !this.model.staticLayout &&
+        (this.model.layerCount || (!this.model.staticLayout && N)) &&
         (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
       ) {
         const next = clamp(current + (e.key === 'ArrowLeft' ? -1 : 1), 1, this.model.layerCount || N)

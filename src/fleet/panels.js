@@ -1,6 +1,6 @@
 import { icon } from '../icons.js'
 import { wave } from '../charts.js'
-import { esc, num, short, two } from '../model.js'
+import { clean, esc, layerName, N, num, short, sparse, two } from '../model.js'
 import { OUTCOME_META } from './data.js'
 import { voltronLayerLabel } from './graphs.js'
 import { LM_FAMILIES, MODEL_CATALOG, ATLAS_REPOS, catalogById, allNetworkModels } from './catalog.js'
@@ -8,6 +8,12 @@ import { LM_FAMILIES, MODEL_CATALOG, ATLAS_REPOS, catalogById, allNetworkModels 
 export { LM_FAMILIES, MODEL_CATALOG, ATLAS_REPOS, catalogById, allNetworkModels }
 
 const fmt = n => (n == null ? '—' : Math.round(n).toLocaleString('en-US'))
+
+const VOLTRON_KIND_COLOR = {
+  conv: '#46f5de',
+  sliding_attention: '#53a8ff',
+  full_attention: '#c28bff',
+}
 
 export function repoButtonsHtml(repos = [], tryCmd = '') {
   if (!repos?.length && !tryCmd) return ''
@@ -51,7 +57,6 @@ export function activeTraceContext(fleetData, frontierS = 420.0, sampleIndex = -
   let activeTokS = 0
   for (const p of activePhases) if (p.tokS > 0) activeTokS += p.tokS
 
-  // Pick closest real sample at or before frontierS (or chapter default)
   let autoIdx = samples.findIndex(s => s.key === chapter?.sampleKey)
   for (let i = 0; i < samples.length; i++) {
     if (samples[i].t <= frontierS + 0.5) autoIdx = i
@@ -63,12 +68,287 @@ export function activeTraceContext(fleetData, frontierS = 420.0, sampleIndex = -
   return { chapter, activePhases, activeTokS, sample, sIdx, samples, chapters, orbs }
 }
 
+// Strict per-model tab sets so every model showcases ONLY its own architecture & verified experiments!
+export function sheetTabsFor(activeModel, view) {
+  if (view === 'trace') {
+    return [
+      { id: 'story', label: 'Story' },
+      { id: 'items', label: 'Items' },
+      { id: 'totals', label: 'Totals' },
+    ]
+  }
+  if (activeModel === 'voltron') {
+    return [
+      { id: 'layer', label: 'Layer' },
+      { id: 'trace', label: 'GCP Trace' },
+      { id: 'try', label: 'Try & Live' },
+    ]
+  }
+  if (activeModel === 'network') {
+    return [
+      { id: 'selected', label: 'Selected' },
+      { id: 'fleet', label: '6 Families' },
+      { id: 'try', label: 'Repos' },
+    ]
+  }
+  if (activeModel === 'qwen4') {
+    return [
+      { id: 'layer', label: 'Inspect' },
+      { id: 'trace', label: 'Playback' },
+    ]
+  }
+  const label2 = activeModel === 'inkling' || activeModel === 'zaya' ? 'Experiments' : 'Benchmarks'
+  return [
+    { id: 'layer', label: 'Layer' },
+    { id: 'bench', label: label2 },
+    { id: 'try', label: 'Try & Repo' },
+  ]
+}
+
+export function layerCountFor(activeModel, inklingUnrolled = false) {
+  if (activeModel === 'voltron') return 24
+  if (activeModel === 'inkling') return inklingUnrolled ? 48 : 24
+  if (activeModel === 'qwen4') return N
+  const cat = catalogById(activeModel)
+  return cat?.archSpec?.layers || 0
+}
+
+// Universal interactive Depth Reel inside the Music Glide dock header!
+export function renderDepthReel({
+  activeModel,
+  view,
+  fleetData,
+  selectedLayer = 1,
+  previewLayer = null,
+  diffLayers = null,
+  inklingUnrolled = false,
+  netModelId = 'voltron-1.3',
+  frontierS = 420.0,
+}) {
+  if (view === 'trace') {
+    const chaps = fleetData.meta.chapters || []
+    return chaps
+      .map((ch, idx) => {
+        const active = frontierS >= ch.t && frontierS <= ch.tEnd + 0.05
+        const c = ch.id === 'closure' ? '#ffd580' : ch.id === 'math_spot' ? '#ff9c59' : '#46f5de'
+        const h = ch.id === 'burst' ? 96 : ch.id === 'closure' ? 88 : 66
+        return `<button type="button" class="reel-bar ${active ? 'is-active' : ''}" data-reel-chap="${ch.t}" style="--rc:${c};--rh:${h}%" title="${idx + 1}. ${esc(ch.title)}" aria-label="${esc(ch.title)}"></button>`
+      })
+      .join('')
+  }
+  if (activeModel === 'network') {
+    const models = allNetworkModels(fleetData)
+    return models
+      .map(m => {
+        const active = m.id === netModelId
+        const h = m.paramsB
+          ? Math.max(30, Math.min(98, 28 + Math.log10(Math.max(0.001, m.paramsB) * 1200) * 16))
+          : 54
+        return `<button type="button" class="reel-bar ${active ? 'is-active' : ''}" data-reel-net="${m.id}" style="--rc:${m.familyColor || '#46f5de'};--rh:${h.toFixed(0)}%" title="${esc(m.name)} (${esc(m.familyLabel)})" aria-label="${esc(m.name)}"></button>`
+      })
+      .join('')
+  }
+
+  const total = layerCountFor(activeModel, inklingUnrolled)
+  if (!total) return ''
+  const diffSet = new Set(diffLayers || [])
+  const bars = []
+  for (let i = 0; i < total; i++) {
+    const l = i + 1
+    let color = '#46f5de'
+    let height = 56
+    let kind = 'dense'
+    let title = `Layer ${two(l)} / ${total}`
+    if (activeModel === 'voltron') {
+      kind = fleetData.meta.voltron.layerTypes[i]
+      color = VOLTRON_KIND_COLOR[kind] || '#46f5de'
+      height = kind === 'full_attention' ? 98 : kind === 'sliding_attention' ? 68 : 40
+      title = `L${two(l)} · ${voltronLayerLabel(kind)}`
+    } else if (activeModel === 'inkling') {
+      const isPrelude = i < 6
+      const isEpi = inklingUnrolled ? i >= 42 : i >= 18
+      const isGlobal = i % 6 === 5
+      kind = isGlobal ? 'global' : isPrelude ? 'prelude' : isEpi ? 'epilogue' : 'core'
+      color = isGlobal ? '#ffd580' : isPrelude ? '#46f5de' : isEpi ? '#c28bff' : '#53a8ff'
+      height = isGlobal ? 96 : isPrelude || isEpi ? 52 : 72
+      title = `${inklingUnrolled ? 'Visit' : 'Block'} ${two(l)} · ${isGlobal ? 'Global Attn' : kind}`
+    } else if (activeModel === 'qwen4') {
+      const isSp = sparse(l)
+      kind = isSp ? 'sparse' : 'delta'
+      color = isSp ? '#b17aff' : '#53a8ff'
+      height = isSp ? 96 : 52
+      title = `L${two(l)} · ${layerName(l)}`
+    } else {
+      const cat = catalogById(activeModel)
+      const a = cat.archSpec
+      kind = a.kindAt(i)
+      const hi = kind === 'full' || kind === 'option' || (kind === 'moe' && i % 4 === 0)
+      color = hi ? a.accent : i % 2 === 0 ? a.colA : a.colB
+      height = hi ? 94 : kind === 'moe' ? 68 : 54
+      title = `L${two(l)} · ${a.labelAt(i)}`
+    }
+    const cls = [
+      'reel-bar',
+      l === selectedLayer ? 'is-active' : '',
+      l === previewLayer ? 'is-preview' : '',
+      diffSet.has(l) ? 'is-diff' : '',
+    ]
+      .filter(Boolean)
+      .join(' ')
+    bars.push(
+      `<button type="button" class="${cls}" data-reel-layer="${l}" data-kind="${kind}" style="--rc:${color};--rh:${height}%" title="${esc(title)}" aria-label="${esc(title)}"></button>`,
+    )
+  }
+  return bars.join('')
+}
+
+// Header "Now Inspecting" bar metadata for #deck-dot / #deck-title / #deck-sub / #deck-status-text
+export function layerHeaderInfo({
+  activeModel,
+  view,
+  fleetData,
+  selectedLayer = 1,
+  inklingUnrolled = false,
+  netModelId = 'voltron-1.3',
+  frontierS = 420.0,
+  sampleIndex = -1,
+  frame = null,
+  pass = null,
+}) {
+  if (view === 'trace') {
+    const ctx = activeTraceContext(fleetData, frontierS, sampleIndex)
+    return {
+      color: ctx.chapter?.id === 'closure' ? '#ffd580' : '#46f5de',
+      title: `${frontierS.toFixed(1)}s · ${ctx.chapter?.title?.split(' (')[0] || 'GCP Spot Trace'}`,
+      sub: `${fmt(ctx.activeTokS)} tok/s · 10,209 items · $2.76 Spot`,
+      status: `${frontierS.toFixed(1)}s / 797.5s · 216k peak`,
+    }
+  }
+  if (activeModel === 'network') {
+    const models = allNetworkModels(fleetData)
+    const m = models.find(x => x.id === netModelId) || models[0]
+    return {
+      color: m.familyColor || '#46f5de',
+      title: m.name,
+      sub: `${m.familyLabel} · ${m.arch}`,
+      status: '11 models · 6 LM families',
+    }
+  }
+  if (activeModel === 'voltron') {
+    const v = fleetData.meta.voltron
+    const ctx = activeTraceContext(fleetData, frontierS, sampleIndex)
+    if (selectedLayer === 0) {
+      return {
+        color: '#46f5de',
+        title: 'Token embedding · Voltron-1.3-mini',
+        sub: `model.embed_tokens.weight [128,000 × 2,048] · Real BF16`,
+        status: `GCP ${frontierS.toFixed(1)}s · ${fmt(ctx.activeTokS)} tok/s`,
+      }
+    }
+    if (selectedLayer === 25) {
+      return {
+        color: '#ffd580',
+        title: 'LM head readout · Voltron-1.3-mini',
+        sub: `lm_head.weight [128,000 × 2,048] · Real BF16`,
+        status: `GCP ${frontierS.toFixed(1)}s · ${fmt(ctx.activeTokS)} tok/s`,
+      }
+    }
+    const l = Math.max(1, Math.min(24, selectedLayer || 3))
+    const kind = v.layerTypes[l - 1]
+    return {
+      color: VOLTRON_KIND_COLOR[kind] || '#46f5de',
+      title: `Layer ${two(l)} / 24 · ${voltronLayerLabel(kind)}`,
+      sub:
+        kind === 'conv'
+          ? 'ShortConv k=7 · O(1) state · Real BF16'
+          : kind === 'full_attention'
+            ? '16Q/4KV Full Attn · C2C Audio KV · Real BF16'
+            : '16Q/4KV Sliding w=256 · Real BF16',
+      status: `GCP ${frontierS.toFixed(1)}s · ${fmt(ctx.activeTokS)} tok/s`,
+    }
+  }
+  if (activeModel === 'qwen4') {
+    const l = Math.max(1, Math.min(N, selectedLayer || frame?.layer || 1))
+    return {
+      color: sparse(l) ? '#b17aff' : '#53a8ff',
+      title: `Layer ${two(l)} / ${N} · ${layerName(l)}`,
+      sub: pass ? `Token "${clean(pass.text)}" · ID ${pass.id} · 256 experts` : '40L Sparse MoE Reference',
+      status: pass ? `"${clean(pass.text)}" · Qwen4 trace` : 'Qwen4 recorded trace',
+    }
+  }
+  if (activeModel === 'inkling') {
+    const total = inklingUnrolled ? 48 : 24
+    const l = Math.max(1, Math.min(total, selectedLayer || 1))
+    const isGlobal = (l - 1) % 6 === 5
+    const phase =
+      l <= 6
+        ? 'Prelude'
+        : l > (inklingUnrolled ? 42 : 18)
+          ? 'Epilogue'
+          : inklingUnrolled
+            ? `Core Pass ${Math.floor((l - 7) / 12) + 1}/3`
+            : 'Looped Core ×3'
+    return {
+      color: isGlobal ? '#ffd580' : '#74b9ff',
+      title: `${inklingUnrolled ? 'Visit' : 'Block'} ${two(l)} / ${total} · ${phase}`,
+      sub: `${isGlobal ? 'Global Attn' : 'Sliding w=1024 + Sink'} · ShortConv k=4 · 3.2B`,
+      status: catalogById('inkling').statusPill,
+    }
+  }
+  const cat = catalogById(activeModel)
+  const a = cat.archSpec
+  const l = Math.max(1, Math.min(a.layers, selectedLayer || 1))
+  return {
+    color: cat.familyColor,
+    title: `Layer ${two(l)} / ${a.layers} · ${a.labelAt(l - 1)}`,
+    sub: `${cat.familyLabel} · d=${a.dim} · ${cat.badge}`,
+    status: cat.statusPill || cat.badge,
+  }
+}
+
+function metersHtml(meters) {
+  return `<div class="deck-meters">${meters
+    .map(
+      m =>
+        `<div class="deck-meter"><span class="dm-k">${esc(m.k)}</span><span class="dm-v">${esc(m.v)}</span><div class="dm-track"><div class="dm-fill" style="--pct:${m.pct}%;--mc:${m.c}"></div></div></div>`,
+    )
+    .join('')}</div>`
+}
+
+function liveBlockHtml(live) {
+  const bs = live.status
+  if (live.mode === 'offline') {
+    return `<div class="ins-bottom" style="margin-top:8px">${icon('Activity', 14)}<span>Offline with real BF16 checkpoint crops. Run <code>npm run rt</code> and click <b>Offline · :8749</b> above for live Studio telemetry & MLX activations.</span></div>`
+  }
+  return `<dl class="atlas-kv">
+      <dt>functional-sr :8749</dt><dd>${bs?.connected ? (bs.healthy ? 'OK' : 'Degraded') : 'Unreachable'}</dd>
+      <dt>Voltron Shield MLX</dt><dd>${bs?.loaded ? 'Loaded' : 'Idle'}</dd>
+      <dt>Studio :11530 / mbp_live</dt><dd>${bs?.local ? 'UP' : 'DOWN'} / ${bs?.mbp_live ? 'UP' : 'DOWN'}</dd>
+      <dt>Shield p50 / p99</dt><dd>${bs?.lat_p50_ms != null ? `${bs.lat_p50_ms.toFixed(1)}ms / ${bs.lat_p99_ms.toFixed(1)}ms` : '—'}</dd>
+      <dt>MLX stream gate</dt><dd>${bs?.mlx_admitted ? 'Admitted' : esc(bs?.mlx_reason || 'Refused')}</dd>
+    </dl>
+    ${
+      bs?.mlx_admitted
+        ? `<form class="atlas-prompt-form" id="voltron-rt-form">
+            <input type="text" id="voltron-rt-prompt" value="The quick brown fox" maxlength="128" aria-label="Live Voltron prompt" />
+            <button type="submit" class="inline-button">${live.streaming ? 'Streaming…' : 'Stream MLX'}</button>
+          </form>`
+        : `<p class="note" style="margin-top:6px">${esc(bs?.mlx_reason || 'llm_gate refused MLX load')} — real static checkpoint weights stay displayed.</p>`
+    }`
+}
+
+// =========================================================================
+// 1. Voltron-1.3-mini Bottom Deck (Tabs: Layer | GCP Trace | Try & Live)
+// =========================================================================
 export function voltronInspector({
   fleetData,
   weights,
   stage,
   cursor,
   mode,
+  tab = 'layer',
+  selectedPart = null,
+  diffOn = false,
   cartridge,
   showAudio,
   live,
@@ -77,24 +357,107 @@ export function voltronInspector({
   liveMetrics = null,
 }) {
   const v = fleetData.meta.voltron
-  const lIdx = Math.max(0, Math.min(23, cursor - 1))
+  const lNum = Math.max(1, Math.min(24, cursor || 3))
+  const lIdx = lNum - 1
   const st = v.layerStats[lIdx]
+  const kind = st.kind
+  const isConv = kind === 'conv'
+  const isFull = kind === 'full_attention'
+  const spec = catalogById('voltron')
+
+  if (tab === 'try') {
+    return `<div class="deck-card">
+        <div class="ins-line"><span class="eyebrow">Run Voltron locally</span><span class="deck-prov">1.50 GB Q4+Q3w2</span></div>
+        <div class="trace-beat-title">${esc(spec.headline)}</div>
+        <p class="trace-beat-body">${esc(spec.whySpecial)}</p>
+        <div style="margin-top:10px">${repoButtonsHtml(spec.repos, spec.tryCmd)}</div>
+      </div>
+      <div class="deck-card">
+        <div class="ins-line"><span class="eyebrow">Live Studio network (:8749)</span><span class="note">${live.mode.toUpperCase()}</span></div>
+        ${liveBlockHtml(live)}
+      </div>
+      <div class="deck-card">
+        <div class="ins-line"><span class="eyebrow">Direct Experiment Links</span><span class="note">Shareable</span></div>
+        <p class="note" style="margin-top:4px">Jump directly to any Voltron layer, LoRA cartridge, Audio C2C bridge, or GCP trace beat:</p>
+        <div class="exp-link-row">
+          ${spec.experiments.links
+            .map(l => `<a class="exp-link-chip" href="${esc(l.hash)}">${esc(l.label)}</a>`)
+            .join('')}
+        </div>
+        <button type="button" class="atlas-row-btn" data-action="shareLink" style="margin-top:10px">
+          <span>Copy direct link to current view</span><span class="mono">#voltron/layer/${lNum}</span>
+        </button>
+      </div>`
+  }
+
+  if (tab === 'trace') {
+    const ctx = activeTraceContext(fleetData, frontierS, sampleIndex)
+    const sample = ctx.sample
+    const sampleCard = sample
+      ? `<div class="trace-sample">
+          <div class="trace-sample-meta">
+            <span class="trace-tag">${esc(sample.bench)}</span>
+            <span class="mono">${esc(sample.slice)} · ${fmt(sample.tokens)} tok</span>
+            <span class="trace-out-pill" data-code="${sample.outcomeCode}">${esc(sample.outcome)}</span>
+          </div>
+          <div class="trace-io-box"><span class="trace-io-lbl">INPUT</span><p>${esc(sample.prompt)}</p></div>
+          ${
+            sample.rawTail
+              ? `<div class="trace-io-box warn"><span class="trace-io-lbl">RAW PASS (NO &lt;/think&gt; → 0%)</span><p>${esc(sample.rawTail)}</p></div>`
+              : ''
+          }
+          <div class="trace-io-box out"><span class="trace-io-lbl">${sample.rawTail ? 'CLOSURE REPAIR (RESCUED)' : 'VOLTRON OUTPUT'}</span><p>${esc(sample.output)}</p></div>
+        </div>`
+      : ''
+
+    return `<div class="deck-card">
+        <div class="ins-line"><span class="eyebrow">Voltron GCP Eval · ${frontierS.toFixed(1)}s</span><span class="note">${fmt(ctx.activeTokS)} tok/s · ${liveMetrics ? fmt(liveMetrics.doneItems) : '10,209'} items</span></div>
+        <div class="trace-beat-title">${esc(ctx.chapter?.title || '')}</div>
+        <p class="trace-beat-body">${esc(ctx.chapter?.decision || '')}</p>
+        <div class="trace-chapters">
+          ${ctx.chapters
+            .map(
+              (ch, idx) =>
+                `<button type="button" class="trace-chap-btn ${ch.id === ctx.chapter?.id ? 'active' : ''}" data-trace-chap="${ch.t}">${idx + 1}. ${esc(ch.id === 'load' ? 'Load' : ch.id === 'burst' ? 'Burst' : ch.id === 'math_spot' ? 'Spot Cut' : ch.id === 'closure' ? 'Rescue' : ch.id === 'code_rare' ? 'Code/Med' : 'Failover')}</button>`,
+            )
+            .join('')}
+        </div>
+        <div class="deck-cta-row">
+          <button type="button" class="wide-action" data-view="trace">Open Full 10,209-Item Dual Galaxies ${icon('Waypoints', 14)}</button>
+        </div>
+      </div>
+      <div class="deck-card">
+        <div class="ins-line">
+          <span class="eyebrow">Real exam I/O (${ctx.sIdx + 1}/${ctx.samples.length})</span>
+          <span class="trace-sample-nav">
+            <button type="button" class="inline-mini" data-trace-sample="${(ctx.sIdx - 1 + ctx.samples.length) % Math.max(1, ctx.samples.length)}">‹ Prev</button>
+            <button type="button" class="inline-mini" data-trace-sample="${(ctx.sIdx + 1) % Math.max(1, ctx.samples.length)}">Next ›</button>
+          </span>
+        </div>
+        ${sampleCard}
+      </div>
+      <div class="deck-card">
+        <div class="ins-line"><span class="eyebrow">Voltron verified benchmarks</span><span class="note">$2.76 Spot</span></div>
+        <div class="exp-metric-list">
+          ${spec.experiments.metrics
+            .map(
+              m =>
+                `<div class="exp-metric"><div class="exp-metric-top"><span>${esc(m.k)}</span><b>${esc(m.v)}</b></div><div class="atlas-ladder-track"><div class="atlas-ladder-fill" style="width:${m.pct}%"></div></div><span class="exp-metric-sub">${esc(m.sub)}</span></div>`,
+            )
+            .join('')}
+        </div>
+      </div>`
+  }
+
+  // Default TAB === 'layer' — rich educational Music Glide layer card + interactive 3D matrix remote!
   const liveFrame = live.activeFrame >= 0 ? live.frames[live.activeFrame] : null
   const liveLayer = liveFrame?.layers?.[lIdx]
-
-  let title = `Layer ${two(cursor)} · ${voltronLayerLabel(st.kind)}`
-  let metaTag = `${short(st.subs.reduce((a, b) => a + b.params, 0))} weights`
   let waveArr = weights ? weights.asWave(weights.layerMain(lIdx)) : new Float32Array(128)
   let detailSub = `Real ${st.mainKey.split('.').slice(-2).join('.')} · RMS ${st.rms}`
-
   if (mode === 'model' && stage === 0) {
-    title = 'Token embedding'
-    metaTag = `${short(v.embedStats.params)} weights`
     waveArr = weights ? weights.asWave(weights.embed) : waveArr
     detailSub = `model.embed_tokens.weight [128,000 × 2,048] · RMS ${v.embedStats.rms}`
   } else if (mode === 'model' && stage === 25) {
-    title = 'LM head readout'
-    metaTag = `${short(v.headStats.params)} weights`
     waveArr = weights ? weights.asWave(weights.head) : waveArr
     detailSub = `lm_head.weight [128,000 × 2,048] · RMS ${v.headStats.rms}`
   } else if (liveLayer?.sample) {
@@ -102,118 +465,214 @@ export function voltronInspector({
     detailSub = `Live MLX norm ${Number(liveLayer.norm || 0).toFixed(2)} · "${esc(liveFrame.token)}"`
   }
 
-  const bs = live.status
-  const liveBlock =
-    live.mode === 'offline'
-      ? `<div class="ins-bottom">${icon('Activity', 14)}<span>Offline with real BF16 checkpoint crops. Run <code>npm run rt</code> and click <b>Connect :8749</b> for live Studio telemetry & MLX activations.</span></div>`
-      : `<dl class="atlas-kv">
-          <dt>functional-sr :8749</dt><dd>${bs?.connected ? (bs.healthy ? 'OK' : 'Degraded') : 'Unreachable'}</dd>
-          <dt>Voltron Shield MLX</dt><dd>${bs?.loaded ? 'Loaded' : 'Idle'}</dd>
-          <dt>Studio :11530 / mbp_live</dt><dd>${bs?.local ? 'UP' : 'DOWN'} / ${bs?.mbp_live ? 'UP' : 'DOWN'}</dd>
-          <dt>Shield p50 / p99</dt><dd>${bs?.lat_p50_ms != null ? `${bs.lat_p50_ms.toFixed(1)}ms / ${bs.lat_p99_ms.toFixed(1)}ms` : '—'}</dd>
-          <dt>MLX stream gate</dt><dd>${bs?.mlx_admitted ? 'Admitted' : esc(bs?.mlx_reason || 'Refused')}</dd>
-        </dl>
-        ${
-          bs?.mlx_admitted
-            ? `<form class="atlas-prompt-form" id="voltron-rt-form">
-                <input type="text" id="voltron-rt-prompt" value="The quick brown fox" maxlength="128" aria-label="Live Voltron prompt" />
-                <button type="submit" class="inline-button">${live.streaming ? 'Streaming…' : 'Stream MLX'}</button>
-              </form>`
-            : `<p class="note">${esc(bs?.mlx_reason || 'llm_gate refused MLX load')} — real static checkpoint weights stay displayed (zero synthetic activations).</p>`
-        }`
+  const whatItDoes = isConv
+    ? 'Runs a 7-tap depthwise causal convolution gated by B and C channels. Constant O(1) memory per token — zero KV cache growth even at 128k context.'
+    : isFull
+      ? 'One of only 6 global 16Q/4KV attention layers in Voltron. Every token attends across the full prompt, and its KV cache bridges directly to LFM3-Audio-2B (98.3% linear).'
+      : 'Local 256-token sliding-window GQA (16Q/4KV) keeping memory tightly bounded while sharpening local syntax and math notation.'
 
-  if (mode === 'layer') {
-    return `<div class="ins-head"><h2>${icon('Layers', 18)}Voltron layer</h2>
-      <button data-action="panel" class="square" aria-label="Hide inspector" title="Hide inspector">${icon('PanelRightClose', 17)}</button></div>
-      <div class="ins-block layer-block">
-        <div class="layer-step">
-          <button data-action="prevLayer" aria-label="Previous layer" class="square" ${cursor === 1 ? 'disabled' : ''}>${icon('ChevronLeft', 16)}</button>
-          <button data-popup="layers" class="layer-index" aria-label="Choose layer" aria-expanded="false">Layer ${two(cursor)} <span>/ 24</span> ${icon('ChevronDown', 15)}</button>
-          <button data-action="nextLayer" aria-label="Next layer" class="square" ${cursor === 24 ? 'disabled' : ''}>${icon('ChevronRight', 16)}</button>
-        </div>
-        <div class="vector-preview layer-vector">
-          <span class="ins-line"><span class="ins-title">${esc(voltronLayerLabel(st.kind))}</span><span class="mini-link">${metaTag}</span></span>
-          <span class="wave">${wave(waveArr, 96)}</span>
-        </div>
-        <span class="note">${detailSub}</span>
-      </div>
-      <div class="ins-block">
-        <div class="ins-line"><span class="eyebrow">Real checkpoint matrices</span><span class="note">BF16</span></div>
-        <div class="atlas-matrix-list">
-          ${st.subs
-            .map(
-              s =>
-                `<div class="atlas-mat-row"><span><b>${esc(s.label)}</b><small>[${s.shape.join(' × ')}]</small></span><span class="mono">${short(s.params)} · RMS ${s.rms}</span></div>`,
-            )
-            .join('')}
-          <div class="atlas-mat-row"><span><b>${st.kind === 'conv' ? 'conv_k7' : 'gate_proj'}</b><small>[${st.gateStats.shape.join(' × ')}]</small></span><span class="mono">${short(st.gateStats.params)} · RMS ${st.gateStats.rms}</span></div>
-        </div>
-      </div>
-      <div class="ins-block">
-        <div class="ins-line"><span class="eyebrow">Live SLM Network</span><span class="note">${live.mode.toUpperCase()}</span></div>
-        ${liveBlock}
-      </div>`
-  }
+  const meters = [
+    {
+      k: 'Reach',
+      v: isConv ? '7 tokens' : isFull ? 'Full N' : '256 tok',
+      pct: isConv ? 14 : isFull ? 100 : 48,
+      c: VOLTRON_KIND_COLOR[kind],
+    },
+    {
+      k: 'KV Mem',
+      v: isConv ? 'O(1) state' : isFull ? 'Grows O(N)' : 'Capped 256',
+      pct: isConv ? 8 : isFull ? 96 : 38,
+      c: isFull ? '#c28bff' : '#46f5de',
+    },
+    { k: 'Awake', v: '100% dense', pct: 100, c: '#53a8ff' },
+  ]
 
-  const ctx = activeTraceContext(fleetData, frontierS, sampleIndex)
-  const sample = ctx.sample
-  const sampleCard = sample
-    ? `<div class="trace-sample">
-        <div class="trace-sample-meta">
-          <span class="trace-tag">${esc(sample.bench)}</span>
-          <span class="mono">${esc(sample.slice)} · ${fmt(sample.tokens)} tok</span>
-          <span class="trace-out-pill" data-code="${sample.outcomeCode}">${esc(sample.outcome)}</span>
-        </div>
-        <div class="trace-io-box"><span class="trace-io-lbl">INPUT</span><p>${esc(sample.prompt)}</p></div>
+  // "What changes here?" differential vs previous layer (or next layer for L01)
+  const prevNum = lNum > 1 ? lNum - 1 : 2
+  const prevKind = v.layerTypes[prevNum - 1]
+  const diffTitle =
+    prevKind === kind
+      ? `L${two(prevNum)} → L${two(lNum)} · Same mixer (${voltronLayerLabel(kind)})`
+      : `L${two(prevNum)} ${voltronLayerLabel(prevKind)} → L${two(lNum)} ${voltronLayerLabel(kind)}`
+  const diffBody =
+    prevKind === kind
+      ? `Stacks deeper ${voltronLayerLabel(kind)} features without changing KV memory class. Click to spotlight both layers in 3D.`
+      : isFull
+        ? `Switches from bounded local mixing into global Full Attention (+KV cache & Audio C2C bridge). Click to compare both in 3D.`
+        : prevKind === 'full_attention'
+          ? `Drops back from global attention to ${voltronLayerLabel(kind)} so KV cache stays lean across the rest of the stack.`
+          : `Transitions between ${voltronLayerLabel(prevKind)} and ${voltronLayerLabel(kind)} to balance local speed with token lookback.`
+
+  // Exact mapping from matrix row -> 3D plate ID inside Layer View (+ sub-matrix crop index for Model View hover preview!)
+  const matRows = isConv
+    ? [
+        {
+          plate: 'proj-0',
+          sub: 0,
+          label: 'conv.in_proj (B·C·X)',
+          shape: st.subs[0].shape,
+          params: st.subs[0].params,
+          rms: st.subs[0].rms,
+          c: '#46f5de',
+        },
+        {
+          plate: 'memory',
+          sub: 1,
+          label: 'conv.conv (k=7)',
+          shape: st.subs[1].shape,
+          params: st.subs[1].params,
+          rms: st.subs[1].rms,
+          c: '#46f5de',
+        },
+        {
+          plate: 'attnOut',
+          sub: 2,
+          label: 'conv.out_proj',
+          shape: st.subs[2].shape,
+          params: st.subs[2].params,
+          rms: st.subs[2].rms,
+          c: '#7a7cff',
+        },
+        {
+          plate: 'ffn-w1',
+          sub: 3,
+          label: 'SwiGLU w1 (gate)',
+          shape: st.subs[3].shape,
+          params: st.subs[3].params,
+          rms: st.subs[3].rms,
+          c: '#c28bff',
+        },
+        {
+          plate: 'ffn-w3',
+          sub: 4,
+          label: 'SwiGLU w3 (up)',
+          shape: st.subs[4].shape,
+          params: st.subs[4].params,
+          rms: st.subs[4].rms,
+          c: '#ff7aa8',
+        },
+        {
+          plate: 'ffn-w2',
+          sub: 5,
+          label: 'SwiGLU w2 (down)',
+          shape: st.subs[5].shape,
+          params: st.subs[5].params,
+          rms: st.subs[5].rms,
+          c: '#ffd580',
+        },
+      ]
+    : [
+        {
+          plate: 'proj-0',
+          sub: 0,
+          label: 'self_attn.q_proj',
+          shape: st.subs[0].shape,
+          params: st.subs[0].params,
+          rms: st.subs[0].rms,
+          c: '#35d9ff',
+        },
+        {
+          plate: 'proj-1',
+          sub: 1,
+          label: 'self_attn.k_proj',
+          shape: st.subs[1].shape,
+          params: st.subs[1].params,
+          rms: st.subs[1].rms,
+          c: '#53a8ff',
+        },
+        {
+          plate: 'proj-2',
+          sub: 2,
+          label: 'self_attn.v_proj',
+          shape: st.subs[2].shape,
+          params: st.subs[2].params,
+          rms: st.subs[2].rms,
+          c: '#53a8ff',
+        },
+        {
+          plate: 'proj-3',
+          sub: -1,
+          label: 'self_attn.gate_proj',
+          shape: st.gateStats.shape,
+          params: st.gateStats.params,
+          rms: st.gateStats.rms,
+          c: '#7a7cff',
+        },
+        {
+          plate: 'attnOut',
+          sub: 3,
+          label: 'self_attn.o_proj',
+          shape: st.subs[3].shape,
+          params: st.subs[3].params,
+          rms: st.subs[3].rms,
+          c: '#7a7cff',
+        },
+        {
+          plate: 'ffn-w1',
+          sub: 4,
+          label: 'SwiGLU w1 (gate)',
+          shape: st.subs[4].shape,
+          params: st.subs[4].params,
+          rms: st.subs[4].rms,
+          c: '#c28bff',
+        },
+        {
+          plate: 'ffn-w2',
+          sub: 5,
+          label: 'SwiGLU w2 (down)',
+          shape: st.subs[5].shape,
+          params: st.subs[5].params,
+          rms: st.subs[5].rms,
+          c: '#ffd580',
+        },
+      ]
+
+  const totalLayerParams = st.subs.reduce((a, b) => a + b.params, 0) + (isConv ? 0 : st.gateStats.params)
+
+  return `<div class="deck-card">
+      <div class="ins-line">
+        <span class="eyebrow">Layer ${two(lNum)} / 24 · ${short(totalLayerParams)}</span>
+        <span class="deck-prov">Real BF16 · safetensors</span>
+      </div>
+      <div class="trace-beat-title">${esc(voltronLayerLabel(kind))}</div>
+      <p class="trace-beat-body">${whatItDoes}</p>
+      ${metersHtml(meters)}
+      <button type="button" class="deck-diff ${diffOn ? 'active' : ''}" data-diff-layers="${prevNum},${lNum}">
+        <span class="dd-head"><span>What changes here?</span><span>Compare in 3D ↗</span></span>
+        <span class="dd-body"><b>${esc(diffTitle)}</b> — ${esc(diffBody)}</span>
+      </button>
+      <div class="deck-cta-row">
         ${
-          sample.rawTail
-            ? `<div class="trace-io-box warn"><span class="trace-io-lbl">RAW PASS (NO &lt;/think&gt; → 0%)</span><p>${esc(sample.rawTail)}</p></div>`
-            : ''
+          mode === 'layer'
+            ? `<button type="button" class="wide-action" data-view="model">Back to 24L stack</button>
+               <button type="button" class="atlas-chip" data-action="nextLayer" ${lNum >= 24 ? 'disabled' : ''}>Next L${two(Math.min(24, lNum + 1))} ›</button>`
+            : `<button type="button" class="wide-action" data-atlas-unfold="${lNum}">Unfold Layer ${two(lNum)} in 3D ${icon('ArrowUpRight', 14)}</button>`
         }
-        <div class="trace-io-box out"><span class="trace-io-lbl">${sample.rawTail ? 'CLOSURE REPAIR (RESCUED)' : 'VOLTRON OUTPUT'}</span><p>${esc(sample.output)}</p></div>
-      </div>`
-    : ''
-
-  return `<div class="ins-head"><h2>${icon('ScanSearch', 18)}Voltron inspector</h2>
-    <button data-action="panel" class="square" aria-label="Hide inspector" title="Hide inspector">${icon('PanelRightClose', 17)}</button></div>
-    <div class="ins-block">
-      <div class="ins-line"><span class="eyebrow">GCP · ${frontierS.toFixed(1)}s</span><span class="note">${fmt(ctx.activeTokS)} tok/s · ${liveMetrics ? fmt(liveMetrics.doneItems) : '10,209'} items</span></div>
-      <div class="trace-beat-title">${esc(ctx.chapter?.title || '')}</div>
-      <p class="trace-beat-body">${esc(ctx.chapter?.decision || '')}</p>
-      <div class="trace-chapters">
-        ${ctx.chapters
+        <button type="button" class="atlas-chip" data-copy-hash="#voltron/layer/${lNum}" title="Copy direct link to Layer ${two(lNum)}">${icon('Link2', 13)} L${two(lNum)}</button>
+      </div>
+    </div>
+    <div class="deck-card">
+      <div class="ins-line"><span class="eyebrow">3D Matrix Remote</span><span class="note">Hover to spotlight · Tap to focus</span></div>
+      <div class="atlas-matrix-list">
+        ${matRows
           .map(
-            (ch, idx) =>
-              `<button type="button" class="trace-chap-btn ${ch.id === ctx.chapter?.id ? 'active' : ''}" data-trace-chap="${ch.t}">${idx + 1}. ${esc(ch.id === 'load' ? 'Load' : ch.id === 'burst' ? 'Burst' : ch.id === 'math_spot' ? 'Spot Cut' : ch.id === 'closure' ? 'Rescue' : ch.id === 'code_rare' ? 'Code/Med' : 'Failover')}</button>`,
+            r =>
+              `<button type="button" class="atlas-mat-btn ${selectedPart === r.plate ? 'is-picked' : ''}" data-plate-id="${r.plate}" data-sub-idx="${r.sub}" data-layer-num="${lNum}" style="--mc:${r.c}">
+                <span class="mat-l"><i class="mat-pip"></i><span><b>${esc(r.label)}</b><small>[${r.shape.join('×')}]</small></span></span>
+                <span class="mono">${short(r.params)} · ${r.rms}</span>
+              </button>`,
           )
           .join('')}
       </div>
     </div>
-    <div class="ins-block">
-      <div class="ins-line">
-        <span class="eyebrow">Real exam I/O (${ctx.sIdx + 1}/${ctx.samples.length})</span>
-        <span class="trace-sample-nav">
-          <button type="button" class="inline-mini" data-trace-sample="${(ctx.sIdx - 1 + ctx.samples.length) % Math.max(1, ctx.samples.length)}">‹ Prev</button>
-          <button type="button" class="inline-mini" data-trace-sample="${(ctx.sIdx + 1) % Math.max(1, ctx.samples.length)}">Next ›</button>
-        </span>
+    <div class="deck-card">
+      <div class="ins-line"><span class="eyebrow">Weight Profile & Shared LoRA</span><span class="note">1.50 GB base</span></div>
+      <div class="vector-preview" style="margin-top:6px">
+        <span class="ins-line"><span class="ins-title">${liveLayer ? 'Live MLX activation' : 'Real BF16 crop'}</span><span class="mini-link">2,048 dims</span></span>
+        <span class="wave" style="height:54px;margin-top:6px">${wave(waveArr, 92)}</span>
       </div>
-      ${sampleCard}
-    </div>
-    <div class="ins-block">
-      <div class="ins-line"><span class="eyebrow">${esc(title)}</span><span class="note">${metaTag}</span></div>
-      <div class="vector-preview">
-        <span class="ins-line"><span class="ins-title">${liveLayer ? 'Live activation' : 'Real BF16 weights'}</span><span class="mini-link">2,048 dims</span></span>
-        <span class="wave">${wave(waveArr, 104)}</span>
-      </div>
-      <div class="vec-legend">
-        <span><i class="key"></i>Positive</span><span><i class="key negative"></i>Negative</span>
-        <button data-atlas-unfold="${cursor}" class="inline-mini">Unfold L${two(cursor)} ${icon('ArrowUpRight', 13)}</button>
-      </div>
-      <span class="note">${detailSub}</span>
-    </div>
-    <div class="ins-block">
-      <div class="ins-line"><span class="eyebrow">Shared backbone reuse</span><span class="note">1.50 GB base</span></div>
-      <div class="atlas-cart-list">
+      <span class="note" style="display:block;margin-top:4px">${detailSub}</span>
+      <div class="atlas-cart-list" style="margin-top:8px">
         ${fleetData.meta.cartridges
           .map(
             (c, idx) =>
@@ -221,96 +680,408 @@ export function voltronInspector({
           )
           .join('')}
       </div>
-      <button type="button" class="atlas-row-btn ${showAudio ? 'active' : ''}" data-toggle-audio style="margin-top:6px">
+      <button type="button" class="atlas-row-btn ${showAudio ? 'active' : ''}" data-toggle-audio style="margin-top:5px">
         <span>Audio C2C KV (6 Full-Attn)</span><span class="mono">98.3% linear</span>
       </button>
-    </div>
-    <div class="ins-block">
-      <div class="ins-line"><span class="eyebrow">Live Studio network (:8749)</span><span class="note">${live.mode.toUpperCase()}</span></div>
-      ${liveBlock}
-    </div>
-    <div class="ins-block">
-      <div class="ins-line"><span class="eyebrow">Try Voltron locally</span><span class="note">Liquid · LFM3</span></div>
-      ${repoButtonsHtml(catalogById('voltron').repos, catalogById('voltron').tryCmd)}
     </div>`
 }
 
-export function inklingInspector({ fleetData, unrolled }) {
+// =========================================================================
+// 2. Inkling-2-Mini Bottom Deck (Tabs: Layer | Experiments | Try & Repo)
+//    Strictly Inkling data — ZERO Voltron MedXpertQA / GCP trace bleed!
+// =========================================================================
+export function inklingInspector({
+  fleetData,
+  weights,
+  unrolled,
+  selectedLayer = 1,
+  selectedPart = null,
+  mode = 'model',
+  tab = 'layer',
+  diffOn = false,
+}) {
   const ink = fleetData.meta.inkling
   const spec = catalogById('inkling')
-  return `<div class="ins-head"><h2>${icon('RefreshCw', 17)}Inkling-2-Mini</h2>
-    <button data-action="panel" class="square" aria-label="Hide inspector" title="Hide inspector">${icon('PanelRightClose', 17)}</button></div>
-    <div class="ins-block">
-      <div class="ins-line"><span class="eyebrow">Family · Inkling</span><span class="note">2× depth reuse</span></div>
-      <p class="trace-beat-body">${esc(spec.whySpecial)}</p>
-      <dl class="atlas-kv" style="margin-top:8px">
-        <dt>Physical blocks</dt><dd>${ink.uniqueBlocks} unique layers</dd>
-        <dt>Unrolled schedule</dt><dd>${ink.prelude} + (${ink.coreEnd - ink.coreStart} × ${ink.corePasses}) + ${ink.epilogue} = ${ink.visits}</dd>
-        <dt>Attention mix</dt><dd>${ink.slidingVisits} sliding (w=${ink.slidingWindow}) + ${ink.globalVisits} global</dd>
-        <dt>Hidden / KV</dt><dd>${ink.hidden} / ${ink.kvHeads} KV × ${ink.headDim}</dd>
-        <dt>ShortConv kernel</dt><dd>k = ${ink.convK}</dd>
-        <dt>Measured speed</dt><dd>47.5 M5 · 113–126 3090/4090</dd>
-      </dl>
+  const total = unrolled ? ink.visits : ink.uniqueBlocks
+  const lNum = Math.max(1, Math.min(total, selectedLayer || 1))
+  const i = lNum - 1
+  const isPrelude = i < 6
+  const isEpi = unrolled ? i >= 42 : i >= 18
+  const isCore = !isPrelude && !isEpi
+  const isGlobal = i % 6 === 5
+  const passIdx = !isCore ? 0 : unrolled ? Math.floor((i - 6) / 12) + 1 : 0
+  const physNum = !unrolled ? lNum : isPrelude ? lNum : isEpi ? lNum - 24 : 7 + ((i - 6) % 12)
+
+  if (tab === 'bench') {
+    return `<div class="deck-card span-2">
+        <div class="ins-line"><span class="eyebrow">Inkling-2-Mini · Looped-Depth Experiments</span><span class="deck-prov schematic">3.2B physical · 48 visits</span></div>
+        <div class="trace-beat-title">${esc(spec.experiments.headline)}</div>
+        <p class="trace-beat-body">${esc(spec.experiments.summary)}</p>
+        <div class="exp-metric-list">
+          ${spec.experiments.metrics
+            .map(
+              m =>
+                `<div class="exp-metric"><div class="exp-metric-top"><span>${esc(m.k)}</span><b>${esc(m.v)}</b></div><div class="atlas-ladder-track"><div class="atlas-ladder-fill" style="width:${m.pct}%"></div></div><span class="exp-metric-sub">${esc(m.sub)}</span></div>`,
+            )
+            .join('')}
+        </div>
+      </div>
+      <div class="deck-card">
+        <div class="ins-line"><span class="eyebrow">Execution Schedule</span><span class="note">${unrolled ? '48 visits' : '24 blocks'}</span></div>
+        <div class="atlas-cart-list">
+          <button type="button" class="atlas-row-btn ${!unrolled ? 'active' : ''}" data-inkling-mode="physical"><span>24 Physical Blocks (3× Loops)</span><span class="mono">weights</span></button>
+          <button type="button" class="atlas-row-btn ${unrolled ? 'active' : ''}" data-inkling-mode="unrolled"><span>48 Unrolled Visits</span><span class="mono">compute</span></button>
+        </div>
+        <div class="exp-link-row" style="margin-top:10px">
+          ${spec.experiments.links
+            .map(l => `<a class="exp-link-chip" href="${esc(l.hash)}">${esc(l.label)}</a>`)
+            .join('')}
+        </div>
+      </div>`
+  }
+
+  if (tab === 'try') {
+    return `<div class="deck-card span-2">
+        <div class="ins-line"><span class="eyebrow">Play with Inkling-2-Mini</span><span class="note">3.70 GB · Local</span></div>
+        <div class="trace-beat-title">${esc(spec.headline)}</div>
+        <p class="trace-beat-body">${esc(spec.whySpecial)}</p>
+        <div style="margin-top:10px">${repoButtonsHtml(spec.repos, spec.tryCmd)}</div>
+      </div>
+      <div class="deck-card">
+        <div class="ins-line"><span class="eyebrow">Shareable Links</span><span class="note">Inkling</span></div>
+        <div class="exp-link-row">
+          ${spec.experiments.links
+            .map(l => `<a class="exp-link-chip" href="${esc(l.hash)}">${esc(l.label)}</a>`)
+            .join('')}
+        </div>
+        <button type="button" class="wide-action" data-switch-model="network" style="margin-top:10px">Compare all 6 LM families ${icon('Waypoints', 14)}</button>
+      </div>`
+  }
+
+  // Layer tab
+  const phaseLabel = isPrelude
+    ? 'Prelude (1× pass)'
+    : isEpi
+      ? 'Epilogue (1× pass)'
+      : unrolled
+        ? `Core Pass ${passIdx} / 3 (Physical Block ${two(physNum)})`
+        : 'Looped Core (reused ×3 passes)'
+  const meters = [
+    {
+      k: 'Reach',
+      v: isGlobal ? 'Global N' : '1,024 + Sink',
+      pct: isGlobal ? 100 : 48,
+      c: isGlobal ? '#ffd580' : '#53a8ff',
+    },
+    { k: 'Reuse', v: isCore ? '3× visits' : '1× pass', pct: isCore ? 100 : 33, c: '#46f5de' },
+    { k: 'KV Heads', v: '8 KV × 128', pct: 62, c: '#c28bff' },
+  ]
+  const prevNum = lNum > 1 ? lNum - 1 : 2
+  const rows = [
+    { plate: 'proj-0', label: 'ShortConv (k=4)', shape: '2304×4', c: '#46f5de' },
+    {
+      plate: 'memory',
+      label: isGlobal ? 'Global GQA Attn' : 'Sliding-1024 + Sink',
+      shape: '16Q / 8KV',
+      c: isGlobal ? '#ffd580' : '#53a8ff',
+    },
+    { plate: 'attnOut', label: 'self_attn.o_proj', shape: '2304×2304', c: '#7a7cff' },
+    { plate: 'moeMix', label: 'MoE Router', shape: isCore ? 'reused ×3' : '1× boundary', c: '#ffd580' },
+    { plate: 'ffn-w1', label: 'MoE SwiGLU w1 · w3', shape: 'routed experts', c: '#c28bff' },
+    { plate: 'ffn-w2', label: 'Expert Down w2', shape: '→ 2,304', c: '#ff9c59' },
+  ]
+  const waveArr = weights
+    ? weights.asWave(weights.derivedCrop(10 + (physNum % 24), 24, 16))
+    : new Float32Array(64)
+
+  return `<div class="deck-card">
+      <div class="ins-line">
+        <span class="eyebrow">${unrolled ? 'Visit' : 'Block'} ${two(lNum)} / ${total}</span>
+        <span class="deck-prov schematic">Config schematic · exact shapes</span>
+      </div>
+      <div class="trace-beat-title">${esc(phaseLabel)}</div>
+      <p class="trace-beat-body">${
+        isCore
+          ? `Uses physical weight Block ${two(physNum)} inside the 12-layer looped reasoning core, executed 3 times sequentially to double depth without doubling RAM.`
+          : 'Single-pass boundary block preparing or reading out representations around the 3× looped core.'
+      }</p>
+      ${metersHtml(meters)}
+      <button type="button" class="deck-diff ${diffOn ? 'active' : ''}" data-diff-layers="${prevNum},${lNum}">
+        <span class="dd-head"><span>Compare neighbor</span><span>Spotlight in 3D ↗</span></span>
+        <span class="dd-body">${unrolled ? `Visit ${two(prevNum)} → Visit ${two(lNum)}` : `Block ${two(prevNum)} → Block ${two(lNum)}`} · ${isGlobal ? 'Global attention sync checkpoint.' : 'Sliding-1024 sink window.'}</span>
+      </button>
+      <div class="deck-cta-row">
+        ${
+          mode === 'layer'
+            ? `<button type="button" class="wide-action" data-view="model">Back to ${total}L stack</button>`
+            : `<button type="button" class="wide-action" data-atlas-unfold="${lNum}">Unfold ${unrolled ? 'Visit' : 'Block'} ${two(lNum)} in 3D ${icon('ArrowUpRight', 14)}</button>`
+        }
+        <button type="button" class="atlas-chip" data-copy-hash="#inkling${unrolled ? '/unrolled' : ''}/layer/${lNum}">${icon('Link2', 13)} L${two(lNum)}</button>
+      </div>
     </div>
-    <div class="ins-block">
-      <div class="ins-line"><span class="eyebrow">Execution view</span><span class="note">${unrolled ? '48 visits' : '24 physical'}</span></div>
+    <div class="deck-card">
+      <div class="ins-line"><span class="eyebrow">3D Block Internals</span><span class="note">Hover / click to focus</span></div>
+      <div class="atlas-matrix-list">
+        ${rows
+          .map(
+            r =>
+              `<button type="button" class="atlas-mat-btn ${selectedPart === r.plate ? 'is-picked' : ''}" data-plate-id="${r.plate}" data-layer-num="${lNum}" style="--mc:${r.c}">
+                <span class="mat-l"><i class="mat-pip"></i><b>${esc(r.label)}</b></span>
+                <span class="mono">${esc(r.shape)}</span>
+              </button>`,
+          )
+          .join('')}
+      </div>
+    </div>
+    <div class="deck-card">
+      <div class="ins-line"><span class="eyebrow">Loop Mode Toggle</span><span class="note">2× depth reuse</span></div>
       <div class="atlas-cart-list">
-        <button type="button" class="atlas-row-btn ${!unrolled ? 'active' : ''}" data-inkling-mode="physical"><span>24 Physical Blocks (3× Loop Arcs)</span><span class="mono">weights</span></button>
+        <button type="button" class="atlas-row-btn ${!unrolled ? 'active' : ''}" data-inkling-mode="physical"><span>24 Physical Blocks (3× Arcs)</span><span class="mono">weights</span></button>
         <button type="button" class="atlas-row-btn ${unrolled ? 'active' : ''}" data-inkling-mode="unrolled"><span>48 Unrolled Visits</span><span class="mono">compute</span></button>
       </div>
-      <p class="note" style="margin-top:8px">${esc(spec.howItWorks)}</p>
-    </div>
-    <div class="ins-block">
-      <div class="ins-line"><span class="eyebrow">Try & open repos</span><span class="note">Public</span></div>
-      ${repoButtonsHtml(spec.repos, spec.tryCmd)}
+      <div class="vector-preview" style="margin-top:8px">
+        <span class="ins-line"><span class="ins-title">Illustrative profile</span><span class="mini-link">d = 2,304</span></span>
+        <span class="wave" style="height:46px;margin-top:5px">${wave(waveArr, 82)}</span>
+      </div>
     </div>`
 }
 
-export function familyModelInspector({ spec, weights }) {
+// =========================================================================
+// 3. Universal LM Family Bottom Deck (HobbyLM, CUA-S1, ZAYA1-8B, Qwen 0.5/4/27B)
+//    Strictly scoped to THAT model's OWN benchmarks & architecture!
+// =========================================================================
+export function familyModelInspector({
+  spec,
+  weights,
+  selectedLayer = 1,
+  selectedPart = null,
+  mode = 'model',
+  tab = 'layer',
+  diffOn = false,
+}) {
+  const a = spec.archSpec
+  const lNum = Math.max(1, Math.min(a.layers, selectedLayer || 1))
+  const i = lNum - 1
+  const kind = a.kindAt(i)
   const siblings = MODEL_CATALOG.filter(m => m.family === spec.family && m.id !== spec.id)
+
+  if (tab === 'bench') {
+    const exp = spec.experiments
+    return `<div class="deck-card span-2">
+        <div class="ins-line"><span class="eyebrow">${esc(spec.familyLabel)} · Verified Data</span><span class="deck-prov schematic">${esc(spec.status)}</span></div>
+        <div class="trace-beat-title">${esc(exp?.headline || spec.headline)}</div>
+        <p class="trace-beat-body">${esc(exp?.summary || spec.whySpecial)}</p>
+        <div class="exp-metric-list">
+          ${(exp?.metrics || [])
+            .map(
+              m =>
+                `<div class="exp-metric"><div class="exp-metric-top"><span>${esc(m.k)}</span><b>${esc(m.v)}</b></div><div class="atlas-ladder-track"><div class="atlas-ladder-fill" style="width:${m.pct}%"></div></div><span class="exp-metric-sub">${esc(m.sub)}</span></div>`,
+            )
+            .join('')}
+        </div>
+      </div>
+      <div class="deck-card">
+        <div class="ins-line"><span class="eyebrow">Deep-Linkable Views</span><span class="note">${esc(spec.name)}</span></div>
+        <div class="exp-link-row">
+          ${(exp?.links || [])
+            .map(l => `<a class="exp-link-chip" href="${esc(l.hash)}">${esc(l.label)}</a>`)
+            .join('')}
+        </div>
+        ${
+          siblings.length
+            ? `<div class="ins-line" style="margin-top:12px"><span class="eyebrow">Same family</span><span class="note">${siblings.length + 1} models</span></div>
+               <div class="atlas-cart-list">
+                 ${siblings
+                   .map(
+                     s =>
+                       `<button type="button" class="atlas-row-btn" data-switch-model="${s.id}"><span>${esc(s.name)}</span><span class="mono">${esc(s.badge.split('·')[0].trim())}</span></button>`,
+                   )
+                   .join('')}
+               </div>`
+            : ''
+        }
+      </div>`
+  }
+
+  if (tab === 'try') {
+    return `<div class="deck-card span-2">
+        <div class="ins-line"><span class="eyebrow">Play with ${esc(spec.name)}</span><span class="note">${esc(spec.familyLabel)}</span></div>
+        <div class="trace-beat-title">${esc(spec.headline)}</div>
+        <p class="trace-beat-body">${esc(spec.whySpecial)}</p>
+        <div style="margin-top:10px">${repoButtonsHtml(spec.repos, spec.tryCmd)}</div>
+      </div>
+      <div class="deck-card">
+        <div class="ins-line"><span class="eyebrow">Share & Compare</span><span class="note">Direct URL</span></div>
+        <button type="button" class="atlas-row-btn" data-copy-hash="#${spec.id}/layer/${lNum}">
+          <span>Copy link to ${esc(spec.name)} L${two(lNum)}</span><span class="mono">#${spec.id}/layer/${lNum}</span>
+        </button>
+        <button type="button" class="wide-action" data-switch-model="network" style="margin-top:8px">Compare all 6 LM families ${icon('Waypoints', 14)}</button>
+      </div>`
+  }
+
+  // Layer tab
+  const isCua = spec.id === 'cua-s1'
+  const isZaya = spec.id === 'zaya'
+  const isHobbyEmbed = spec.id === 'hobbylm-embed'
+  const isMoe = kind === 'moe' || isZaya
+
+  const meters = isCua
+    ? [
+        { k: 'Reach', v: '224 UTF-8 B', pct: 40, c: spec.familyColor },
+        { k: 'Memory', v: '2.8 MB total', pct: 6, c: '#46f5de' },
+        { k: 'Passes', v: '1 forward', pct: 100, c: '#ffd580' },
+      ]
+    : isHobbyEmbed
+      ? [
+          { k: 'Reach', v: 'Bidirectional', pct: 100, c: '#46f5de' },
+          { k: 'Memory', v: '84 MB Q4', pct: 14, c: '#4fd69a' },
+          {
+            k: 'Awake',
+            v: kind === 'dense' ? '100% dense' : '36M / 140M',
+            pct: kind === 'dense' ? 100 : 26,
+            c: '#c28bff',
+          },
+        ]
+      : isZaya
+        ? [
+            { k: 'Reach', v: 'Latent CCA', pct: 85, c: '#ff7aa8' },
+            { k: 'Memory', v: 'Compressed KV', pct: 32, c: '#46f5de' },
+            { k: 'Awake', v: '760M / 8.3B', pct: 10, c: '#ffd580' },
+          ]
+        : [
+            {
+              k: 'Width',
+              v: `d = ${a.dim}`,
+              pct: Math.min(100, Math.round((a.dim / 5120) * 100)),
+              c: spec.familyColor,
+            },
+            {
+              k: 'Depth',
+              v: `${a.layers} layers`,
+              pct: Math.min(100, Math.round((a.layers / 40) * 100)),
+              c: '#53a8ff',
+            },
+            { k: 'Awake', v: isMoe ? 'Sparse MoE' : '100% dense', pct: isMoe ? 35 : 100, c: '#c28bff' },
+          ]
+
+  const prevNum = lNum > 1 ? lNum - 1 : Math.min(a.layers, 2)
+  const prevLabel = a.labelAt(prevNum - 1)
+  const curLabel = a.labelAt(i)
+  const diffBody =
+    prevLabel === curLabel
+      ? `Continues refining ${curLabel} features across depth. Tap to spotlight L${two(prevNum)} and L${two(lNum)} together in 3D.`
+      : `Transitions from ${prevLabel} into ${curLabel}. Tap to compare both plates side by side in 3D.`
+
+  const matRows = isCua
+    ? [
+        { plate: 'mix', label: 'UTF-8 Byte Norm', shape: 'd=128', c: a.colA },
+        {
+          plate: 'proj-0',
+          label: i === 0 ? 'Byte Query (4H)' : 'Action Query (4 opts)',
+          shape: '4H × 32',
+          c: a.colB,
+        },
+        {
+          plate: 'memory',
+          label: i === 0 ? 'Byte Self-Attn' : 'Option-Attn Scorer',
+          shape: 'fill/check/click/skip',
+          c: a.accent,
+        },
+        { plate: 'ffn-w1', label: 'Compact MLP Expand', shape: '128 → 512', c: '#c28bff' },
+        { plate: 'ffn-w2', label: 'Compact MLP Down', shape: '512 → 128', c: '#ffd580' },
+      ]
+    : [
+        {
+          plate: 'proj-0',
+          label: isZaya ? 'Latent Conv Down-Proj' : 'Query proj (q_proj)',
+          shape: `d=${a.dim}`,
+          c: a.colA,
+        },
+        {
+          plate: 'proj-1',
+          label: isZaya ? 'Compressed K/V' : 'Key / Value GQA',
+          shape: 'grouped KV',
+          c: a.colB,
+        },
+        {
+          plate: 'memory',
+          label: isZaya ? 'CCA Latent Mixer' : isHobbyEmbed ? 'Bi-GQA (QK-Norm)' : 'GQA Mixer',
+          shape: kind,
+          c: a.accent,
+        },
+        {
+          plate: 'moeMix',
+          label: isMoe ? 'Sparse MoE Router' : 'Post-Attn RMSNorm',
+          shape: isMoe ? 'sparse' : 'dense',
+          c: '#ffd580',
+        },
+        {
+          plate: 'ffn-w1',
+          label: isMoe ? 'Active Expert Bank' : 'SwiGLU w1 · w3',
+          shape: 'SiLU gate',
+          c: '#c28bff',
+        },
+        { plate: 'ffn-w2', label: 'Down projection (w2)', shape: `→ ${a.dim}`, c: '#ff9c59' },
+      ]
+
   const crop = weights
-    ? weights.asWave(weights.derivedCrop((spec.archSpec?.seed || 11) % 23, 32, 16))
+    ? weights.asWave(weights.derivedCrop(((a.seed || 11) + i) % 23, 32, 16))
     : new Float32Array(64)
-  return `<div class="ins-head"><h2><span class="fam-dot" style="--fc:${spec.familyColor}"></span>${esc(spec.name)}</h2>
-    <button data-action="panel" class="square" aria-label="Hide inspector" title="Hide inspector">${icon('PanelRightClose', 17)}</button></div>
-    <div class="ins-block">
-      <div class="ins-line"><span class="eyebrow">${esc(spec.familyLabel)}</span><span class="note">${esc(spec.status)}</span></div>
-      <div class="trace-beat-title">${esc(spec.headline)}</div>
-      <p class="trace-beat-body">${esc(spec.whySpecial)}</p>
-    </div>
-    <div class="ins-block">
-      <div class="ins-line"><span class="eyebrow">How it works</span><span class="note">${spec.archSpec?.layers || '—'} layers · d=${spec.archSpec?.dim || '—'}</span></div>
-      <p class="trace-beat-body">${esc(spec.howItWorks)}</p>
-      <div class="vector-preview" style="margin-top:8px">
-        <span class="ins-line"><span class="ins-title">Layer activation profile</span><span class="mini-link">Hold any sheet to inspect</span></span>
-        <span class="wave">${wave(crop, 86)}</span>
+
+  return `<div class="deck-card">
+      <div class="ins-line">
+        <span class="eyebrow">${esc(spec.familyLabel)} · L${two(lNum)}/${a.layers}</span>
+        <span class="deck-prov schematic">Config schematic · exact shapes</span>
+      </div>
+      <div class="trace-beat-title">${esc(curLabel)}</div>
+      <p class="trace-beat-body">${esc(a.bodyAt(i))}</p>
+      ${metersHtml(meters)}
+      ${
+        a.layers >= 2
+          ? `<button type="button" class="deck-diff ${diffOn ? 'active' : ''}" data-diff-layers="${prevNum},${lNum}">
+              <span class="dd-head"><span>What changes here?</span><span>Compare in 3D ↗</span></span>
+              <span class="dd-body"><b>L${two(prevNum)} → L${two(lNum)}</b> — ${esc(diffBody)}</span>
+            </button>`
+          : ''
+      }
+      <div class="deck-cta-row">
+        ${
+          mode === 'layer'
+            ? `<button type="button" class="wide-action" data-view="model">Back to ${a.layers}L stack</button>`
+            : `<button type="button" class="wide-action" data-atlas-unfold="${lNum}">Unfold Layer ${two(lNum)} in 3D ${icon('ArrowUpRight', 14)}</button>`
+        }
+        <button type="button" class="atlas-chip" data-copy-hash="#${spec.id}/layer/${lNum}">${icon('Link2', 13)} L${two(lNum)}</button>
       </div>
     </div>
-    <div class="ins-block">
-      <div class="ins-line"><span class="eyebrow">Play with this model</span><span class="note">Open repo</span></div>
-      ${repoButtonsHtml(spec.repos, spec.tryCmd)}
+    <div class="deck-card">
+      <div class="ins-line"><span class="eyebrow">3D Block Remote</span><span class="note">Hover to spotlight · Tap to unfold</span></div>
+      <div class="atlas-matrix-list">
+        ${matRows
+          .map(
+            r =>
+              `<button type="button" class="atlas-mat-btn ${selectedPart === r.plate ? 'is-picked' : ''}" data-plate-id="${r.plate}" data-layer-num="${lNum}" style="--mc:${r.c}">
+                <span class="mat-l"><i class="mat-pip"></i><b>${esc(r.label)}</b></span>
+                <span class="mono">${esc(r.shape)}</span>
+              </button>`,
+          )
+          .join('')}
+      </div>
     </div>
-    ${
-      siblings.length
-        ? `<div class="ins-block">
-            <div class="ins-line"><span class="eyebrow">More in ${esc(spec.familyLabel)}</span><span class="note">${siblings.length + 1} models</span></div>
-            <div class="atlas-cart-list">
-              ${siblings
-                .map(
-                  s =>
-                    `<button type="button" class="atlas-row-btn" data-switch-model="${s.id}"><span>${esc(s.name)}</span><span class="mono">${esc(s.badge.split('·')[0].trim())}</span></button>`,
-                )
-                .join('')}
-            </div>
-          </div>`
-        : ''
-    }
-    <div class="ins-block">
-      <button type="button" class="wide-action" data-switch-model="network">Compare all 6 LM families in SLM Network ${icon('Waypoints', 15)}</button>
+    <div class="deck-card">
+      <div class="ins-line"><span class="eyebrow">${esc(spec.name)} Overview</span><span class="note">${esc(spec.status)}</span></div>
+      <p class="trace-beat-body">${esc(spec.whySpecial)}</p>
+      <div class="vector-preview" style="margin-top:8px">
+        <span class="ins-line"><span class="ins-title">Illustrative layer texture</span><span class="mini-link">d = ${a.dim}</span></span>
+        <span class="wave" style="height:46px;margin-top:5px">${wave(crop, 82)}</span>
+      </div>
+      <div style="margin-top:8px">${repoButtonsHtml(spec.repos.slice(0, 2))}</div>
     </div>`
 }
 
-export function networkInspector({ fleetData, selectedModelId, live }) {
+// =========================================================================
+// 4. SLM Network Bottom Deck (Tabs: Selected | 6 Families | Repos)
+// =========================================================================
+export function networkInspector({ fleetData, selectedModelId, live, tab = 'selected' }) {
   const models = allNetworkModels(fleetData)
   const m = models.find(x => x.id === selectedModelId) || models[0]
   const sizeStr =
@@ -320,9 +1091,43 @@ export function networkInspector({ fleetData, selectedModelId, live }) {
   const grouped = LM_FAMILIES.filter(f => f.id !== 'fleet')
     .map(fam => ({ fam, items: models.filter(x => x.family === fam.id) }))
     .filter(g => g.items.length)
-  return `<div class="ins-head"><h2>${icon('Waypoints', 18)}SLM Network</h2>
-    <button data-action="panel" class="square" aria-label="Hide inspector" title="Hide inspector">${icon('PanelRightClose', 17)}</button></div>
-    <div class="ins-block">
+
+  if (tab === 'try') {
+    const netSpec = catalogById('network')
+    return `<div class="deck-card span-2">
+        <div class="ins-line"><span class="eyebrow">Zer0 Multi-Family SLM Stack</span><span class="note">${live.status?.connected ? 'LIVE :8749' : 'OFFLINE'}</span></div>
+        <div class="trace-beat-title">${esc(netSpec.headline)}</div>
+        <p class="trace-beat-body">${esc(netSpec.whySpecial)}</p>
+        <div style="margin-top:10px">${repoButtonsHtml(netSpec.repos, netSpec.tryCmd)}</div>
+      </div>
+      <div class="deck-card">
+        <div class="ins-line"><span class="eyebrow">Live Router (:8749)</span><span class="note">${live.mode.toUpperCase()}</span></div>
+        ${liveBlockHtml(live)}
+      </div>`
+  }
+
+  if (tab === 'fleet') {
+    return grouped
+      .map(
+        ({ fam, items }) =>
+          `<div class="deck-card">
+            <div class="atlas-fam-head" style="padding:0 0 6px"><i style="background:${fam.color}"></i><span>${esc(fam.name)}</span></div>
+            <p class="note" style="margin-bottom:8px">${esc(fam.blurb)}</p>
+            <div class="atlas-cart-list">
+              ${items
+                .map(
+                  x =>
+                    `<button type="button" class="atlas-row-btn ${x.id === m.id ? 'active' : ''}" data-net-model="${x.id}"><span>${esc(x.name)}</span><span class="mono">${x.status}</span></button>`,
+                )
+                .join('')}
+            </div>
+          </div>`,
+      )
+      .join('')
+  }
+
+  // Selected tab
+  return `<div class="deck-card span-2">
       <div class="ins-line"><span class="eyebrow" style="color:${m.familyColor || 'var(--teal)'}">${esc(m.familyLabel || m.status)}</span><span class="note">${esc(sizeStr)}</span></div>
       <div class="current-row"><strong class="focus-token long">${esc(m.name)}</strong></div>
       <dl class="atlas-kv" style="margin-top:6px">
@@ -331,33 +1136,33 @@ export function networkInspector({ fleetData, selectedModelId, live }) {
         <dt>Route</dt><dd>${esc(m.route)}</dd>
         <dt>Reuse class</dt><dd>${esc(m.reuse)}</dd>
       </dl>
-      ${
-        m.atlas
-          ? `<button type="button" class="wide-action" data-switch-model="${m.atlas}" style="margin-top:10px">Explore ${esc(m.name)} 3D stack ${icon('ArrowUpRight', 15)}</button>`
-          : ''
-      }
-      ${m.repos?.length ? `<div style="margin-top:8px">${repoButtonsHtml(m.repos)}</div>` : ''}
+      <div class="deck-cta-row">
+        ${
+          m.atlas
+            ? `<button type="button" class="wide-action" data-switch-model="${m.atlas}">Explore ${esc(m.name)} 3D stack ${icon('ArrowUpRight', 15)}</button>`
+            : ''
+        }
+        <button type="button" class="atlas-chip" data-copy-hash="#network/${m.id}">${icon('Link2', 13)} Copy link</button>
+      </div>
     </div>
-    <div class="ins-block">
-      <div class="ins-line"><span class="eyebrow">6 LM families · ${models.length} models</span><span class="note">${live.status?.connected ? 'LIVE :8749' : 'OFFLINE'}</span></div>
-      <div class="atlas-fam-list">
-        ${grouped
+    <div class="deck-card">
+      <div class="ins-line"><span class="eyebrow">Quick Switch</span><span class="note">${models.length} models</span></div>
+      <div class="atlas-cart-list">
+        ${models
+          .slice(0, 6)
           .map(
-            ({ fam, items }) =>
-              `<div class="atlas-fam-head"><i style="background:${fam.color}"></i><span>${esc(fam.name)}</span></div>` +
-              items
-                .map(
-                  x =>
-                    `<button type="button" class="atlas-row-btn ${x.id === m.id ? 'active' : ''}" data-net-model="${x.id}"><span>${esc(x.name)}</span><span class="mono">${x.status}</span></button>`,
-                )
-                .join(''),
+            x =>
+              `<button type="button" class="atlas-row-btn ${x.id === m.id ? 'active' : ''}" data-net-model="${x.id}"><span>${esc(x.name)}</span><span class="mono">${x.status}</span></button>`,
           )
           .join('')}
       </div>
-      <p class="note" style="margin-top:8px">Connected by routing & disagreement fibers through <code>functional-sr :8749</code> — zero cross-family base weight sharing.</p>
+      ${m.repos?.length ? `<div style="margin-top:8px">${repoButtonsHtml(m.repos.slice(0, 2))}</div>` : ''}
     </div>`
 }
 
+// =========================================================================
+// 5. GCP Trace Bottom Deck (Tabs: Story | Items | Totals)
+// =========================================================================
 export function traceInspector({
   fleetData,
   selectedItem,
@@ -365,40 +1170,15 @@ export function traceInspector({
   frontierS = 797.5,
   liveMetrics = null,
   sampleIndex = -1,
+  tab = 'story',
 }) {
   const acc = fleetData.meta.accounting
   const ep = fleetData.meta.enginePeak
   const chapters = fleetData.meta.chapters || []
   const samples = fleetData.meta.samples || []
-
-  // Current decision chapter synced to playback clock t
-  let chapter = chapters[chapters.length - 1]
-  for (const ch of chapters) {
-    if (frontierS >= ch.t && frontierS <= ch.tEnd + 0.05) {
-      chapter = ch
-      break
-    }
-  }
-  const activePhases = (fleetData.meta.phases || []).filter(
-    p => frontierS >= p.t0 && frontierS <= p.t1 + 0.05 && p.kind !== 'preempted',
-  )
-  const activeSliceText =
-    frontierS >= acc.tMaxS - 0.1
-      ? 'All 6 slices reconciled · 10,209 items complete'
-      : activePhases.length
-        ? activePhases
-            .map(p => p.label.split(' (')[0])
-            .slice(0, 3)
-            .join(' · ')
-        : 'Cold weight load'
-
-  // Pick curated real public exam Input -> Voltron Output sample (manual override or synced to active chapter)
-  const autoIdx = Math.max(
-    0,
-    samples.findIndex(s => s.key === chapter?.sampleKey),
-  )
-  const sIdx = sampleIndex >= 0 && sampleIndex < samples.length ? sampleIndex : autoIdx
-  const sample = samples[sIdx] || samples[0]
+  const ctx = activeTraceContext(fleetData, frontierS, sampleIndex)
+  const chapter = ctx.chapter
+  const sample = ctx.sample
 
   const sampleHtml = sample
     ? `<div class="trace-sample">
@@ -417,7 +1197,7 @@ export function traceInspector({
       </div>`
     : ''
 
-  let itemHtml = `<p class="note">Click any of the 10,209 real points in the dual galaxies to pin its exact provenance.</p>`
+  let itemHtml = `<p class="note">Click any of the 10,209 real points in the dual galaxies to pin its exact provenance & share its item link.</p>`
   if (selectedItem >= 0) {
     const { items } = fleetData
     const bi = items.bench[selectedItem]
@@ -429,22 +1209,79 @@ export function traceInspector({
     const bench = fleetData.meta.benches[bi]
     const slice = fleetData.meta.slices[sl]
     itemHtml = `<dl class="atlas-kv">
-      <dt>Item #</dt><dd>${selectedItem + 1} / ${num(acc.totalItems)}</dd>
+      <dt>Item #</dt><dd>${num(selectedItem + 1)} / ${num(acc.totalItems)}</dd>
       <dt>Benchmark</dt><dd>${esc(bench.name)}</dd>
       <dt>Outcome</dt><dd>${esc(OUTCOME_META[out].label)}</dd>
       <dt>Item tokens</dt><dd>${fmt(nt)} tok</dd>
       <dt>Phase window</dt><dd>${ft > it + 0.1 ? `${it.toFixed(1)}s → rescue ${ft.toFixed(1)}s` : `${it.toFixed(1)}s`}</dd>
       <dt>TPU replica</dt><dd>${esc(slice.name)} (${slice.hash})</dd>
-    </dl>`
+    </dl>
+    <button type="button" class="atlas-chip" data-copy-hash="#trace/item/${selectedItem + 1}" style="margin-top:8px">${icon('Link2', 13)} Copy Item #${selectedItem + 1} link</button>`
   }
 
-  return `<div class="ins-head"><h2>${icon('Activity', 18)}GCP Spot Trace</h2>
-    <button data-action="panel" class="square" aria-label="Hide inspector" title="Hide inspector">${icon('PanelRightClose', 17)}</button></div>
-    <div class="ins-block">
+  if (tab === 'items') {
+    return `<div class="deck-card">
+        <div class="ins-line"><span class="eyebrow">Selected item provenance</span><span class="note">${liveMetrics ? fmt(liveMetrics.doneItems) : '10,209'} done</span></div>
+        ${itemHtml}
+      </div>
+      <div class="deck-card span-2">
+        <div class="ins-line"><span class="eyebrow">Voltron 16 Benchmarks (${benchFilter < 0 ? 'All 16' : 'Filtered'})</span><button type="button" class="inline-mini" data-trace-bf="-1">Reset</button></div>
+        <div class="atlas-cart-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:5px">
+          ${fleetData.meta.benches
+            .map(
+              (b, i) =>
+                `<button type="button" class="atlas-row-btn ${benchFilter === i ? 'active' : ''}" data-trace-bf="${i}"><span>${esc(b.name)}</span><span class="mono">${b.pct == null ? '250 rub' : b.pct.toFixed(1) + '%'}</span></button>`,
+            )
+            .join('')}
+        </div>
+      </div>`
+  }
+
+  if (tab === 'totals') {
+    return `<div class="deck-card">
+        <div class="ins-line"><span class="eyebrow">Reconciled eval totals</span><span class="note">$${acc.spotUsdTotal.toFixed(2)} Spot</span></div>
+        <dl class="atlas-kv">
+          <dt>Eval peak (12-chip OE)</dt><dd>${fmt(acc.evalPeakOeConcurrentTokS)} tok/s</dd>
+          <dt>Eval peak (Core v6e-4)</dt><dd>${fmt(acc.evalPeakCoreTokS)} tok/s</dd>
+          <dt>Item + closure tokens</dt><dd><b>${fmt(acc.grandTotalTokens)}</b></dd>
+          <dt>MATH-500 closures</dt><dd>${acc.math500Rescues} rescued (39.8%→83.4%)</dd>
+          <dt>OE closures</dt><dd>1 PubMedQA · 9 MedCalc miss</dd>
+          <dt>HealthBench / RareBench</dt><dd>${acc.healthbenchRubric} rubric · 0.0% (2.96M tok)</dd>
+        </dl>
+      </div>
+      <div class="deck-card">
+        <div class="ins-line"><span class="eyebrow">Engine peak (t_f14a9829)</span><span class="note">Separate</span></div>
+        <dl class="atlas-kv">
+          <dt>v6e-4 JAX BF16 (B=2048)</dt><dd><b>${fmt(ep.v6e4TokS)} tok/s</b></dd>
+          <dt>v6e-1 per-chip (B=512)</dt><dd>${fmt(ep.v6e1TokS)} tok/s</dd>
+          <dt>Economics · Parity</dt><dd>401.7M tok/$ · KL ${ep.meanKl}</dd>
+          <dt>A100 / L4 / Studio M5</dt><dd>24.1k / 6.4k / 6.1k tok/s</dd>
+        </dl>
+        <div class="atlas-ladder">
+          ${ep.ladder
+            .map(
+              r =>
+                `<div class="atlas-ladder-row"><span>${r.label}</span><div class="atlas-ladder-track"><div class="atlas-ladder-fill" style="width:${Math.max(2, (r.jax / ep.v6e4TokS) * 100).toFixed(1)}%"></div></div><span style="text-align:right">${fmt(r.jax)}</span></div>`,
+            )
+            .join('')}
+        </div>
+      </div>
+      <div class="deck-card">
+        <div class="ins-line"><span class="eyebrow">Open repos & links</span><span class="note">Voltron GCP</span></div>
+        ${repoButtonsHtml([ATLAS_REPOS.lfm3Mlx, ATLAS_REPOS.z0int, ATLAS_REPOS.soundAtlas, ATLAS_REPOS.atlas])}
+        <div class="exp-link-row" style="margin-top:8px">
+          <a class="exp-link-chip" href="#exp/math500-rescue">MATH-500 Rescue</a>
+          <a class="exp-link-chip" href="#exp/spot-preempt">Spot Preemption</a>
+          <a class="exp-link-chip" href="#exp/rarebench-failover">RareBench Failover</a>
+        </div>
+      </div>`
+  }
+
+  // Story tab (default for GCP Trace)
+  return `<div class="deck-card">
       <div class="ins-line"><span class="eyebrow">What’s happening · ${frontierS.toFixed(1)}s</span><span class="note">${liveMetrics ? fmt(liveMetrics.activeTokS) + ' tok/s' : '797.5s'}</span></div>
       <div class="trace-beat-title">${esc(chapter?.title || 'Full 10,209-Item Reconciliation')}</div>
       <p class="trace-beat-body">${esc(chapter?.decision || '')}</p>
-      <div class="note" style="margin-top:5px">${esc(activeSliceText)}</div>
       <div class="trace-chapters">
         ${chapters
           .map(
@@ -453,63 +1290,28 @@ export function traceInspector({
           )
           .join('')}
       </div>
+      <div class="deck-cta-row">
+        <button type="button" class="atlas-chip" data-copy-hash="#trace/${esc(chapter?.id || 'closure')}?t=${frontierS.toFixed(1)}">${icon('Link2', 13)} Copy beat link</button>
+      </div>
     </div>
-    <div class="ins-block">
+    <div class="deck-card">
       <div class="ins-line">
-        <span class="eyebrow">Real exam I/O (${sIdx + 1}/${samples.length})</span>
+        <span class="eyebrow">Real exam I/O (${ctx.sIdx + 1}/${samples.length})</span>
         <span class="trace-sample-nav">
-          <button type="button" class="inline-mini" data-trace-sample="${(sIdx - 1 + samples.length) % Math.max(1, samples.length)}" aria-label="Previous exam sample">‹ Prev</button>
-          <button type="button" class="inline-mini" data-trace-sample="${(sIdx + 1) % Math.max(1, samples.length)}" aria-label="Next exam sample">Next ›</button>
+          <button type="button" class="inline-mini" data-trace-sample="${(ctx.sIdx - 1 + samples.length) % Math.max(1, samples.length)}" aria-label="Previous exam sample">‹ Prev</button>
+          <button type="button" class="inline-mini" data-trace-sample="${(ctx.sIdx + 1) % Math.max(1, samples.length)}" aria-label="Next exam sample">Next ›</button>
         </span>
       </div>
       ${sampleHtml}
     </div>
-    <div class="ins-block">
-      <div class="ins-line"><span class="eyebrow">Selected item provenance</span><span class="note">${liveMetrics ? fmt(liveMetrics.doneItems) : '10,209'} done</span></div>
+    <div class="deck-card">
+      <div class="ins-line"><span class="eyebrow">Pinned Item & Totals</span><span class="note">$${acc.spotUsdTotal.toFixed(2)} Spot</span></div>
       ${itemHtml}
-    </div>
-    <div class="ins-block">
-      <div class="ins-line"><span class="eyebrow">Reconciled eval totals</span><span class="note">$${acc.spotUsdTotal.toFixed(2)} Spot</span></div>
-      <dl class="atlas-kv">
-        <dt>Eval peak (12-chip OE)</dt><dd>${fmt(acc.evalPeakOeConcurrentTokS)} tok/s</dd>
-        <dt>Eval peak (Core v6e-4)</dt><dd>${fmt(acc.evalPeakCoreTokS)} tok/s</dd>
-        <dt>Item + closure tokens</dt><dd><b>${fmt(acc.grandTotalTokens)}</b></dd>
-        <dt>MATH-500 closures</dt><dd>${acc.math500Rescues} rescued (39.8%→83.4%)</dd>
-        <dt>OE closures</dt><dd>1 PubMedQA · 9 MedCalc miss</dd>
-        <dt>HealthBench / RareBench</dt><dd>${acc.healthbenchRubric} rubric · 0.0% (2.96M tok)</dd>
+      <dl class="atlas-kv" style="margin-top:8px">
+        <dt>Reconciled tokens</dt><dd><b>${fmt(acc.grandTotalTokens)}</b></dd>
+        <dt>MATH-500 rescues</dt><dd>${acc.math500Rescues} (39.8%→83.4%)</dd>
+        <dt>v6e-4 engine peak</dt><dd><b>${fmt(ep.v6e4TokS)} tok/s</b></dd>
       </dl>
-    </div>
-    <div class="ins-block">
-      <div class="ins-line"><span class="eyebrow">Engine peak (t_f14a9829)</span><span class="note">Separate</span></div>
-      <dl class="atlas-kv">
-        <dt>v6e-4 JAX BF16 (B=2048)</dt><dd><b>${fmt(ep.v6e4TokS)} tok/s</b></dd>
-        <dt>v6e-1 per-chip (B=512)</dt><dd>${fmt(ep.v6e1TokS)} tok/s</dd>
-        <dt>Economics · Parity</dt><dd>401.7M tok/$ · KL ${ep.meanKl}</dd>
-        <dt>A100 / L4 / Studio M5</dt><dd>24.1k / 6.4k / 6.1k tok/s</dd>
-      </dl>
-      <div class="atlas-ladder">
-        ${ep.ladder
-          .map(
-            r =>
-              `<div class="atlas-ladder-row"><span>${r.label}</span><div class="atlas-ladder-track"><div class="atlas-ladder-fill" style="width:${Math.max(2, (r.jax / ep.v6e4TokS) * 100).toFixed(1)}%"></div></div><span style="text-align:right">${fmt(r.jax)}</span></div>`,
-          )
-          .join('')}
-      </div>
-    </div>
-    <div class="ins-block">
-      <div class="ins-line"><span class="eyebrow">Benchmarks (${benchFilter < 0 ? 'All 16' : 'Filtered'})</span><button type="button" class="inline-mini" data-trace-bf="-1">Reset</button></div>
-      <div class="atlas-cart-list">
-        ${fleetData.meta.benches
-          .map(
-            (b, i) =>
-              `<button type="button" class="atlas-row-btn ${benchFilter === i ? 'active' : ''}" data-trace-bf="${i}"><span>${esc(b.name)}</span><span class="mono">${b.pct == null ? '250 rubric' : b.pct.toFixed(1) + '%'} · ${b.n}</span></button>`,
-          )
-          .join('')}
-      </div>
-    </div>
-    <div class="ins-block">
-      <div class="ins-line"><span class="eyebrow">Open repos</span><span class="note">Public</span></div>
-      ${repoButtonsHtml([ATLAS_REPOS.lfm3Mlx, ATLAS_REPOS.z0int, ATLAS_REPOS.soundAtlas, ATLAS_REPOS.atlas])}
     </div>`
 }
 

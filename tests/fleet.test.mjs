@@ -2,8 +2,19 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { decodeFleetBinary, buildSectorLayout } from '../src/fleet/data.js'
-import { MODEL_CATALOG, LM_FAMILIES, allNetworkModels } from '../src/fleet/catalog.js'
+import { MODEL_CATALOG, LM_FAMILIES, allNetworkModels, catalogById } from '../src/fleet/catalog.js'
 import { createHapticEngine, buildHapticEvent, stickySnap, HAPTIC_VOCAB } from '../src/fleet/haptics.js'
+import { stepSpring, rubberBand, pickSnap, computeSnaps, snapOnSelect } from '../src/fleet/sheet.js'
+import { parseRoute, serializeRoute, EXPERIMENT_PRESETS } from '../src/fleet/routes.js'
+import {
+  makeVoltronModelGraph,
+  makeVoltronLayerGraph,
+  makeInklingModelGraph,
+  makeInklingLayerGraph,
+  makeFamilyModelGraph,
+  makeFamilyLayerGraph,
+} from '../src/fleet/graphs.js'
+import { arrange, prepare } from '../src/unfold.js'
 
 const meta = JSON.parse(readFileSync('data/fleet_meta.json', 'utf8'))
 const rawBin = readFileSync('data/fleet_items.bin')
@@ -156,4 +167,161 @@ test('Sound Atlas haptics engine enforces preemption, refractory spacing, THUD o
   })
   assert.equal(stickySnap(400.0, [0, 21.8, 178.4, 348.4, 516.1, 727.0], 8.5).snapped, false)
   assert.ok(buildHapticEvent('drillIn').nativeSpanMs > 40)
+})
+
+test('Music Glide bottom sheet physics settle smoothly without overshoot oscillation and rubber-band bounds', () => {
+  const snaps = computeSnaps({ H: 900, W: 1440, peekH: 118, topLimit: 72 })
+  assert.ok(snaps.full < snaps.half && snaps.half < snaps.peek)
+  assert.equal(snapOnSelect('peek'), 'half')
+  assert.equal(snapOnSelect('half'), 'half')
+  assert.equal(snapOnSelect('full'), 'full')
+
+  // Critically damped spring settles from peek -> half in < 1.2s
+  const sh = { y: snaps.peek, v: 0 }
+  let steps = 0
+  while (stepSpring(sh, snaps.half, 1 / 60, false) && steps < 120) steps++
+  assert.equal(sh.y, snaps.half)
+  assert.equal(sh.v, 0)
+  assert.ok(steps > 8 && steps < 90, `unexpected spring step count ${steps}`)
+
+  // Reduced motion snaps in 1 call
+  const shRed = { y: snaps.peek, v: 500 }
+  assert.equal(stepSpring(shRed, snaps.half, 1 / 60, true), false)
+  assert.equal(shRed.y, snaps.half)
+
+  // Rubber-band resists monotonically and never exceeds raw overscroll
+  assert.ok(rubberBand(100) > 0 && rubberBand(100) < 100)
+  assert.ok(rubberBand(200) > rubberBand(100))
+  assert.equal(pickSnap(snaps.half + 20, -1800, snaps), 'full')
+  assert.equal(pickSnap(snaps.half - 20, 1800, snaps), 'peek')
+})
+
+test('deep-link router parses and serializes models, layers, matrices, and experiments cleanly', () => {
+  const rLayer = parseRoute('#hobbylm-embed/layer/7', { meta })
+  assert.equal(rLayer.model, 'hobbylm-embed')
+  assert.equal(rLayer.view, 'layer')
+  assert.equal(rLayer.layer, 7)
+  assert.equal(rLayer.snap, 'half')
+
+  // Malformed percent-encoding never throws at startup
+  const rBad = parseRoute('#%E0%A4%A/layer/3', { meta })
+  assert.ok(rBad && typeof rBad === 'object')
+
+  const rPart = parseRoute('#voltron/layer/3/proj-0?lora=stoa&audio=1', { meta })
+  assert.equal(rPart.model, 'voltron')
+  assert.equal(rPart.view, 'layer')
+  assert.equal(rPart.layer, 3)
+  assert.equal(rPart.part, 'proj-0')
+  assert.equal(rPart.lora, 1)
+  assert.equal(rPart.audio, true)
+
+  const rExp = parseRoute('#exp/math500-rescue', { meta })
+  assert.equal(rExp.view, 'trace')
+  assert.equal(rExp.traceT, 348.4)
+  assert.equal(rExp.traceSpeed, 0.125)
+  assert.equal(rExp.traceBenchIdx, 1)
+  assert.ok(rExp.traceSampleIdx >= 0)
+
+  const rInk = parseRoute('#inkling/unrolled/layer/28', { meta })
+  assert.equal(rInk.model, 'inkling')
+  assert.equal(rInk.view, 'layer')
+  assert.equal(rInk.unrolled, true)
+  assert.equal(rInk.layer, 28)
+
+  const rItem = parseRoute('#trace/item/4200', { meta })
+  assert.equal(rItem.view, 'trace')
+  assert.equal(rItem.traceItem, 4199)
+  assert.equal(rItem.tab, 'items')
+
+  assert.ok(Object.keys(EXPERIMENT_PRESETS).length >= 8)
+
+  const hash = serializeRoute(
+    {
+      activeModel: 'voltron',
+      view: 'layer',
+      voltronStage: 3,
+      sel: { layer: 3, part: 'proj-0' },
+      sheetSnap: 'half',
+      sheetTab: 'layer',
+      cartridge: 1,
+      showAudio: true,
+    },
+    { meta },
+  )
+  assert.equal(hash, '#voltron/layer/3/proj-0?lora=stoa&audio=1')
+
+  // Full snap & overview layer selection round-trip distinctly from unfolded layers
+  const hashOverview = serializeRoute(
+    {
+      activeModel: 'hobbylm-embed',
+      view: 'model',
+      sel: { layer: 7, part: null },
+      sheetSnap: 'full',
+      sheetTab: 'bench',
+    },
+    { meta },
+  )
+  assert.equal(hashOverview, '#hobbylm-embed?layer=7&tab=bench&snap=full')
+  const parsedOv = parseRoute(hashOverview, { meta })
+  assert.equal(parsedOv.model, 'hobbylm-embed')
+  assert.equal(parsedOv.view, 'model')
+  assert.equal(parsedOv.layer, 7)
+  assert.equal(parsedOv.tab, 'bench')
+  assert.equal(parsedOv.snap, 'full')
+})
+
+test('every architecture model has isolated model-specific experiments and genuine unfoldable 3D layers', () => {
+  // Verify zero Voltron MedXpertQA / RareBench leakage into non-Voltron models
+  for (const m of MODEL_CATALOG) {
+    if (m.id === 'voltron' || m.id === 'network') continue
+    const blob = JSON.stringify(m)
+    assert.equal(
+      /MedXpertQA|RareBench|HealthBench/i.test(blob),
+      false,
+      `cross-model benchmark leaked into ${m.id}`,
+    )
+  }
+
+  // Verify ALL custom architecture models produce unfold-compatible model + layer graphs (mix & collect)
+  const fleetStub = { meta }
+  const checks = [
+    ['voltron', makeVoltronModelGraph(fleetStub, null), makeVoltronLayerGraph(fleetStub, null, 3)],
+    [
+      'inkling-24',
+      makeInklingModelGraph(fleetStub, null, { unrolled: false }),
+      makeInklingLayerGraph(fleetStub, null, 12, { unrolled: false }),
+    ],
+    [
+      'inkling-48',
+      makeInklingModelGraph(fleetStub, null, { unrolled: true }),
+      makeInklingLayerGraph(fleetStub, null, 28, { unrolled: true }),
+    ],
+  ]
+  for (const id of [
+    'hobbylm-embed',
+    'hobbylm-1b',
+    'cua-s1',
+    'zaya',
+    'qwen-0.5b',
+    'qwen3.5-4b',
+    'qwen3.8-27b',
+  ]) {
+    const spec = catalogById(id)
+    checks.push([
+      id,
+      makeFamilyModelGraph(spec, null),
+      makeFamilyLayerGraph(spec, null, Math.min(2, spec.archSpec.layers)),
+    ])
+  }
+
+  for (const [name, modelG, layerG] of checks) {
+    assert.ok(!modelG.staticLayout, `${name} should support full 3D unfold/pinch`)
+    assert.ok(modelG.layerCount >= 2, `${name} missing layerCount`)
+    const pm = prepare(modelG)
+    const pd = prepare(layerG)
+    assert.ok(pd.byId.get('mix'), `${name} detail graph missing mix boundary plate`)
+    assert.ok(pd.byId.get('collect'), `${name} detail graph missing collect boundary plate`)
+    const plan = arrange(pm, pd, layerG.layer, 1, 0)
+    assert.ok(plan && pd.visible, `${name} arrange() unfold failed`)
+  }
 })
