@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { palette, rgb } from '../network.js'
 import { short, two, num } from '../model.js'
+import { fitScale as baseFitScale, mix } from '../unfold.js'
 import { OUTCOME_META } from './data.js'
 import { allNetworkModels } from './catalog.js'
 
@@ -143,7 +144,7 @@ function makeBuilder(seed = 4219) {
       )
     }
   }
-  function bypass(a, b, top, n, color, height) {
+  function bypass(a, b, top, n, color, height, overlay = false) {
     for (let i = 0; i < n; i++) {
       const z = (i - (n - 1) / 2) * 0.28
       const y = top * height
@@ -165,6 +166,8 @@ function makeBuilder(seed = 4219) {
         0.11 + i * 0.03,
         a.t,
         b.t,
+        true,
+        overlay,
       )
     }
   }
@@ -209,6 +212,7 @@ function makeBuilder(seed = 4219) {
         between(0.16, 0.3),
         fromSheet.t,
         toSheet.t,
+        true,
         true,
       )
     }
@@ -472,7 +476,10 @@ export function makeVoltronModelGraph(fleetData, weights, { cartridge = -1, show
     layer: 1,
     layerCount: N,
     hasCustomWeights: true,
-    fitScale: hasOverlay ? (w, h) => Math.max(8, Math.min((w - 60) / 23.0, (h - 56) / 11.8)) : null,
+    fitScale: hasOverlay
+      ? (w, h, open = 0, solo = 0) =>
+          mix(Math.max(8, Math.min((w - 60) / 23.0, (h - 56) / 11.8)), baseFitScale(w, h, 1, solo), open)
+      : null,
   }
 }
 
@@ -671,8 +678,12 @@ export function makeVoltronLayerGraph(fleetData, weights, layerNum = 1) {
       eyebrow: `Layer ${two(layerNum)} · SwiGLU`,
       meta: short(w3St.params) + ' weights',
       title: 'Up projection (w3)',
-      body: 'Real crop from feed_forward.w3.weight [7,680 × 2,048], multiplied elementwise with SiLU(w1).',
-      stat: `RMS ${w3St.rms} · 7,680 hidden width`,
+      body: isConv
+        ? 'Real crop from feed_forward.w3.weight [7,680 × 2,048], multiplied elementwise with SiLU(w1).'
+        : 'Shape [7,680 × 2,048] multiplied elementwise with SiLU(w1). Attention layers pack Q/K/V/O/w1/w2 crops, so this plate previews w1 texture.',
+      stat: isConv
+        ? `RMS ${w3St.rms} · 7,680 hidden width`
+        : 'Config shape [7,680 × 2,048] · shared w1 preview',
       weights: w3St.params,
     },
   })
@@ -872,8 +883,226 @@ export function makeInklingModelGraph(fleetData, weights, { unrolled = false } =
     dots: b.dots,
     mode: 'model',
     layer: 1,
-    layerCount: unrolled ? 0 : count,
-    staticLayout: true,
+    layerCount: count,
+    hasCustomWeights: true,
+  }
+}
+
+/**
+ * 3a. Inkling-2-Mini Layer Unfold (supports both 24 Physical Blocks and 48 Unrolled Visits!)
+ */
+export function makeInklingLayerGraph(fleetData, weights, layerNum = 1, { unrolled = false } = {}) {
+  const b = makeBuilder(9200 + layerNum + (unrolled ? 100 : 0))
+  const ink = fleetData.meta.inkling
+  const total = unrolled ? ink.visits : ink.uniqueBlocks
+  const i = Math.max(0, Math.min(total - 1, layerNum - 1))
+  const isPrelude = i < 6
+  const isEpi = unrolled ? i >= 42 : i >= 18
+  const isCore = !isPrelude && !isEpi
+  const passIdx = !isCore ? 0 : unrolled ? Math.floor((i - 6) / 12) + 1 : 0
+  const physIdx = !unrolled ? i : isPrelude ? i : isEpi ? i - 24 : 6 + ((i - 6) % 12)
+  const isGlobal = i % 6 === 5
+  const scopeLabel = unrolled
+    ? isCore
+      ? `Visit ${two(layerNum)} / 48 · Core Pass ${passIdx} (Block ${two(physIdx + 1)})`
+      : `Visit ${two(layerNum)} / 48 · ${isPrelude ? 'Prelude' : 'Epilogue'}`
+    : `Block ${two(layerNum)} / 24 · ${isCore ? 'Looped Core ×3' : isPrelude ? 'Prelude' : 'Epilogue'}`
+  const crop = k => weights?.derivedCrop(10 + ((physIdx * 3 + k) % 24), 24, 16)
+
+  const inNorm = b.plate('mix', -10.3, 0, 0, 4.55, 1.7, mint, {
+    t: 0,
+    cols: 16,
+    rows: 24,
+    weights: crop(0),
+    explain: {
+      eyebrow: scopeLabel,
+      meta: 'd = 2,304 · Config schematic',
+      title: 'Block RMSNorm',
+      body: isCore
+        ? 'Normalizes the 2,304-dim residual stream entering a shared 12-layer looped core block reused across 3 sequential passes.'
+        : 'Normalizes the 2,304-dim residual stream entering this single-pass boundary block.',
+      stat: `Physical weight block ${two(physIdx + 1)} / 24`,
+    },
+  })
+
+  const projs = [
+    {
+      id: 'proj-0',
+      y: 2.25,
+      h: 1.45,
+      c: mint,
+      title: 'ShortConv (k=4)',
+      note: '4-tap local causal convolution pre-mixing adjacent tokens before attention.',
+    },
+    {
+      id: 'proj-1',
+      y: 0.72,
+      h: 1.25,
+      c: cyan,
+      title: 'Query projection (16Q)',
+      note: '16 query heads × 128 dim with RoPE positional phase.',
+    },
+    {
+      id: 'proj-2',
+      y: -0.72,
+      h: 1.05,
+      c: blue,
+      title: 'Key projection (8KV)',
+      note: '8 KV heads × 128 dim feeding sink + w=1024 sliding KV cache.',
+    },
+    {
+      id: 'proj-3',
+      y: -2.1,
+      h: 1.05,
+      c: indigo,
+      title: 'Value projection (8KV)',
+      note: '8 value heads stored in the bounded sliding/global cache.',
+    },
+  ].map((ms, k) => {
+    const p = b.plate(ms.id, -6.9, ms.y, 0, ms.h, 2.15, ms.c, {
+      rows: 24,
+      cols: 16,
+      t: 0.18,
+      weights: crop(k + 1),
+      explain: {
+        eyebrow: scopeLabel,
+        meta: 'Config schematic · exact shapes',
+        title: ms.title,
+        body: ms.note,
+        stat: `hidden 2,304 · 8 KV heads × 128`,
+      },
+    })
+    b.bundle(inNorm, p, k === 0 ? 52 : 36, { spread: 0.22, alpha: 0.26 })
+    return p
+  })
+
+  const mixer = b.plate('memory', -3.35, 0, 0, 5.4, 2.15, isGlobal ? gold : blue, {
+    t: 0.36,
+    rows: 24,
+    cols: 16,
+    weights: crop(5),
+    explain: {
+      eyebrow: scopeLabel,
+      meta: isGlobal ? 'Global Attn (8 of 48)' : 'Sliding w=1024 + Sink',
+      title: isGlobal ? 'Global GQA Attention' : 'Sliding-1024 Sink Attention',
+      body: isGlobal
+        ? 'Full-sequence global attention checkpoint syncing long-range reasoning across loop passes.'
+        : 'Bounded 1,024-token sliding window plus attention-sink tokens keeping KV RAM tight during 3× looped depth.',
+      stat: '40 sliding + 8 global visits · 3.70 GB quantized',
+    },
+  })
+  projs.forEach(p => b.bundle(p, mixer, 42, { alpha: 0.25 }))
+
+  const outProj = b.plate('attnOut', -0.45, 0, 0, 4.8, 1.85, indigo, {
+    t: 0.48,
+    rows: 24,
+    cols: 16,
+    weights: crop(6),
+    explain: {
+      eyebrow: scopeLabel,
+      meta: '[2,304 × 2,304]',
+      title: 'Attention output projection',
+      body: 'Projects all attention heads back into Inkling-2-Mini’s 2,304-dim residual stream.',
+      stat: '47.5 tok/s M5 MLX · 113–126 tok/s 3090/4090',
+    },
+  })
+  b.bundle(mixer, outProj, 106, { cross: 0.28, alpha: 0.22 })
+
+  const moeRouter = b.plate('moeMix', 2.0, 0, 0, 4.7, 1.72, isCore ? gold : violet, {
+    t: 0.58,
+    rows: 24,
+    cols: 16,
+    weights: crop(7),
+    explain: {
+      eyebrow: scopeLabel,
+      meta: isCore ? 'Reused ×3 passes' : 'Boundary MoE',
+      title: 'MoE Router & Norm',
+      body: 'Routes each token to active sparse experts inside this block — in the looped core, the same weights refine the state on passes 1, 2, and 3.',
+      stat: '3.2B physical weights → 48-layer effective depth',
+    },
+  })
+  b.bundle(outProj, moeRouter, 88, { alpha: 0.28, cross: 0.48 })
+
+  const w1 = b.plate('ffn-w1', 4.95, 1.6, 0.22, 2.3, 2.1, violet, {
+    t: 0.72,
+    rows: 24,
+    cols: 16,
+    weights: crop(8),
+    explain: {
+      eyebrow: scopeLabel,
+      meta: 'Config schematic',
+      title: 'Active MoE Gate (w1)',
+      body: 'SwiGLU gate projection for the routed expert bank.',
+      stat: 'Sparse MoE · 2× depth reuse',
+    },
+  })
+  const w3 = b.plate('ffn-w3', 4.95, -1.6, -0.22, 2.3, 2.1, pink, {
+    t: 0.72,
+    rows: 24,
+    cols: 16,
+    weights: crop(9),
+    explain: {
+      eyebrow: scopeLabel,
+      meta: 'Config schematic',
+      title: 'Active MoE Up (w3)',
+      body: 'SwiGLU up projection multiplied elementwise with SiLU(w1).',
+      stat: 'Sparse MoE · shared physical block',
+    },
+  })
+  const w2 = b.plate('ffn-w2', 7.65, 0, 0, 4.7, 2.05, amber, {
+    t: 0.86,
+    rows: 24,
+    cols: 16,
+    weights: crop(10),
+    explain: {
+      eyebrow: scopeLabel,
+      meta: 'Config schematic',
+      title: 'Expert Down Projection (w2)',
+      body: 'Contracts weighted expert outputs back to 2,304 dims.',
+      stat: isCore ? 'Feeds next block or loops back to Block 07' : 'Feeds next sequential block',
+    },
+  })
+  const collect = b.plate('collect', 10.3, 0, 0, 4.65, 1.85, gold, {
+    t: 1,
+    rows: 24,
+    cols: 16,
+    weights: crop(11),
+    explain: {
+      eyebrow: scopeLabel,
+      meta: layerNum === total ? 'To LM head' : `To ${unrolled ? 'Visit' : 'Block'} ${two(layerNum + 1)}`,
+      title: 'Residual merge',
+      body:
+        !unrolled && layerNum === 18
+          ? 'At Block 18 exit, activations loop back to Block 07 twice (passes 2 & 3) before proceeding to the 6-block Epilogue.'
+          : 'Adds the MoE update back onto the 2,304-dim residual stream.',
+      stat: layerNum === total ? 'Next · Final readout' : `Next · #${two(layerNum + 1)}`,
+    },
+  })
+
+  b.bundle(moeRouter, w1, 60, { alpha: 0.25, spread: 0.2 })
+  b.bundle(moeRouter, w3, 60, { alpha: 0.25, spread: 0.2 })
+  b.bundle(w1, w2, 60, { alpha: 0.25, spread: 0.2 })
+  b.bundle(w3, w2, 60, { alpha: 0.25, spread: 0.2 })
+  b.bundle(w2, collect, 100, { alpha: 0.26, cross: 0.45 })
+  b.bypass(inNorm, moeRouter, -1, 4, cyan, 4.55)
+  b.bypass(moeRouter, collect, 1, 4, isCore ? gold : violet, 4.7)
+
+  b.label(inNorm, 'RMSNorm', '', -1, { length: 40 })
+  b.label(projs[0], 'Conv · Q · K · V', '', 1, { length: 34 })
+  b.label(mixer, isGlobal ? 'Global Attn' : 'Sliding-1024', '', -1, { length: 56 })
+  b.label(outProj, 'Out proj', '', 1, { length: 34 })
+  b.label(w1, 'MoE SwiGLU', 'w1 · w3', 1, { length: 34 })
+  b.label(w2, 'Down proj', 'w2', -1, { length: 38 })
+  b.label(collect, 'Merge', '', -1, { length: 40 })
+
+  return {
+    nodes: b.nodes,
+    plates: b.plates,
+    cables: b.cables,
+    labels: b.labels,
+    dots: b.dots,
+    mode: 'layer',
+    layer: layerNum,
     hasCustomWeights: true,
   }
 }
@@ -1002,9 +1231,9 @@ export function makeFamilyModelGraph(spec, weights) {
   })
   b.bundle(output, end, isTiny ? 96 : 132, { alpha: 0.27, spread: 0.26, cross: 0.88 })
 
-  // Subtle top residual bypass fibers so learners see skip-connections visually
+  // Subtle top residual bypass fibers so learners see skip-connections visually (fade out on unfold!)
   if (N >= 2) {
-    b.bypass(layers[0], layers[N - 1], 1, isTiny ? 3 : 4, a.accent, isTiny ? 3.2 : 4.25)
+    b.bypass(layers[0], layers[N - 1], 1, isTiny ? 3 : 4, a.accent, isTiny ? 3.2 : 4.25, true)
   }
 
   b.label(start, a.inLabel || 'Input', '', -1, { token: 'input', length: 40 })
@@ -1031,9 +1260,306 @@ export function makeFamilyModelGraph(spec, weights) {
     mode: 'model',
     layer: 1,
     layerCount: N,
-    staticLayout: true,
     hasCustomWeights: true,
-    fitScale: isTiny ? (w, h) => Math.max(10, Math.min((w - 80) / 18.5, (h - 70) / 9.2)) : null,
+    fitScale: isTiny
+      ? (w, h, open = 0, solo = 0) =>
+          mix(Math.max(10, Math.min((w - 80) / 18.5, (h - 70) / 9.2)), baseFitScale(w, h, 1, solo), open)
+      : null,
+  }
+}
+
+/**
+ * 3c. Universal Family Layer Unfold Graph — enables full Qwen4-grade pinch/wheel unfold,
+ *     bank labels, layer-to-layer glide, and internal plate picking on EVERY family model
+ *     (HobbyLM-Embed-140M, HobbyLM-1B, CUA-S1, ZAYA1-8B, Qwen2.5-0.5B, Qwen3.5-4B, Qwen3.8-27B)!
+ */
+export function makeFamilyLayerGraph(spec, weights, layerNum = 1) {
+  const a = spec.archSpec
+  const total = a.layers
+  const i = Math.max(0, Math.min(total - 1, layerNum - 1))
+  const kind = a.kindAt(i)
+  const b = makeBuilder((a.seed || 6400) + layerNum * 31)
+  const crop = k => weights?.derivedCrop(((a.seed || 7) + i * 5 + k) % 24, 24, 16)
+  const eyebrow = `${spec.name} · Layer ${two(layerNum)} / ${total}`
+  const isCua = spec.id === 'cua-s1'
+  const isZaya = spec.id === 'zaya'
+  const isMoe = kind === 'moe' || isZaya
+
+  const inNorm = b.plate('mix', -10.3, 0, 0, 4.55, 1.7, a.colA, {
+    t: 0,
+    cols: 16,
+    rows: 24,
+    weights: crop(0),
+    explain: {
+      eyebrow,
+      meta: `d = ${a.dim} · Config schematic`,
+      title: isCua ? 'UTF-8 Byte Norm (d=128)' : 'Input RMSNorm',
+      body: isCua
+        ? 'Normalizes the 128-dim raw UTF-8 accessibility-tree byte representation with zero subword tokenizer.'
+        : `Normalizes the ${a.dim.toLocaleString('en-US')}-dim residual stream before ${a.labelAt(i)}.`,
+      stat: a.statAt(i),
+    },
+  })
+
+  const projSpecs = isCua
+    ? [
+        {
+          id: 'proj-0',
+          y: 2.0,
+          h: 1.55,
+          c: a.colA,
+          title: i === 0 ? 'Byte Query (4H × 32)' : 'Action Query (fill/check/click/skip)',
+          note:
+            i === 0
+              ? '4 query heads attending across up to 224 raw UTF-8 a11y bytes.'
+              : 'Queries each candidate UI action directly against the encoded screen context.',
+        },
+        {
+          id: 'proj-1',
+          y: 0,
+          h: 1.45,
+          c: a.colB,
+          title: 'Key projection (4H × 32)',
+          note: 'Compact d=128 keys keeping total model weight at just 706K params (2.8 MB).',
+        },
+        {
+          id: 'proj-2',
+          y: -2.0,
+          h: 1.45,
+          c: a.accent,
+          title: 'Value projection (4H × 32)',
+          note: 'Carries byte-level DOM attributes (name, role, type, aria-label) into the scorer.',
+        },
+      ]
+    : isZaya
+      ? [
+          {
+            id: 'proj-0',
+            y: 2.0,
+            h: 1.65,
+            c: a.colA,
+            title: 'Latent Conv Down-Proj',
+            note: 'Compresses queries and keys via convolutional projection into CCA latent space.',
+          },
+          {
+            id: 'proj-1',
+            y: 0,
+            h: 1.45,
+            c: a.colB,
+            title: 'Compressed Latent Keys',
+            note: 'Drastically smaller KV cache footprint across 40 layers than standard GQA.',
+          },
+          {
+            id: 'proj-2',
+            y: -2.0,
+            h: 1.45,
+            c: a.accent,
+            title: 'Compressed Latent Values',
+            note: 'Stores compact value features for long-context Spot TPU & edge serving.',
+          },
+        ]
+      : [
+          {
+            id: 'proj-0',
+            y: 2.0,
+            h: 1.75,
+            c: a.colA,
+            title: 'Query projection (q_proj)',
+            note: `${a.labelAt(i)} query heads with RoPE positional encoding (d = ${a.dim}).`,
+          },
+          {
+            id: 'proj-1',
+            y: 0,
+            h: 1.25,
+            c: a.colB,
+            title: 'Key projection (k_proj)',
+            note: 'Grouped-query key heads minimizing KV cache memory bandwidth.',
+          },
+          {
+            id: 'proj-2',
+            y: -2.0,
+            h: 1.25,
+            c: indigo,
+            title: 'Value projection (v_proj)',
+            note: 'Grouped-query value heads read out during attention mixing.',
+          },
+        ]
+
+  const projs = projSpecs.map((ms, k) => {
+    const p = b.plate(ms.id, -6.9, ms.y, 0, ms.h, 2.2, ms.c, {
+      rows: 24,
+      cols: 16,
+      t: 0.18,
+      weights: crop(k + 1),
+      explain: {
+        eyebrow,
+        meta: 'Config schematic · exact shapes',
+        title: ms.title,
+        body: ms.note,
+        stat: `d = ${a.dim} · ${spec.familyLabel}`,
+      },
+    })
+    b.bundle(inNorm, p, 48, { spread: 0.22, alpha: 0.26 })
+    return p
+  })
+
+  const mixerTitle = isCua
+    ? i === 0
+      ? 'Byte Self-Attention (4H)'
+      : 'Option-Attention Cross-Scorer'
+    : isZaya
+      ? 'Compressed Conv Attn (CCA)'
+      : spec.id === 'hobbylm-embed'
+        ? 'Bidirectional 8Q/2KV GQA'
+        : 'Grouped-Query Attention'
+  const mixer = b.plate('memory', -3.35, 0, 0, 5.4, 2.15, a.colB, {
+    t: 0.36,
+    rows: 24,
+    cols: 16,
+    weights: crop(4),
+    explain: {
+      eyebrow,
+      meta: 'Config schematic',
+      title: mixerTitle,
+      body: a.bodyAt(i),
+      stat: a.statAt(i),
+    },
+  })
+  projs.forEach(p => b.bundle(p, mixer, 44, { alpha: 0.25 }))
+
+  const outProj = b.plate('attnOut', -0.45, 0, 0, 4.8, 1.85, indigo, {
+    t: 0.48,
+    rows: 24,
+    cols: 16,
+    weights: crop(5),
+    explain: {
+      eyebrow,
+      meta: `[${a.dim} × ${a.dim}]`,
+      title: isZaya ? 'CCA Up-Proj + Residual Scalar' : 'Output projection (o_proj)',
+      body: isZaya
+        ? 'Lifts CCA attention readout back to d=2,048 with learnable residual scaling.'
+        : `Combines attention heads back into the ${a.dim.toLocaleString('en-US')}-dim residual stream.`,
+      stat: spec.badge,
+    },
+  })
+  b.bundle(mixer, outProj, 108, { cross: 0.28, alpha: 0.22 })
+
+  const ffnNorm = b.plate('moeMix', 2.0, 0, 0, 4.7, 1.72, isMoe ? a.accent : indigo, {
+    t: 0.58,
+    rows: 24,
+    cols: 16,
+    weights: crop(6),
+    explain: {
+      eyebrow,
+      meta: isMoe ? 'Sparse MoE Router' : 'Dense SwiGLU Norm',
+      title: isZaya
+        ? 'ZAYA 3L Non-Linear Router'
+        : spec.id === 'hobbylm-embed' && isMoe
+          ? 'Dropless Sigmoid Router (top-8 / 32)'
+          : isMoe
+            ? 'Sparse MoE Router'
+            : 'Post-Attention Norm',
+      body: isMoe
+        ? 'Scores sparse experts and activates only the top subset for each token — keeping active FLOPs tiny.'
+        : 'Normalizes post-attention activations before the dense feed-forward network.',
+      stat: a.statAt(i),
+    },
+  })
+  b.bundle(outProj, ffnNorm, 90, { alpha: 0.28, cross: 0.48 })
+
+  const w1 = b.plate('ffn-w1', 4.95, 1.55, 0.22, 2.35, 2.1, violet, {
+    t: 0.72,
+    rows: 24,
+    cols: 16,
+    weights: crop(7),
+    explain: {
+      eyebrow,
+      meta: isMoe ? 'Active Expert Bank A' : 'SwiGLU Gate (w1)',
+      title: isMoe ? 'Routed Experts · Gate (w1)' : 'FFN Gate projection (w1)',
+      body: isMoe
+        ? 'Active routed SwiGLU experts selected for this token.'
+        : 'SiLU-gated expansion layer inside the feed-forward block.',
+      stat: spec.headline,
+    },
+  })
+  const w3 = b.plate('ffn-w3', 4.95, -1.55, -0.22, 2.35, 2.1, pink, {
+    t: 0.72,
+    rows: 24,
+    cols: 16,
+    weights: crop(8),
+    explain: {
+      eyebrow,
+      meta: isMoe ? 'Active Expert Bank B' : 'SwiGLU Up (w3)',
+      title: isMoe ? 'Routed Experts · Up (w3)' : 'FFN Up projection (w3)',
+      body: isMoe
+        ? 'Parallel up-projection inside the active sparse experts.'
+        : 'Elementwise multiplier paired with SiLU(w1).',
+      stat: `Config schematic · d = ${a.dim}`,
+    },
+  })
+  const w2 = b.plate('ffn-w2', 7.65, 0, 0, 4.7, 2.05, amber, {
+    t: 0.86,
+    rows: 24,
+    cols: 16,
+    weights: crop(9),
+    explain: {
+      eyebrow,
+      meta: isMoe ? 'Weighted Expert Sum' : 'SwiGLU Down (w2)',
+      title: isMoe ? 'Expert Down & Merge (w2)' : 'FFN Down projection (w2)',
+      body: `Contracts expanded hidden features back to ${a.dim.toLocaleString('en-US')} dimensions.`,
+      stat: `Try locally: ${spec.tryCmd}`,
+    },
+  })
+  const collect = b.plate('collect', 10.3, 0, 0, 4.65, 1.85, gold, {
+    t: 1,
+    rows: 24,
+    cols: 16,
+    weights: crop(10),
+    explain: {
+      eyebrow,
+      meta: layerNum === total ? `To ${a.outTitle || 'LM head'}` : `To Layer ${two(layerNum + 1)}`,
+      title: 'Residual merge',
+      body:
+        layerNum === total
+          ? `Adds the final layer update and forwards directly into ${a.outTitle || 'the output head'}.`
+          : `Adds the block update onto the residual stream entering Layer ${two(layerNum + 1)}.`,
+      stat: layerNum === total ? `Next · ${a.outLabel || 'Output'}` : `Next · Layer ${two(layerNum + 1)}`,
+    },
+  })
+
+  b.bundle(ffnNorm, w1, 60, { alpha: 0.25, spread: 0.2 })
+  b.bundle(ffnNorm, w3, 60, { alpha: 0.25, spread: 0.2 })
+  b.bundle(w1, w2, 60, { alpha: 0.25, spread: 0.2 })
+  b.bundle(w3, w2, 60, { alpha: 0.25, spread: 0.2 })
+  b.bundle(w2, collect, 102, { alpha: 0.26, cross: 0.45 })
+  b.bypass(inNorm, ffnNorm, -1, 4, a.colA, 4.55)
+  b.bypass(ffnNorm, collect, 1, 4, a.accent, 4.7)
+
+  b.label(inNorm, isCua ? 'Byte Norm' : 'RMSNorm', '', -1, { length: 40 })
+  b.label(projs[0], isCua ? 'Q · K · V (4H)' : isZaya ? 'CCA Latent' : 'Q · K · V', '', 1, { length: 34 })
+  b.label(
+    mixer,
+    isCua ? (i === 0 ? 'Byte Attn' : 'Option-Attn') : isZaya ? 'CCA Mixer' : 'GQA Attn',
+    '',
+    -1,
+    {
+      length: 56,
+    },
+  )
+  b.label(outProj, 'Out proj', '', 1, { length: 34 })
+  b.label(w1, isMoe ? 'Sparse MoE' : 'SwiGLU', isMoe ? 'routed' : 'w1 · w3', 1, { length: 34 })
+  b.label(w2, 'Down proj', 'w2', -1, { length: 38 })
+  b.label(collect, 'Merge', '', -1, { length: 40 })
+
+  return {
+    nodes: b.nodes,
+    plates: b.plates,
+    cables: b.cables,
+    labels: b.labels,
+    dots: b.dots,
+    mode: 'layer',
+    layer: layerNum,
+    hasCustomWeights: true,
   }
 }
 

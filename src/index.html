@@ -54,6 +54,16 @@
           <button data-view="trace"><i data-icon="Waypoints 17"></i>GCP Trace</button>
         </nav>
         <div class="header-tools">
+          <button
+            id="share-link-btn"
+            class="text-button share-nav-btn"
+            data-action="shareLink"
+            title="Copy direct link to this model, layer, or experiment"
+            aria-label="Copy direct link"
+          >
+            <i data-icon="Link2 15"></i><span id="share-link-label">Link</span>
+          </button>
+          <span class="divider"></span>
           <a
             id="repo-link"
             class="text-button repo-nav-btn"
@@ -206,7 +216,7 @@
               <div class="labels"></div>
               <div class="hover" id="network-hint" role="tooltip" hidden></div>
             </div>
-            <div class="stage-foot">
+            <div class="stage-foot" id="stage-foot">
               <div class="layer-scope">
                 <button
                   id="layer-alone"
@@ -222,11 +232,11 @@
               </div>
               <div class="instructions">
                 <span><i data-icon="Orbit 15"></i>Drag to orbit</span>
-                <span><i data-icon="Mouse 15"></i>Zoom on a layer to open it</span>
-                <span><i data-icon="MousePointer2 15"></i>Click to inspect</span>
+                <span><i data-icon="MousePointer2 15"></i>Click any layer to inspect below</span>
+                <span><i data-icon="Mouse 15"></i>Zoom on a sheet to unfold</span>
               </div>
               <div class="touch-hint">
-                <i data-icon="Orbit 15"></i>Hold &amp; glide to inspect · Pinch to open · Double-tap to reset
+                <i data-icon="Orbit 15"></i>Tap layer to inspect · Hold &amp; glide · Double-tap to reset
               </div>
               <div class="camera">
                 <div class="button-pair">
@@ -250,149 +260,251 @@
               </div>
             </div>
           </div>
-          <aside id="inspector" aria-label="Inspector" class="panel"></aside>
         </section>
         <section id="parameters" hidden aria-label="Parameter explorer"></section>
       </main>
-      <footer id="player" class="panel" aria-label="Token playback">
-        <div id="trace-player" hidden>
-          <div class="trace-bar-top">
-            <div class="trace-transport">
+      <section
+        id="sheet"
+        class="glide-sheet panel"
+        data-snap="peek"
+        aria-label="Layer inspector and playback deck"
+      >
+        <div class="sheet-chrome" id="sheet-chrome">
+          <div
+            class="sheet-grab"
+            id="sheet-grab"
+            role="button"
+            tabindex="0"
+            aria-label="Drag or click to expand layer details"
+            title="Drag or click to expand / collapse deck (I)"
+          >
+            <i></i>
+          </div>
+          <div class="deck-bar" id="deck-header">
+            <div class="deck-left">
+              <span class="deck-dot" id="deck-dot" aria-hidden="true"></span>
+              <button type="button" class="deck-now" id="deck-now" title="Expand or collapse layer details">
+                <b id="deck-title">Layer 03 · Full attention</b>
+                <small id="deck-sub">16Q/4KV GQA · Real BF16 · Tap any sheet</small>
+              </button>
+            </div>
+            <div
+              class="depth-reel"
+              id="depth-reel"
+              data-no-sheet-drag
+              role="group"
+              aria-label="Interactive layer depth reel"
+            ></div>
+            <div class="deck-actions">
               <button
                 type="button"
-                class="square"
-                id="trace-restart"
-                title="Restart GCP trace (0.0s)"
-                aria-label="Restart trace"
+                class="square deck-step"
+                data-deck-step="-1"
+                title="Previous layer"
+                aria-label="Previous layer"
               >
-                <i data-icon="RotateCcw 16"></i>
+                <i data-icon="ChevronLeft 16"></i>
               </button>
               <button
                 type="button"
-                class="play trace-play-btn"
-                id="trace-play"
-                title="Play / Pause full 797.5s GCP trace (Space)"
-                aria-label="Play GCP trace"
+                class="square deck-step"
+                data-deck-step="1"
+                title="Next layer"
+                aria-label="Next layer"
               >
-                <i data-icon="Play 18"></i>
+                <i data-icon="ChevronRight 16"></i>
               </button>
-              <div class="trace-speeds" role="group" aria-label="Playback timescale">
-                <button type="button" class="trace-spd" data-trace-spd="0.05">0.05×</button>
-                <button type="button" class="trace-spd" data-trace-spd="0.125">0.125×</button>
-                <button type="button" class="trace-spd" data-trace-spd="0.25">0.25×</button>
-                <button type="button" class="trace-spd" data-trace-spd="1">1×</button>
-                <button type="button" class="trace-spd" data-trace-spd="4">4×</button>
-                <button type="button" class="trace-spd active" data-trace-spd="16">16×</button>
-                <button type="button" class="trace-spd" data-trace-spd="40">40×</button>
+              <button
+                type="button"
+                class="square deck-play-mini"
+                id="deck-play-mini"
+                data-action="play"
+                title="Play / Pause (Space)"
+                aria-label="Play"
+              >
+                <i data-icon="Play 15"></i>
+              </button>
+              <button
+                type="button"
+                class="square deck-snap-btn"
+                id="deck-snap-btn"
+                data-action="panel"
+                title="Expand or fold bottom deck (I)"
+                aria-label="Expand or fold bottom deck"
+              >
+                <i data-icon="ChevronUp 16"></i>
+              </button>
+            </div>
+          </div>
+          <div class="deck-tabs-row">
+            <nav
+              class="sheet-tabs"
+              id="sheet-tabs"
+              role="tablist"
+              aria-label="Deck views"
+              style="--n: 3; --k: 0"
+            ></nav>
+            <button
+              type="button"
+              class="deck-status-pill"
+              id="deck-status-pill"
+              title="Open GCP Trace playback"
+            >
+              <i class="status-pulse"></i>
+              <span id="deck-status-text">420.0s · 216k tok/s peak</span>
+            </button>
+          </div>
+        </div>
+        <div class="sheet-body" id="sheet-body">
+          <footer id="player" aria-label="Token and trace playback">
+            <div id="trace-player" hidden>
+              <div class="trace-bar-top">
+                <div class="trace-transport">
+                  <button
+                    type="button"
+                    class="square"
+                    id="trace-restart"
+                    title="Restart GCP trace (0.0s)"
+                    aria-label="Restart trace"
+                  >
+                    <i data-icon="RotateCcw 16"></i>
+                  </button>
+                  <button
+                    type="button"
+                    class="play trace-play-btn"
+                    id="trace-play"
+                    title="Play / Pause full 797.5s GCP trace (Space)"
+                    aria-label="Play GCP trace"
+                  >
+                    <i data-icon="Play 18"></i>
+                  </button>
+                  <div class="trace-speeds" role="group" aria-label="Playback timescale">
+                    <button type="button" class="trace-spd" data-trace-spd="0.05">0.05×</button>
+                    <button type="button" class="trace-spd" data-trace-spd="0.125">0.125×</button>
+                    <button type="button" class="trace-spd" data-trace-spd="0.25">0.25×</button>
+                    <button type="button" class="trace-spd" data-trace-spd="1">1×</button>
+                    <button type="button" class="trace-spd" data-trace-spd="4">4×</button>
+                    <button type="button" class="trace-spd active" data-trace-spd="16">16×</button>
+                    <button type="button" class="trace-spd" data-trace-spd="40">40×</button>
+                  </div>
+                </div>
+                <div class="trace-controls">
+                  <label class="trace-scrubber">
+                    <span id="trace-t">797.5s</span>
+                    <input id="trace-scrub" type="range" min="0" max="797.5" step="0.5" value="797.5" />
+                    <span class="muted">/ 797.5s</span>
+                  </label>
+                  <button type="button" class="atlas-chip active" data-trace-bf="-1">All 16</button>
+                  <button type="button" class="atlas-chip" data-trace-bf="1">MATH-500</button>
+                  <button type="button" class="atlas-chip" data-trace-bf="15">RareBench</button>
+                </div>
+              </div>
+              <div class="trace-bar-foot">
+                <div class="trace-legend" id="trace-legend"></div>
+                <span class="trace-eq">
+                  <span>18,583,555 item + 175,837 closure = <b>18,759,392</b> tok · $2.76</span>
+                  <span class="trace-eq-bar" aria-hidden="true"
+                    ><span class="trace-eq-item"></span><span class="trace-eq-closure"></span
+                  ></span>
+                </span>
               </div>
             </div>
-            <div class="trace-controls">
-              <label class="trace-scrubber">
-                <span id="trace-t">797.5s</span>
-                <input id="trace-scrub" type="range" min="0" max="797.5" step="0.5" value="797.5" />
-                <span class="muted">/ 797.5s</span>
-              </label>
-              <button type="button" class="atlas-chip active" data-trace-bf="-1">All 16</button>
-              <button type="button" class="atlas-chip" data-trace-bf="1">MATH-500</button>
-              <button type="button" class="atlas-chip" data-trace-bf="15">RareBench</button>
+            <div class="sequence">
+              <button class="select" data-popup="examples" aria-label="Change example" aria-expanded="false">
+                <i data-icon="TextQuote 16"></i><span>Example</span><i data-icon="ChevronDown 15"></i>
+              </button>
+              <span class="divider"></span>
+              <div id="sentence" aria-label="Prompt and completion"></div>
+              <div class="sequence-end">
+                <span class="token-total"
+                  ><span id="token-count"></span> <span id="token-unit">items</span></span
+                >
+                <button
+                  class="square"
+                  data-action="format"
+                  title="Show joined text"
+                  aria-label="Show joined text"
+                  aria-pressed="false"
+                >
+                  <i data-icon="Type 16"></i>
+                </button>
+              </div>
             </div>
-          </div>
-          <div class="trace-bar-foot">
-            <div class="trace-legend" id="trace-legend"></div>
-            <span class="trace-eq">
-              <span>18,583,555 item + 175,837 closure = <b>18,759,392</b> tok · $2.76</span>
-              <span class="trace-eq-bar" aria-hidden="true"
-                ><span class="trace-eq-item"></span><span class="trace-eq-closure"></span
-              ></span>
-            </span>
-          </div>
+            <div class="timeline">
+              <div class="track">
+                <div id="elapsed"></div>
+                <div id="marks"></div>
+                <div id="knob"></div>
+              </div>
+              <input
+                type="range"
+                min="0"
+                value="0"
+                step="1"
+                max="819"
+                id="scrub"
+                aria-label="Move through tokens and layers"
+              />
+            </div>
+            <div class="transport">
+              <div class="controls">
+                <button
+                  class="square"
+                  aria-label="Restart from prompt"
+                  title="Restart from prompt (Home)"
+                  data-action="restart"
+                >
+                  <i data-icon="RotateCcw 17"></i>
+                </button>
+                <button
+                  class="square"
+                  aria-label="Previous token"
+                  title="Previous token (←)"
+                  data-action="back"
+                >
+                  <i data-icon="StepBack 20"></i>
+                </button>
+                <button class="play" data-action="play" title="Play (Space)" aria-label="Play">
+                  <i data-icon="Play 20"></i>
+                </button>
+                <button class="square" aria-label="Next token" title="Next token (→)" data-action="next">
+                  <i data-icon="StepForward 20"></i>
+                </button>
+                <span class="divider"></span>
+                <button
+                  id="speed"
+                  class="small-select"
+                  data-popup="speeds"
+                  aria-label="Playback speed"
+                  aria-expanded="false"
+                >
+                  <i data-icon="Gauge 16"></i><span>1×</span><i data-icon="ChevronDown 14"></i>
+                </button>
+                <button
+                  id="unit"
+                  title="Change step size"
+                  class="small-select"
+                  data-popup="steps"
+                  aria-expanded="false"
+                >
+                  <span class="muted">Step by </span><span id="unit-name">Token</span
+                  ><i data-icon="ChevronDown 14"></i>
+                </button>
+              </div>
+              <button id="now" data-popup="layers" aria-expanded="false" title="Jump to any layer">
+                <span id="now-dot"></span><span id="now-text">Token embedding</span
+                ><i data-icon="ChevronDown 14"></i>
+              </button>
+              <div class="recording">
+                <button data-action="about" class="text-button" title="How this trace was recorded">
+                  <i data-icon="Activity 15"></i><span id="recording-label">Recorded inference</span>
+                </button>
+              </div>
+            </div>
+          </footer>
+          <aside id="inspector" aria-label="Inspector"></aside>
         </div>
-        <div class="sequence">
-          <button class="select" data-popup="examples" aria-label="Change example" aria-expanded="false">
-            <i data-icon="TextQuote 16"></i><span>Example</span><i data-icon="ChevronDown 15"></i>
-          </button>
-          <span class="divider"></span>
-          <div id="sentence" aria-label="Prompt and completion"></div>
-          <div class="sequence-end">
-            <span class="token-total"><span id="token-count"></span> <span id="token-unit">items</span></span>
-            <button
-              class="square"
-              data-action="format"
-              title="Show joined text"
-              aria-label="Show joined text"
-              aria-pressed="false"
-            >
-              <i data-icon="Type 16"></i>
-            </button>
-          </div>
-        </div>
-        <div class="timeline">
-          <div class="track">
-            <div id="elapsed"></div>
-            <div id="marks"></div>
-            <div id="knob"></div>
-          </div>
-          <input
-            type="range"
-            min="0"
-            value="0"
-            step="1"
-            max="819"
-            id="scrub"
-            aria-label="Move through tokens and layers"
-          />
-        </div>
-        <div class="transport">
-          <div class="controls">
-            <button
-              class="square"
-              aria-label="Restart from prompt"
-              title="Restart from prompt (Home)"
-              data-action="restart"
-            >
-              <i data-icon="RotateCcw 17"></i>
-            </button>
-            <button class="square" aria-label="Previous token" title="Previous token (←)" data-action="back">
-              <i data-icon="StepBack 20"></i>
-            </button>
-            <button class="play" data-action="play" title="Play (Space)" aria-label="Play">
-              <i data-icon="Play 20"></i>
-            </button>
-            <button class="square" aria-label="Next token" title="Next token (→)" data-action="next">
-              <i data-icon="StepForward 20"></i>
-            </button>
-            <span class="divider"></span>
-            <button
-              id="speed"
-              class="small-select"
-              data-popup="speeds"
-              aria-label="Playback speed"
-              aria-expanded="false"
-            >
-              <i data-icon="Gauge 16"></i><span>1×</span><i data-icon="ChevronDown 14"></i>
-            </button>
-            <button
-              id="unit"
-              title="Change step size"
-              class="small-select"
-              data-popup="steps"
-              aria-expanded="false"
-            >
-              <span class="muted">Step by </span><span id="unit-name">Token</span
-              ><i data-icon="ChevronDown 14"></i>
-            </button>
-          </div>
-          <button id="now" data-popup="layers" aria-expanded="false" title="Jump to any layer">
-            <span id="now-dot"></span><span id="now-text">Token embedding</span
-            ><i data-icon="ChevronDown 14"></i>
-          </button>
-          <div class="recording">
-            <button data-action="about" class="text-button" title="How this trace was recorded">
-              <i data-icon="Activity 15"></i><span id="recording-label">Recorded inference</span>
-            </button>
-          </div>
-        </div>
-      </footer>
+      </section>
     </div>
     <div id="popover" class="popover" hidden></div>
     <dialog id="modal" aria-labelledby="dialog-title"></dialog>

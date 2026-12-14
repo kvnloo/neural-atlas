@@ -101,6 +101,8 @@ export class Labels {
     const view = this.view
     if (!view.showLabels || !view.plan) return
     const { w, h, focus, plan, open, solo } = view
+    const topMin = view.topSafe || 64
+    const visH = Math.max(topMin + 120, view.visH || h)
     const narrow = w < 650,
       micro = w < 490
     const boxes = (this.boxes = [])
@@ -121,12 +123,12 @@ export class Labels {
             py - size / 2 < b.bottom + 5 &&
             py + size / 2 > b.top - 5,
         )
-      let py = clamp(y - side * length, size / 2 + 5, h - size / 2 - 5)
+      let py = clamp(y - side * length, topMin + size / 2 + 4, visH - size / 2 - 8)
       if (bank && hits(py)) {
         // Tiny banks can sit directly beneath QKV or N-grams on a phone.
         // Switch the leader to the lower face if its first choice is crowded.
         side = -1
-        py = clamp(point.bottom + length, size / 2 + 5, h - size / 2 - 5)
+        py = clamp(point.bottom + length, topMin + size / 2 + 4, visH - size / 2 - 8)
       }
       const anchor = bank && side < 0 ? point.bottom : y
       if (bank) {
@@ -408,23 +410,26 @@ export class HoverLabel {
     stat.innerHTML = icon(detail.weights ? 'Grid2x2' : 'Activity', 14)
     stat.append(detail.stat)
     card.hidden = false
+    this.cardW = this.panel.offsetWidth || 240
+    this.cardH = this.panel.offsetHeight || 110
     this.position()
   }
   position() {
     if (!this.id || !this.panel) return
     const { w, h, scale, camera, labels } = this.view
+    const visH = Math.max(150, this.view.visH || h)
     const pose = this.target.pose
     // The pin is a point on the actual animated sheet. Extend a camera-facing
     // label from it in world space, then project both to the overlay. Clamp
     // the readable text independently at the edge of a small screen.
     const center = this.view.screen(pose.x, pose.y, pose.z)
     const card = this.panel
-    const width = card.offsetWidth,
-      height = card.offsetHeight
+    const width = this.cardW || 240,
+      height = this.cardH || 110
     const side = center.x >= w / 2 ? -1 : 1
     const sideRoom = (side > 0 ? w - center.x : center.x) - width
     const horizontal = sideRoom >= 40
-    const below = !horizontal && center.y < h / 2
+    const below = !horizontal && center.y < visH / 2
     const up = horizontal || below ? 1 : -1
     const anchor = new Vector3(pose.x, pose.y + up * pose.h * 0.43, pose.z)
     // At high magnification the nominal pin may be off screen. Move it along
@@ -436,7 +441,7 @@ export class HoverLabel {
     }
     const topY = this.view.screen(anchor.x, anchor.y, anchor.z).y
     const pxPerHeight = this.view.screen(pose.x, pose.y + 1, pose.z).y - center.y
-    const dy = (clamp(topY, 16, h - 16) - topY) / pxPerHeight
+    const dy = (clamp(topY, 16, visH - 16) - topY) / pxPerHeight
     anchor.y = clamp(anchor.y + dy, pose.y - pose.h * 0.49, pose.y + pose.h * 0.49)
     const pin = this.view.screen(anchor.x, anchor.y, anchor.z)
     const reach = horizontal ? Math.min(74, Math.max(26, sideRoom * 0.53)) : 0
@@ -450,7 +455,7 @@ export class HoverLabel {
     endpoint.addScaledVector(this.screenPoint.setFromMatrixColumn(camera.matrixWorld, 1), lift / scale)
     const pos = this.view.screen(endpoint.x, endpoint.y, endpoint.z)
     const x = clamp(pos.x - width / 2, 7, w - width - 7)
-    const y = clamp(pos.y - height / 2, 7, h - height - 7)
+    const y = clamp(pos.y - height / 2, 7, Math.max(7, visH - height - 10))
     const endX = horizontal ? (side > 0 ? x : x + width) : clamp(pin.x, x + 16, x + width - 16)
     const endY = horizontal ? y + height * 0.54 : below ? y : y + height
     const midX = horizontal ? mix(pin.x, endX, 0.48) : endX

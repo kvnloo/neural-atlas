@@ -152,12 +152,13 @@ export const reduceFragment = /* glsl */ `
 export const compositeFragment = /* glsl */ `
   varying vec2 coord;
   uniform sampler2D sharp, blur1, blur2, blur3;
+  uniform vec2 focusCenter;
   void main() {
     vec3 c = texture2D(sharp,coord).rgb;
     vec3 glow = texture2D(blur1,coord).rgb*.38
               + texture2D(blur2,coord).rgb*.58
               + texture2D(blur3,coord).rgb*.82;
-    vec2 centered = coord - .5;
+    vec2 centered = coord - focusCenter;
     float veil = 1. - dot(centered, centered) * .36;
     gl_FragColor = vec4((c + glow * (1.-.68*c)) * veil, 1.);
   }

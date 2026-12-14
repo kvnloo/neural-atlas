@@ -2,7 +2,7 @@ import { liveKey } from './recordings.js'
 import { icon } from './icons.js'
 import { examples, esc, NAMES, two, N, A, sparse, FINAL, STAGES } from './model.js'
 
-import { MODEL_CATALOG, LM_FAMILIES } from './fleet/panels.js'
+import { MODEL_CATALOG, LM_FAMILIES, catalogById } from './fleet/panels.js'
 import { haptic } from './fleet/haptics.js'
 
 const speeds = [0.05, 0.125, 0.25, 0.5, 1, 4, 16, 40]
@@ -19,6 +19,7 @@ export function attachMenus({
   onModel,
   onLora,
   onVoltronStage,
+  onSelectLayer,
   onTraceChapter,
   fleetData,
 }) {
@@ -48,7 +49,9 @@ export function attachMenus({
   function open(btn) {
     if (trigger === btn) return close(true, true)
     close(false, true)
-    wasPlaying = state.activeModel !== 'qwen4' ? state.tracePlaying : state.playing
+    const isTraceModel = state.view === 'trace' || state.activeModel === 'voltron'
+    wasPlaying =
+      state.activeModel === 'qwen4' ? state.playing : isTraceModel ? state.tracePlaying : state.tourPlaying
     playing(false)
     trigger = btn
     btn.setAttribute('aria-expanded', 'true')
@@ -59,7 +62,7 @@ export function attachMenus({
       body = ''
     switch (btn.dataset.popup) {
       case 'examples':
-        if (state.activeModel !== 'qwen4' && fleetData) {
+        if ((state.view === 'trace' || state.activeModel === 'voltron') && fleetData) {
           title = 'GCP Trace Chapters & Real Exams (797.5s)'
           body = fleetData.meta.chapters
             .map((ch, idx) =>
@@ -161,8 +164,8 @@ export function attachMenus({
             .join('')
         }
         break
-      case 'layers':
-        title = 'Jump to a stage'
+      case 'layers': {
+        title = 'Jump to a layer'
         if (state.activeModel === 'voltron' && fleetData) {
           const types = fleetData.meta.voltron.layerTypes
           body = option(0, 'Token embedding', state.voltronStage === 0)
@@ -178,7 +181,7 @@ export function attachMenus({
           body +=
             '<div class="layer-key"><span>ShortConv / Sliding</span><span>Full attention (C2C)</span></div>'
           body += option(25, 'LM head readout', state.voltronStage === 25)
-        } else {
+        } else if (state.activeModel === 'qwen4') {
           body = option(0, 'Token embedding', frame.stage === 0)
           body +=
             '<div class="layer-grid">' +
@@ -190,8 +193,28 @@ export function attachMenus({
             '</div>'
           body += '<div class="layer-key"><span>Gated DeltaNet</span><span>Sparse attention</span></div>'
           body += option(FINAL, 'Final readout', frame.stage === FINAL)
+        } else {
+          const cat = catalogById(state.activeModel)
+          const total =
+            state.activeModel === 'inkling' ? (state.inklingUnrolled ? 48 : 24) : cat?.archSpec?.layers || 24
+          const cur = state.sel?.layer || 1
+          body =
+            '<div class="layer-grid">' +
+            Array.from({ length: total }, (_, i) => {
+              const kind =
+                state.activeModel === 'inkling'
+                  ? i % 6 === 5
+                    ? 'full'
+                    : 'sliding'
+                  : cat?.archSpec?.kindAt?.(i) || 'dense'
+              const hi = kind === 'full' || kind === 'option' || (kind === 'moe' && i % 4 === 0)
+              return `<button data-val="${i + 1}" aria-label="Layer ${i + 1}" class="${hi ? 'sparse ' : ''}${cur === i + 1 ? 'active' : ''}">${two(i + 1)}</button>`
+            }).join('') +
+            '</div>'
+          body += `<div class="layer-key"><span>${esc(cat.name)}</span><span>${total} ${state.activeModel === 'inkling' && state.inklingUnrolled ? 'visits' : 'layers'}</span></div>`
         }
         break
+      }
     }
     el.innerHTML = `<span class="eyebrow">${title}</span>${body}`
     el.hidden = false
@@ -248,7 +271,11 @@ export function attachMenus({
       onLora?.(Number(val))
     } else if (type === 'layers') {
       if (state.activeModel === 'voltron') onVoltronStage?.(Number(val))
-      else seek(read().frame.index * STAGES + Number(val))
+      else if (state.activeModel === 'qwen4') {
+        const stageVal = Number(val)
+        if (stageVal > 0 && stageVal < FINAL) onSelectLayer?.(Math.ceil(stageVal / 2))
+        else seek(read().frame.index * STAGES + stageVal)
+      } else onSelectLayer?.(Number(val))
     }
     close(true, type === 'speeds' || type === 'steps')
   })
