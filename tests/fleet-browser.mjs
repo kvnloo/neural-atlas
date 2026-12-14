@@ -34,7 +34,23 @@ try {
 
   assert.deepEqual(requests, [], 'Expected zero network requests before clicking Connect')
   assert.equal((await page.locator('#active-model-name').innerText()).trim(), 'Voltron-1.3-mini')
+  assert.ok((await page.locator('#inspector').innerText()).includes('MATH-500 Closure Inflection'))
+  assert.match(await page.locator('#inspector').innerText(), /real exam i\/o/i)
   await page.screenshot({ path: `${outDir}/01-voltron-model-1440.png` })
+
+  // 1b. Play the real GCP trace directly on the MAIN Model view page at 0.125x slow-motion!
+  await page.locator('#speed').click()
+  await page.locator('#popover [data-val="0.125"]').click()
+  assert.equal((await page.locator('#speed span').innerText()).trim(), '0.125×')
+  const tStartMain = parseFloat((await page.locator('#now-text').innerText()).trim())
+  await page.locator('.play:not(#trace-play)').click()
+  await page.waitForTimeout(600)
+  const tAfterMain = parseFloat((await page.locator('#now-text').innerText()).trim())
+  assert.ok(
+    tAfterMain > tStartMain && tAfterMain < tStartMain + 2.0,
+    `Expected main Model view 0.125x slow-mo playback advance from ${tStartMain}s, got ${tAfterMain}s`,
+  )
+  await page.locator('.play:not(#trace-play)').click()
 
   // 2. Voltron 24L + Stoa Clinical 96 MB golden LoRA sheets + LFM3-Audio-2B 6 Full-Attn C2C KV
   await page.locator('[data-cart="1"]').click()
@@ -72,7 +88,7 @@ try {
   await page.screenshot({ path: `${outDir}/06-gcp-trace-1440.png` })
 
   // Jump to Chapter 4 (MATH-500 Closure Rescue at 348.4s), select 0.125x slow-motion, press Play!
-  await page.locator('[data-trace-chap="348.4"]').click()
+  await page.locator('#inspector [data-trace-chap="348.4"]').click()
   await page.locator('[data-trace-spd="0.125"]').click()
   await page.locator('#trace-play').click()
   await page.waitForTimeout(600)
@@ -98,6 +114,7 @@ try {
   await page.waitForTimeout(350)
   assert.equal((await page.locator('#active-model-name').innerText()).trim(), 'Qwen4-35B-A3B')
   assert.equal((await page.locator('.focus-token').innerText()).trim(), 'fox')
+  assert.equal((await page.locator('#token-unit').innerText()).trim(), 'tokens')
 
   // 9. Mobile 390x844 check on Voltron default
   await page.locator('#model-picker').click()

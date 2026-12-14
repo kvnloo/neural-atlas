@@ -4,7 +4,7 @@ import { examples, esc, NAMES, two, N, A, sparse, FINAL, STAGES } from './model.
 
 import { MODEL_CATALOG } from './fleet/panels.js'
 
-const speeds = [0.05, 0.1, 0.25, 0.5, 1, 2, 4, 8]
+const speeds = [0.05, 0.125, 0.25, 0.5, 1, 4, 16, 40]
 const units = { token: 'Token', word: 'Word', layer: 'Layer', operation: 'Operation' }
 
 export function attachMenus({
@@ -18,6 +18,7 @@ export function attachMenus({
   onModel,
   onLora,
   onVoltronStage,
+  onTraceChapter,
   fleetData,
 }) {
   const el = document.querySelector('#popover')
@@ -46,7 +47,7 @@ export function attachMenus({
   function open(btn) {
     if (trigger === btn) return close(true, true)
     close(false, true)
-    wasPlaying = state.playing
+    wasPlaying = state.activeModel !== 'qwen4' ? state.tracePlaying : state.playing
     playing(false)
     trigger = btn
     btn.setAttribute('aria-expanded', 'true')
@@ -57,6 +58,31 @@ export function attachMenus({
       body = ''
     switch (btn.dataset.popup) {
       case 'examples':
+        if (state.activeModel !== 'qwen4' && fleetData) {
+          title = 'GCP Trace Chapters & Real Exams (797.5s)'
+          body = fleetData.meta.chapters
+            .map((ch, idx) =>
+              option(
+                'chap:' + ch.t,
+                `${idx + 1}. ${esc(ch.title)}`,
+                state.traceFrontier >= ch.t && state.traceFrontier <= ch.tEnd + 0.05,
+                `t = ${ch.t.toFixed(1)}s–${ch.tEnd.toFixed(1)}s`,
+              ),
+            )
+            .join('')
+          body += '<span class="eyebrow" style="margin-top:8px">Real Public Exam Samples</span>'
+          body += fleetData.meta.samples
+            .map((s, idx) =>
+              option(
+                'sample:' + idx,
+                `${esc(s.bench)} · ${esc(s.outcome)}`,
+                state.traceSampleIndex === idx,
+                `${esc(s.slice)} · ${s.tokens} tok @ ${s.t}s`,
+              ),
+            )
+            .join('')
+          break
+        }
         title = 'Recorded prompts'
         body = Object.entries(examples)
           .map(([key, ex]) =>
@@ -71,8 +97,25 @@ export function attachMenus({
         body += `<button class="record-link" data-val="local-record">${liveKey() ? 'Record a prompt' : 'Local recordings'} ${icon(liveKey() ? 'Activity' : 'FileText', 15)}</button>`
         break
       case 'speeds':
-        title = 'Playback speed'
-        body = speeds.map(n => option(n, n + '×', n === state.speed)).join('')
+        title = state.activeModel !== 'qwen4' ? 'GCP Trace timescale (slow-mo to fast)' : 'Playback speed'
+        body = speeds
+          .map(n =>
+            option(
+              n,
+              n + '×',
+              n === (state.activeModel !== 'qwen4' ? state.traceSpeed : state.speed),
+              state.activeModel !== 'qwen4'
+                ? n <= 0.125
+                  ? 'Ultra slow-motion · watch individual exams'
+                  : n < 1
+                    ? 'Slow-motion'
+                    : n === 1
+                      ? 'Real GCP wall-clock speed (797.5s)'
+                      : `${Math.round(797.5 / n)}s full-run playback`
+                : '',
+            ),
+          )
+          .join('')
         break
       case 'steps':
         title = 'Step by'
@@ -155,7 +198,14 @@ export function attachMenus({
     const val = btn.dataset.val
     const type = trigger.dataset.popup
     if (type === 'speeds') {
-      state.speed = +val
+      if (state.activeModel !== 'qwen4') {
+        state.traceSpeed = +val
+        document
+          .querySelectorAll('[data-trace-spd]')
+          .forEach(b => b.classList.toggle('active', +b.dataset.traceSpd === state.traceSpeed))
+      } else {
+        state.speed = +val
+      }
       trigger.querySelector('span').textContent = val + '×'
     } else if (type === 'steps') {
       state.step = val
@@ -170,12 +220,19 @@ export function attachMenus({
         step.title = label + ' ' + val + (key === 'back' ? ' (←)' : ' (→)')
       }
     } else if (type === 'examples') {
-      if (val === 'local-record') {
+      if (val.startsWith('chap:')) {
+        onTraceChapter?.(+val.slice(5), -1)
+      } else if (val.startsWith('sample:')) {
+        const idx = +val.slice(7)
+        const s = fleetData?.meta?.samples?.[idx]
+        onTraceChapter?.(s ? s.t : 0, idx)
+      } else if (val === 'local-record') {
         close(true)
         record()
         return
+      } else {
+        choose(val)
       }
-      choose(val)
     } else if (type === 'models') {
       onModel?.(val)
     } else if (type === 'lora') {
