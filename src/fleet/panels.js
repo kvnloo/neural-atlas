@@ -1,19 +1,36 @@
 import { icon } from '../icons.js'
 import { wave } from '../charts.js'
 import { clean, esc, layerName, N, num, short, sparse, two } from '../model.js'
+import { palette } from '../network.js'
 import { OUTCOME_META } from './data.js'
 import { voltronLayerLabel } from './graphs.js'
 import { LM_FAMILIES, MODEL_CATALOG, ATLAS_REPOS, catalogById, allNetworkModels } from './catalog.js'
 import { componentsForLayer, findComponent, cropStats } from './components.js'
+import {
+  COMMUNITY_BREAKTHROUGHS,
+  LEADERBOARD_ROWS,
+  PROVENANCE_META,
+  RAM_TIERS,
+  REPORT_CORRECTION_URL,
+  SUBMIT_BREAKTHROUGH_URL,
+  TASK_CLASSES,
+  breakthroughBySlug,
+  breakthroughsForModel,
+  commandForBreakthrough,
+  paretoCrownsForTier,
+  stampSummary,
+} from './community.js'
+
+const { mint, cyan, blue, indigo, violet, pink, gold, amber } = palette
 
 export { LM_FAMILIES, MODEL_CATALOG, ATLAS_REPOS, catalogById, allNetworkModels }
 
 const fmt = n => (n == null ? '—' : Math.round(n).toLocaleString('en-US'))
 
 const VOLTRON_KIND_COLOR = {
-  conv: '#46f5de',
-  sliding_attention: '#53a8ff',
-  full_attention: '#c28bff',
+  conv: mint,
+  sliding_attention: blue,
+  full_attention: violet,
 }
 
 export function repoButtonsHtml(repos = [], tryCmd = '') {
@@ -88,7 +105,7 @@ export function sheetTabsFor(activeModel, view) {
   if (activeModel === 'network') {
     return [
       { id: 'selected', label: 'Selected' },
-      { id: 'fleet', label: '6 Families' },
+      { id: 'fleet', label: 'Leaderboard' },
       { id: 'try', label: 'Repos' },
     ]
   }
@@ -98,10 +115,9 @@ export function sheetTabsFor(activeModel, view) {
       { id: 'trace', label: 'Playback' },
     ]
   }
-  const label2 = activeModel === 'inkling' || activeModel === 'zaya' ? 'Experiments' : 'Benchmarks'
   return [
     { id: 'layer', label: 'Layer' },
-    { id: 'bench', label: label2 },
+    { id: 'bench', label: 'Records' },
     { id: 'try', label: 'Try & Repo' },
   ]
 }
@@ -211,6 +227,8 @@ export function layerHeaderInfo({
   weights = null,
   selectedLayer = 1,
   selectedPart = null,
+  activeBreakthrough = null,
+  btTier = '0.6gb',
   inklingUnrolled = false,
   netModelId = 'voltron-1.3',
   frontierS = 420.0,
@@ -218,6 +236,7 @@ export function layerHeaderInfo({
   frame = null,
   pass = null,
 }) {
+  const bt = activeBreakthrough ? breakthroughBySlug(activeBreakthrough) : null
   if (view === 'layer' && selectedPart && activeModel !== 'qwen4' && activeModel !== 'network') {
     const comps = componentsForLayer({
       activeModel,
@@ -310,21 +329,36 @@ export function layerHeaderInfo({
           : inklingUnrolled
             ? `Core Pass ${Math.floor((l - 7) / 12) + 1}/3`
             : 'Looped Core ×3'
+    const tierObj = bt?.tiers?.find(t => t.id === btTier) || bt?.tiers?.[0]
     return {
-      color: isGlobal ? '#ffd580' : '#74b9ff',
-      title: `${inklingUnrolled ? 'Visit' : 'Block'} ${two(l)} / ${total} · ${phase}`,
-      sub: `${isGlobal ? 'Global Attn' : 'Sliding w=1024 + Sink'} · ShortConv k=4 · 3.2B`,
-      status: catalogById('inkling').statusPill,
+      color: bt?.slug === 'inkling-lookatmyquant' ? '#ffd580' : isGlobal ? '#ffd580' : '#74b9ff',
+      title:
+        bt && bt.modelId === 'inkling' && view === 'model'
+          ? `${bt.creator} · ${bt.title}`
+          : `${inklingUnrolled ? 'Visit' : 'Block'} ${two(l)} / ${total} · ${phase}`,
+      sub:
+        bt && bt.modelId === 'inkling' && view === 'model'
+          ? tierObj
+            ? `${tierObj.label} · ${tierObj.m5TokS} M5 · ${tierObj.macro} BF16`
+            : bt.deltaPill
+          : `${isGlobal ? 'Global Attn' : 'Sliding w=1024 + Sink'} · 26.4B MoE (5.4B active)`,
+      status:
+        bt && bt.modelId === 'inkling'
+          ? `◆ ${bt.creator} · ${bt.fx?.badge || bt.deltaPill}`
+          : catalogById('inkling').statusPill,
     }
   }
   const cat = catalogById(activeModel)
   const a = cat.archSpec
   const l = Math.max(1, Math.min(a.layers, selectedLayer || 1))
   return {
-    color: cat.familyColor,
+    color: bt && bt.modelId === activeModel ? '#ffd580' : cat.familyColor,
     title: `Layer ${two(l)} / ${a.layers} · ${a.labelAt(l - 1)}`,
     sub: `${cat.familyLabel} · d=${a.dim} · ${cat.badge}`,
-    status: cat.statusPill || cat.badge,
+    status:
+      bt && bt.modelId === activeModel
+        ? `◆ ${bt.creator} · ${bt.fx?.badge || bt.title}`
+        : cat.statusPill || cat.badge,
   }
 }
 
@@ -335,6 +369,90 @@ function metersHtml(meters) {
         `<div class="deck-meter"><span class="dm-k">${esc(m.k)}</span><span class="dm-v">${esc(m.v)}</span><div class="dm-track"><div class="dm-fill" style="--pct:${m.pct}%;--mc:${m.c}"></div></div></div>`,
     )
     .join('')}</div>`
+}
+
+// Seat 2's 4-line credit-first Breakthrough Card (credit first -> trick <=9w -> named-baseline delta -> copyable cmd)
+function breakthroughCardHtml(bt, { active = false, btTier = '0.6gb', compact = false } = {}) {
+  const prov = PROVENANCE_META[bt.provenance] || PROVENANCE_META['self-reported']
+  const links = (bt.links || [])
+    .map(
+      l =>
+        `<a class="bt-ext" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.label)} ↗</a>`,
+    )
+    .join('')
+  const activeTierObj = bt.tiers?.find(t => t.id === btTier) || bt.tiers?.[0]
+  const cmdText = commandForBreakthrough(bt, activeTierObj?.id || btTier)
+  const btHash =
+    bt.tiers?.length && activeTierObj && activeTierObj.id !== '0.6gb'
+      ? `#c/${bt.slug}?btTier=${activeTierObj.id}`
+      : `#c/${bt.slug}`
+  const tierBar =
+    !compact && bt.tiers?.length
+      ? `<div class="bt-tier-row" role="group" aria-label="Memory tier presets">
+          ${bt.tiers
+            .map(
+              t =>
+                `<button type="button" class="bt-tier-chip ${activeTierObj?.id === t.id ? 'active' : ''}" data-bt-tier="${esc(t.id)}" data-bt-for="${esc(bt.slug)}">${esc(t.shortLabel || t.label)}</button>`,
+            )
+            .join('')}
+        </div>
+        ${
+          activeTierObj
+            ? `<div class="bt-tier-stats">
+                <span><b>${esc(activeTierObj.m5TokS)}</b> M5 Max</span>
+                <span><b>${esc(activeTierObj.nvmeMbTok)}</b> NVMe</span>
+                <span><b>${esc(activeTierObj.macro)}</b></span>
+              </div>`
+            : ''
+        }`
+      : ''
+  const corrHref = `${REPORT_CORRECTION_URL.replace('Entry+slug%3A+', 'Entry+slug%3A+' + encodeURIComponent(bt.slug))}`
+  return `<div class="bt-card ${active ? 'is-active' : ''}" data-bt-card="${esc(bt.slug)}">
+      <div class="bt-credit-row">
+        <span class="bt-who"><b>${esc(bt.creator)}</b>${links}</span>
+        <span class="deck-prov ${prov.tone === 'schematic' ? 'schematic' : ''}" title="${esc(bt.harness)} · Retrieved ${bt.retrieved}">${esc(prov.label)}</span>
+      </div>
+      <div class="bt-trick">${esc(bt.trick)}</div>
+      <div class="bt-delta-row">
+        <span class="bt-delta-pill">${esc(bt.deltaPill)}</span>
+        <button type="button" class="bt-lens-btn ${active ? 'active' : ''}" data-bt-slug="${esc(bt.slug)}" title="Toggle 3D Breakthrough Lens">${active ? '3D Lens ON' : '3D Lens'}</button>
+      </div>
+      ${tierBar}
+      ${
+        !compact && cmdText
+          ? `<button type="button" class="atlas-copy-cmd" data-copy-cmd="${esc(cmdText)}" title="Copy exact run command"><code>${esc(cmdText)}</code><span class="copy-tag">Copy</span></button>`
+          : ''
+      }
+      <div class="bt-foot">
+        <button type="button" class="bt-share-mini" data-copy-hash="${esc(btHash)}" title="Copy direct link to ${esc(bt.creator)}’s breakthrough">${icon('Link2', 11)} ${esc(btHash)}</button>
+        <a class="bt-report" href="${corrHref}" target="_blank" rel="noopener noreferrer">Wrong? Report</a>
+      </div>
+    </div>`
+}
+
+function communityListCardHtml(modelId, { activeBreakthrough = null, btTier = '0.6gb', stamps = null } = {}) {
+  const list = breakthroughsForModel(modelId)
+  const sum = stampSummary(stamps)
+  return `<div class="deck-card">
+      <div class="ins-line">
+        <span class="eyebrow">Community Breakthroughs</span>
+        <span class="note">${sum.seenBreakthroughs}/${sum.totalBreakthroughs} explored</span>
+      </div>
+      <div class="bt-list">
+        ${list
+          .map(bt =>
+            breakthroughCardHtml(bt, {
+              active: activeBreakthrough === bt.slug,
+              btTier,
+              compact: list.length > 2 && activeBreakthrough !== bt.slug,
+            }),
+          )
+          .join('')}
+      </div>
+      <div class="bt-submit-row">
+        <a class="bt-submit-link" href="${SUBMIT_BREAKTHROUGH_URL}" target="_blank" rel="noopener noreferrer">Beat this · Submit a finetune or quant ↗</a>
+      </div>
+    </div>`
 }
 
 function liveBlockHtml(live) {
@@ -370,6 +488,9 @@ export function voltronInspector({
   mode,
   tab = 'layer',
   selectedPart = null,
+  activeBreakthrough = null,
+  btTier = '0.6gb',
+  stamps = null,
   diffOn = false,
   cartridge,
   showAudio,
@@ -398,18 +519,7 @@ export function voltronInspector({
         <div class="ins-line"><span class="eyebrow">Live Studio network (:8749)</span><span class="note">${live.mode.toUpperCase()}</span></div>
         ${liveBlockHtml(live)}
       </div>
-      <div class="deck-card">
-        <div class="ins-line"><span class="eyebrow">Direct Experiment Links</span><span class="note">Shareable</span></div>
-        <p class="note" style="margin-top:4px">Jump directly to any Voltron layer, LoRA cartridge, Audio C2C bridge, or GCP trace beat:</p>
-        <div class="exp-link-row">
-          ${spec.experiments.links
-            .map(l => `<a class="exp-link-chip" href="${esc(l.hash)}">${esc(l.label)}</a>`)
-            .join('')}
-        </div>
-        <button type="button" class="atlas-row-btn" data-action="shareLink" style="margin-top:10px">
-          <span>Copy direct link to current view</span><span class="mono">#voltron/layer/${lNum}</span>
-        </button>
-      </div>`
+      ${communityListCardHtml('voltron', { activeBreakthrough, btTier, stamps })}`
   }
 
   if (tab === 'trace') {
@@ -531,11 +641,11 @@ export function voltronInspector({
         {
           plate: 'proj-0',
           sub: 0,
-          label: 'conv.in_proj (B·C·X)',
+          label: 'conv.in_proj (B·X·C)',
           shape: st.subs[0].shape,
           params: st.subs[0].params,
           rms: st.subs[0].rms,
-          c: '#46f5de',
+          c: cyan,
         },
         {
           plate: 'memory',
@@ -544,7 +654,7 @@ export function voltronInspector({
           shape: st.subs[1].shape,
           params: st.subs[1].params,
           rms: st.subs[1].rms,
-          c: '#46f5de',
+          c: mint,
         },
         {
           plate: 'attnOut',
@@ -553,7 +663,7 @@ export function voltronInspector({
           shape: st.subs[2].shape,
           params: st.subs[2].params,
           rms: st.subs[2].rms,
-          c: '#7a7cff',
+          c: indigo,
         },
         {
           plate: 'ffn-w1',
@@ -562,7 +672,7 @@ export function voltronInspector({
           shape: st.subs[3].shape,
           params: st.subs[3].params,
           rms: st.subs[3].rms,
-          c: '#c28bff',
+          c: violet,
         },
         {
           plate: 'ffn-w3',
@@ -571,7 +681,7 @@ export function voltronInspector({
           shape: st.subs[4].shape,
           params: st.subs[4].params,
           rms: st.subs[4].rms,
-          c: '#ff7aa8',
+          c: pink,
         },
         {
           plate: 'ffn-w2',
@@ -580,7 +690,7 @@ export function voltronInspector({
           shape: st.subs[5].shape,
           params: st.subs[5].params,
           rms: st.subs[5].rms,
-          c: '#ffd580',
+          c: amber,
         },
       ]
     : [
@@ -591,7 +701,7 @@ export function voltronInspector({
           shape: st.subs[0].shape,
           params: st.subs[0].params,
           rms: st.subs[0].rms,
-          c: '#35d9ff',
+          c: cyan,
         },
         {
           plate: 'proj-1',
@@ -600,7 +710,7 @@ export function voltronInspector({
           shape: st.subs[1].shape,
           params: st.subs[1].params,
           rms: st.subs[1].rms,
-          c: '#53a8ff',
+          c: blue,
         },
         {
           plate: 'proj-2',
@@ -609,7 +719,7 @@ export function voltronInspector({
           shape: st.subs[2].shape,
           params: st.subs[2].params,
           rms: st.subs[2].rms,
-          c: '#53a8ff',
+          c: blue,
         },
         {
           plate: 'proj-3',
@@ -618,7 +728,7 @@ export function voltronInspector({
           shape: st.gateStats.shape,
           params: st.gateStats.params,
           rms: st.gateStats.rms,
-          c: '#7a7cff',
+          c: indigo,
         },
         {
           plate: 'attnOut',
@@ -627,7 +737,7 @@ export function voltronInspector({
           shape: st.subs[3].shape,
           params: st.subs[3].params,
           rms: st.subs[3].rms,
-          c: '#7a7cff',
+          c: indigo,
         },
         {
           plate: 'ffn-w1',
@@ -636,7 +746,7 @@ export function voltronInspector({
           shape: st.subs[4].shape,
           params: st.subs[4].params,
           rms: st.subs[4].rms,
-          c: '#c28bff',
+          c: violet,
         },
         {
           plate: 'ffn-w2',
@@ -645,7 +755,7 @@ export function voltronInspector({
           shape: st.subs[5].shape,
           params: st.subs[5].params,
           rms: st.subs[5].rms,
-          c: '#ffd580',
+          c: amber,
         },
       ]
 
@@ -718,6 +828,9 @@ export function inklingInspector({
   unrolled,
   selectedLayer = 1,
   selectedPart = null,
+  activeBreakthrough = null,
+  btTier = '0.6gb',
+  stamps = null,
   mode = 'model',
   tab = 'layer',
   diffOn = false,
@@ -735,48 +848,49 @@ export function inklingInspector({
   const physNum = !unrolled ? lNum : isPrelude ? lNum : isEpi ? lNum - 24 : 7 + ((i - 6) % 12)
 
   if (tab === 'bench') {
+    const activeBt = activeBreakthrough ? breakthroughBySlug(activeBreakthrough) : null
+    const benchMetrics =
+      activeBt && activeBt.modelId === 'inkling' && activeBt.metrics?.length
+        ? activeBt.metrics.map(m => ({ k: m.k, v: m.v, sub: m.sub || '', pct: m.pct }))
+        : spec.experiments.metrics
     return `<div class="deck-card span-2">
-        <div class="ins-line"><span class="eyebrow">Inkling-2-Mini · Looped-Depth Experiments</span><span class="deck-prov schematic">3.2B physical · 48 visits</span></div>
-        <div class="trace-beat-title">${esc(spec.experiments.headline)}</div>
-        <p class="trace-beat-body">${esc(spec.experiments.summary)}</p>
+        <div class="ins-line">
+          <span class="eyebrow">${activeBt && activeBt.modelId === 'inkling' ? `${esc(activeBt.creator)} · ${esc(activeBt.title)}` : 'Inkling-2-Mini · Verified Records'}</span>
+          <span class="deck-prov schematic">26.4B MoE · 5.4B active · 48 visits</span>
+        </div>
+        <div class="trace-beat-title">${esc(activeBt && activeBt.modelId === 'inkling' ? activeBt.deltaPill : spec.experiments.headline)}</div>
+        <p class="trace-beat-body">${esc(activeBt && activeBt.modelId === 'inkling' ? activeBt.harness : spec.experiments.summary)}</p>
         <div class="exp-metric-list">
-          ${spec.experiments.metrics
+          ${benchMetrics
             .map(
               m =>
                 `<div class="exp-metric"><div class="exp-metric-top"><span>${esc(m.k)}</span><b>${esc(m.v)}</b></div><div class="atlas-ladder-track"><div class="atlas-ladder-fill" style="width:${m.pct}%"></div></div><span class="exp-metric-sub">${esc(m.sub)}</span></div>`,
             )
             .join('')}
         </div>
-      </div>
-      <div class="deck-card">
-        <div class="ins-line"><span class="eyebrow">Execution Schedule</span><span class="note">${unrolled ? '48 visits' : '24 blocks'}</span></div>
-        <div class="atlas-cart-list">
-          <button type="button" class="atlas-row-btn ${!unrolled ? 'active' : ''}" data-inkling-mode="physical"><span>24 Physical Blocks (3× Loops)</span><span class="mono">weights</span></button>
-          <button type="button" class="atlas-row-btn ${unrolled ? 'active' : ''}" data-inkling-mode="unrolled"><span>48 Unrolled Visits</span><span class="mono">compute</span></button>
-        </div>
         <div class="exp-link-row" style="margin-top:10px">
           ${spec.experiments.links
             .map(l => `<a class="exp-link-chip" href="${esc(l.hash)}">${esc(l.label)}</a>`)
             .join('')}
         </div>
-      </div>`
+      </div>
+      ${communityListCardHtml('inkling', { activeBreakthrough, btTier, stamps })}`
   }
 
   if (tab === 'try') {
     return `<div class="deck-card span-2">
-        <div class="ins-line"><span class="eyebrow">Play with Inkling-2-Mini</span><span class="note">3.70 GB · Local</span></div>
+        <div class="ins-line"><span class="eyebrow">Run Inkling-2-Mini locally</span><span class="note">617.6 MB LAMQ → 18.89 GB BF16</span></div>
         <div class="trace-beat-title">${esc(spec.headline)}</div>
         <p class="trace-beat-body">${esc(spec.whySpecial)}</p>
         <div style="margin-top:10px">${repoButtonsHtml(spec.repos, spec.tryCmd)}</div>
       </div>
       <div class="deck-card">
-        <div class="ins-line"><span class="eyebrow">Shareable Links</span><span class="note">Inkling</span></div>
-        <div class="exp-link-row">
-          ${spec.experiments.links
-            .map(l => `<a class="exp-link-chip" href="${esc(l.hash)}">${esc(l.label)}</a>`)
-            .join('')}
+        <div class="ins-line"><span class="eyebrow">Loop Schedule & Board</span><span class="note">${unrolled ? '48 visits' : '24 blocks'}</span></div>
+        <div class="atlas-cart-list">
+          <button type="button" class="atlas-row-btn ${!unrolled ? 'active' : ''}" data-inkling-mode="physical"><span>24 Physical Blocks (3× Loops)</span><span class="mono">weights</span></button>
+          <button type="button" class="atlas-row-btn ${unrolled ? 'active' : ''}" data-inkling-mode="unrolled"><span>48 Unrolled Visits</span><span class="mono">compute</span></button>
         </div>
-        <button type="button" class="wide-action" data-switch-model="network" style="margin-top:10px">Compare all 6 LM families ${icon('Waypoints', 14)}</button>
+        <button type="button" class="wide-action" data-open-leaderboard style="margin-top:10px">Open SLM Leaderboard ${icon('Waypoints', 14)}</button>
       </div>`
   }
 
@@ -800,17 +914,23 @@ export function inklingInspector({
   ]
   const prevNum = lNum > 1 ? lNum - 1 : 2
   const rows = [
-    { plate: 'proj-0', label: 'ShortConv (k=4)', shape: '2304×4', c: '#46f5de' },
+    { plate: 'mix', label: 'Norm + attn_sconv (k=4)', shape: '2304×4', c: mint },
+    { plate: 'proj-0', label: 'Query proj (wq_du)', shape: '24Q × 128', c: cyan },
     {
       plate: 'memory',
       label: isGlobal ? 'Global GQA Attn' : 'Sliding-1024 + Sink',
-      shape: '16Q / 8KV',
-      c: isGlobal ? '#ffd580' : '#53a8ff',
+      shape: '24Q / 8KV',
+      c: isGlobal ? gold : blue,
     },
-    { plate: 'attnOut', label: 'self_attn.o_proj', shape: '2304×2304', c: '#7a7cff' },
-    { plate: 'moeMix', label: 'MoE Router', shape: isCore ? 'reused ×3' : '1× boundary', c: '#ffd580' },
-    { plate: 'ffn-w1', label: 'MoE SwiGLU w1 · w3', shape: 'routed experts', c: '#c28bff' },
-    { plate: 'ffn-w2', label: 'Expert Down w2', shape: '→ 2,304', c: '#ff9c59' },
+    { plate: 'attnOut', label: 'attn.wo_ud (+ gate)', shape: '2304×3072', c: indigo },
+    {
+      plate: 'moeMix',
+      label: 'MoE Router (128 exp)',
+      shape: isCore ? 'top-8 · ×3' : 'top-8 · 1×',
+      c: isCore ? gold : violet,
+    },
+    { plate: 'ffn-w1', label: 'MoE SwiGLU w1 · w3', shape: '128×1152', c: violet },
+    { plate: 'ffn-w2', label: 'Expert Down w2', shape: '→ 2,304', c: amber },
   ]
   const waveArr = weights
     ? weights.asWave(weights.derivedCrop(10 + (physNum % 24), 24, 16))
@@ -877,6 +997,9 @@ export function familyModelInspector({
   weights,
   selectedLayer = 1,
   selectedPart = null,
+  activeBreakthrough = null,
+  btTier = '0.6gb',
+  stamps = null,
   mode = 'model',
   tab = 'layer',
   diffOn = false,
@@ -889,40 +1012,47 @@ export function familyModelInspector({
 
   if (tab === 'bench') {
     const exp = spec.experiments
+    const bts = breakthroughsForModel(spec.id)
+    const activeBt = activeBreakthrough ? breakthroughBySlug(activeBreakthrough) : null
+    const extraMetrics =
+      activeBt && activeBt.modelId === spec.id && activeBt.metrics?.length
+        ? activeBt.metrics.map(m => ({ k: m.k, v: m.v, sub: m.sub || '', pct: m.pct }))
+        : exp?.metrics || []
     return `<div class="deck-card span-2">
-        <div class="ins-line"><span class="eyebrow">${esc(spec.familyLabel)} · Verified Data</span><span class="deck-prov schematic">${esc(spec.status)}</span></div>
+        <div class="ins-line"><span class="eyebrow">${esc(spec.familyLabel)} · Verified Records</span><span class="deck-prov schematic">${esc(spec.status)}</span></div>
         <div class="trace-beat-title">${esc(exp?.headline || spec.headline)}</div>
         <p class="trace-beat-body">${esc(exp?.summary || spec.whySpecial)}</p>
         <div class="exp-metric-list">
-          ${(exp?.metrics || [])
+          ${extraMetrics
             .map(
               m =>
                 `<div class="exp-metric"><div class="exp-metric-top"><span>${esc(m.k)}</span><b>${esc(m.v)}</b></div><div class="atlas-ladder-track"><div class="atlas-ladder-fill" style="width:${m.pct}%"></div></div><span class="exp-metric-sub">${esc(m.sub)}</span></div>`,
             )
             .join('')}
         </div>
-      </div>
-      <div class="deck-card">
-        <div class="ins-line"><span class="eyebrow">Deep-Linkable Views</span><span class="note">${esc(spec.name)}</span></div>
-        <div class="exp-link-row">
-          ${(exp?.links || [])
-            .map(l => `<a class="exp-link-chip" href="${esc(l.hash)}">${esc(l.label)}</a>`)
-            .join('')}
-        </div>
         ${
-          siblings.length
-            ? `<div class="ins-line" style="margin-top:12px"><span class="eyebrow">Same family</span><span class="note">${siblings.length + 1} models</span></div>
-               <div class="atlas-cart-list">
-                 ${siblings
-                   .map(
-                     s =>
-                       `<button type="button" class="atlas-row-btn" data-switch-model="${s.id}"><span>${esc(s.name)}</span><span class="mono">${esc(s.badge.split('·')[0].trim())}</span></button>`,
-                   )
-                   .join('')}
-               </div>`
+          exp?.links?.length
+            ? `<div class="exp-link-row" style="margin-top:10px">${exp.links
+                .map(l => `<a class="exp-link-chip" href="${esc(l.hash)}">${esc(l.label)}</a>`)
+                .join('')}</div>`
             : ''
         }
-      </div>`
+      </div>
+      ${
+        bts.length
+          ? communityListCardHtml(spec.id, { activeBreakthrough, btTier, stamps })
+          : `<div class="deck-card">
+              <div class="ins-line"><span class="eyebrow">Same family</span><span class="note">${siblings.length + 1} models</span></div>
+              <div class="atlas-cart-list">
+                ${siblings
+                  .map(
+                    s =>
+                      `<button type="button" class="atlas-row-btn" data-switch-model="${s.id}"><span>${esc(s.name)}</span><span class="mono">${esc(s.badge.split('·')[0].trim())}</span></button>`,
+                  )
+                  .join('')}
+              </div>
+            </div>`
+      }`
   }
 
   if (tab === 'try') {
@@ -933,11 +1063,20 @@ export function familyModelInspector({
         <div style="margin-top:10px">${repoButtonsHtml(spec.repos, spec.tryCmd)}</div>
       </div>
       <div class="deck-card">
-        <div class="ins-line"><span class="eyebrow">Share & Compare</span><span class="note">Direct URL</span></div>
-        <button type="button" class="atlas-row-btn" data-copy-hash="#${spec.id}/layer/${lNum}">
-          <span>Copy link to ${esc(spec.name)} L${two(lNum)}</span><span class="mono">#${spec.id}/layer/${lNum}</span>
-        </button>
-        <button type="button" class="wide-action" data-switch-model="network" style="margin-top:8px">Compare all 6 LM families ${icon('Waypoints', 14)}</button>
+        <div class="ins-line"><span class="eyebrow">Compare & Family</span><span class="note">${siblings.length ? siblings.length + 1 + ' models' : 'Leaderboard'}</span></div>
+        ${
+          siblings.length
+            ? `<div class="atlas-cart-list" style="margin-bottom:8px">
+                 ${siblings
+                   .map(
+                     s =>
+                       `<button type="button" class="atlas-row-btn" data-switch-model="${s.id}"><span>${esc(s.name)}</span><span class="mono">${esc(s.badge.split('·')[0].trim())}</span></button>`,
+                   )
+                   .join('')}
+               </div>`
+            : ''
+        }
+        <button type="button" class="wide-action" data-open-leaderboard>Open SLM Leaderboard ${icon('Waypoints', 14)}</button>
       </div>`
   }
 
@@ -1001,16 +1140,16 @@ export function familyModelInspector({
           plate: 'proj-0',
           label: i === 0 ? 'Byte Query (4H)' : 'Action Query (4 opts)',
           shape: '4H × 32',
-          c: a.colB,
+          c: a.colA,
         },
         {
           plate: 'memory',
           label: i === 0 ? 'Byte Self-Attn' : 'Option-Attn Scorer',
           shape: 'fill/check/click/skip',
-          c: a.accent,
+          c: a.colB,
         },
-        { plate: 'ffn-w1', label: 'Compact MLP Expand', shape: '128 → 512', c: '#c28bff' },
-        { plate: 'ffn-w2', label: 'Compact MLP Down', shape: '512 → 128', c: '#ffd580' },
+        { plate: 'ffn-w1', label: 'Compact MLP Expand', shape: '128 → 512', c: violet },
+        { plate: 'ffn-w2', label: 'Compact MLP Down', shape: '512 → 128', c: amber },
       ]
     : [
         {
@@ -1029,21 +1168,21 @@ export function familyModelInspector({
           plate: 'memory',
           label: isZaya ? 'CCA Latent Mixer' : isHobbyEmbed ? 'Bi-GQA (QK-Norm)' : 'GQA Mixer',
           shape: kind,
-          c: a.accent,
+          c: a.colB,
         },
         {
           plate: 'moeMix',
           label: isMoe ? 'Sparse MoE Router' : 'Post-Attn RMSNorm',
           shape: isMoe ? 'sparse' : 'dense',
-          c: '#ffd580',
+          c: isMoe ? a.accent : indigo,
         },
         {
           plate: 'ffn-w1',
           label: isMoe ? 'Active Expert Bank' : 'SwiGLU w1 · w3',
           shape: 'SiLU gate',
-          c: '#c28bff',
+          c: violet,
         },
-        { plate: 'ffn-w2', label: 'Down projection (w2)', shape: `→ ${a.dim}`, c: '#ff9c59' },
+        { plate: 'ffn-w2', label: 'Down projection (w2)', shape: `→ ${a.dim}`, c: amber },
       ]
 
   const crop = weights
@@ -1209,18 +1348,23 @@ export function componentDetailInspector({
 }
 
 // =========================================================================
-// 4. SLM Network Bottom Deck (Tabs: Selected | 6 Families | Repos)
+// 4. SLM Network Bottom Deck (Tabs: Selected | Leaderboard | Repos)
 // =========================================================================
-export function networkInspector({ fleetData, selectedModelId, live, tab = 'selected' }) {
+export function networkInspector({
+  fleetData,
+  selectedModelId,
+  live,
+  tab = 'selected',
+  lbLane = 'reasoning',
+  ramTier = 'all',
+  stamps = null,
+}) {
   const models = allNetworkModels(fleetData)
   const m = models.find(x => x.id === selectedModelId) || models[0]
   const sizeStr =
     m.paramsB != null
       ? `${m.paramsB < 0.01 ? Math.round(m.paramsB * 1e6).toLocaleString('en-US') : m.paramsB < 1 ? Math.round(m.paramsB * 1000) + 'M' : m.paramsB + 'B'} · ${m.sizeGb < 0.05 ? Math.round(m.sizeGb * 1000) + ' MB' : m.sizeGb + ' GB'}`
       : ''
-  const grouped = LM_FAMILIES.filter(f => f.id !== 'fleet')
-    .map(fam => ({ fam, items: models.filter(x => x.family === fam.id) }))
-    .filter(g => g.items.length)
 
   if (tab === 'try') {
     const netSpec = catalogById('network')
@@ -1237,26 +1381,87 @@ export function networkInspector({ fleetData, selectedModelId, live, tab = 'sele
   }
 
   if (tab === 'fleet') {
-    return grouped
-      .map(
-        ({ fam, items }) =>
-          `<div class="deck-card">
-            <div class="atlas-fam-head" style="padding:0 0 6px"><i style="background:${fam.color}"></i><span>${esc(fam.name)}</span></div>
-            <p class="note" style="margin-bottom:8px">${esc(fam.blurb)}</p>
-            <div class="atlas-cart-list">
-              ${items
-                .map(
-                  x =>
-                    `<button type="button" class="atlas-row-btn ${x.id === m.id ? 'active' : ''}" data-net-model="${x.id}"><span>${esc(x.name)}</span><span class="mono">${x.status}</span></button>`,
-                )
-                .join('')}
-            </div>
-          </div>`,
-      )
-      .join('')
+    const activeTier = RAM_TIERS.find(t => t.id === ramTier) || RAM_TIERS[0]
+    const laneKey = TASK_CLASSES[lbLane] ? lbLane : 'reasoning'
+    const allRows = LEADERBOARD_ROWS[laneKey] || []
+    const crownHolder = paretoCrownsForTier(activeTier.gb)[laneKey]
+    const sum = stampSummary(stamps)
+    const rows = [...allRows].sort((a, b) => {
+      const aFit = activeTier.gb == null || a.ramGb <= activeTier.gb
+      const bFit = activeTier.gb == null || b.ramGb <= activeTier.gb
+      if (aFit !== bFit) return aFit ? -1 : 1
+      const aScore = a.scoreNum == null ? -1 : a.scoreNum
+      const bScore = b.scoreNum == null ? -1 : b.scoreNum
+      return bScore - aScore || a.ramGb - b.ramGb
+    })
+    return `<div class="deck-card span-2">
+        <div class="ins-line">
+          <span class="eyebrow">SLM Leaderboard · ${esc(TASK_CLASSES[laneKey].label)}</span>
+          <span class="note">${sum.exploredModels}/${sum.totalModels} explored · ${sum.seenBreakthroughs}/${sum.totalBreakthroughs} breakthroughs</span>
+        </div>
+        <div class="lb-controls">
+          <div class="lb-lanes" role="group" aria-label="Task class">
+            ${Object.values(TASK_CLASSES)
+              .map(
+                tc =>
+                  `<button type="button" class="atlas-chip ${tc.id === laneKey ? 'active' : ''}" data-lb-lane="${tc.id}">${esc(tc.short)}</button>`,
+              )
+              .join('')}
+          </div>
+          <div class="lb-tiers" role="group" aria-label="Hardware RAM budget">
+            ${RAM_TIERS.map(
+              t =>
+                `<button type="button" class="pop-tier-btn ${t.id === activeTier.id ? 'active' : ''}" data-lb-tier="${t.id}">${t.label}</button>`,
+            ).join('')}
+          </div>
+        </div>
+        <div class="lb-list">
+          ${rows
+            .map(r => {
+              const fits = activeTier.gb == null || r.ramGb <= activeTier.gb
+              const isCrown = crownHolder && crownHolder.id === r.id
+              const prov = PROVENANCE_META[r.provenance] || PROVENANCE_META['self-reported']
+              const ramStr = r.ramGb < 0.1 ? `${Math.round(r.ramGb * 1000)} MB` : `${r.ramGb.toFixed(2)} GB`
+              return `<button type="button" class="lb-row ${isCrown ? 'is-crown' : ''} ${!fits ? 'is-dim' : ''}" data-open-bt="${esc(r.breakthroughSlug)}" title="${esc(r.harness)}">
+                  <span class="lb-main">
+                    <span class="lb-rank">${isCrown ? '<b class="crown-mark">◆</b>' : '·'}</span>
+                    <span class="lb-info">
+                      <b>${esc(r.name)}</b>
+                      <small>${esc(r.creator)} · ${esc(r.scoreLabel)}</small>
+                    </span>
+                  </span>
+                  <span class="lb-right">
+                    <span class="mono">${ramStr}</span>
+                    <span class="deck-prov ${prov.tone === 'schematic' ? 'schematic' : ''}">${esc(prov.label)}</span>
+                  </span>
+                </button>`
+            })
+            .join('')}
+        </div>
+      </div>
+      <div class="deck-card">
+        <div class="ins-line"><span class="eyebrow">Pareto Crown · ${esc(activeTier.label)}</span><span class="note">Within task class</span></div>
+        ${
+          crownHolder
+            ? `<div class="crown-spotlight">
+                <div class="crown-badge"><b class="crown-mark">◆</b> ${esc(TASK_CLASSES[laneKey].short)} Leader</div>
+                <div class="trace-beat-title">${esc(crownHolder.name)}</div>
+                <p class="trace-beat-body">${esc(crownHolder.scoreLabel)} — ${esc(crownHolder.harness)}</p>
+                <div class="deck-cta-row">
+                  <button type="button" class="wide-action" data-open-bt="${esc(crownHolder.breakthroughSlug)}">Inspect in 3D ${icon('ArrowUpRight', 14)}</button>
+                </div>
+              </div>`
+            : `<p class="note">No ${esc(TASK_CLASSES[laneKey].short)} entry fits under ${esc(activeTier.label)} yet.</p>`
+        }
+        <p class="note" style="margin-top:10px">Models are ranked strictly within their own task class — embedders and GUI classifiers never mix with reasoning LMs, and every number cites its harness.</p>
+        <div class="bt-submit-row">
+          <a class="bt-submit-link" href="${SUBMIT_BREAKTHROUGH_URL}" target="_blank" rel="noopener noreferrer">Beat this · Submit a community result ↗</a>
+        </div>
+      </div>`
   }
 
-  // Selected tab
+  // Selected tab (Seat 1 Cut #2: replaced duplicate Quick Switch with this model's Community Breakthroughs!)
+  const modelBts = m.atlas ? breakthroughsForModel(m.atlas) : []
   return `<div class="deck-card span-2">
       <div class="ins-line"><span class="eyebrow" style="color:${m.familyColor || 'var(--teal)'}">${esc(m.familyLabel || m.status)}</span><span class="note">${esc(sizeStr)}</span></div>
       <div class="current-row"><strong class="focus-token long">${esc(m.name)}</strong></div>
@@ -1272,20 +1477,19 @@ export function networkInspector({ fleetData, selectedModelId, live, tab = 'sele
             ? `<button type="button" class="wide-action" data-switch-model="${m.atlas}">Explore ${esc(m.name)} 3D stack ${icon('ArrowUpRight', 15)}</button>`
             : ''
         }
-        <button type="button" class="atlas-chip" data-copy-hash="#network/${m.id}">${icon('Link2', 13)} Copy link</button>
+        <button type="button" class="atlas-chip" data-open-leaderboard>Leaderboard ${icon('Waypoints', 13)}</button>
       </div>
     </div>
     <div class="deck-card">
-      <div class="ins-line"><span class="eyebrow">Quick Switch</span><span class="note">${models.length} models</span></div>
-      <div class="atlas-cart-list">
-        ${models
-          .slice(0, 6)
-          .map(
-            x =>
-              `<button type="button" class="atlas-row-btn ${x.id === m.id ? 'active' : ''}" data-net-model="${x.id}"><span>${esc(x.name)}</span><span class="mono">${x.status}</span></button>`,
-          )
-          .join('')}
-      </div>
+      <div class="ins-line"><span class="eyebrow">Community Breakthroughs</span><span class="note">${modelBts.length} featured</span></div>
+      ${
+        modelBts.length
+          ? `<div class="bt-list">${modelBts
+              .slice(0, 2)
+              .map(bt => breakthroughCardHtml(bt, { compact: true }))
+              .join('')}</div>`
+          : `<p class="note">Click Leaderboard above to compare verified breakthroughs across all 6 families.</p>`
+      }
       ${m.repos?.length ? `<div style="margin-top:8px">${repoButtonsHtml(m.repos.slice(0, 2))}</div>` : ''}
     </div>`
 }

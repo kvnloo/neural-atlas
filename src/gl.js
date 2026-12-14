@@ -97,9 +97,15 @@ function makeLights(graph, uniforms) {
   return dots
 }
 
+function wireSpotGain(w, spotIds, spotLevel, strong) {
+  if (!strong || spotLevel <= 0.01 || !spotIds || !spotIds.size) return 1
+  const incident = (w.source && spotIds.has(w.source.id)) || (w.target && spotIds.has(w.target.id))
+  return incident ? 1 + 0.55 * spotLevel : 1 - 0.88 * spotLevel
+}
+
 // Keep the allocated geometry and its existing shader between views. The
 // CPU updates the curve control points only while the topology moves.
-function updateCurves({ wires, lights, graph }) {
+function updateCurves({ wires, lights, graph }, spotIds = null, spotLevel = 0, strong = false) {
   const lines = wires.geometry.attributes
   const particles = lights.geometry.attributes
   const pos = lines.position.array,
@@ -108,6 +114,7 @@ function updateCurves({ wires, lights, graph }) {
     j = 0
   for (const w of graph.cables) {
     const { a, b, c, d, gain } = w.pose
+    const wGain = gain * wireSpotGain(w, spotIds, spotLevel, strong)
     const n = Math.abs(w.d[0] - w.a[0]) > 0.7 ? 22 : 5
     for (let v = 0; v < n * 2; v++, i++) {
       const t = ((v + 1) >> 1) / n,
@@ -117,7 +124,7 @@ function updateCurves({ wires, lights, graph }) {
         cc = 3 * u * t * t,
         dd = t * t * t
       for (let k = 0; k < 3; k++) pos[i * 3 + k] = aa * a[k] + bb * b[k] + cc * c[k] + dd * d[k]
-      colors[i * 4 + 3] = w.alpha * gain
+      colors[i * 4 + 3] = Math.min(1, w.alpha * wGain)
     }
     if (!w.spark) continue
     for (let halo = 0; halo < 2; halo++, j++) {
@@ -125,17 +132,54 @@ function updateCurves({ wires, lights, graph }) {
       particles.control1.setXYZ(j, ...b)
       particles.control2.setXYZ(j, ...c)
       particles.end.setXYZ(j, ...d)
-      particles.color.setW(j, (0.68 + 1.8 * w.alpha) * (halo ? 0.26 : 1) * Math.min(1, gain))
+      particles.color.setW(j, (0.68 + 1.8 * w.alpha) * (halo ? 0.26 : 1) * Math.min(1.4, wGain))
     }
   }
   for (const d of graph.dots) {
     particles.position.setXYZ(j, ...d.pose.p)
-    particles.color.setW(j, d.intensity * d.pose.gain)
+    const dotGain =
+      strong && spotLevel > 0.01 && spotIds?.size && d.owner
+        ? spotIds.has(d.owner.id)
+          ? 1 + 0.35 * spotLevel
+          : 1 - 0.78 * spotLevel
+        : 1
+    particles.color.setW(j, d.intensity * d.pose.gain * dotGain)
     j++
   }
   lines.position.needsUpdate = lines.color.needsUpdate = true
   for (const field of ['position', 'control1', 'control2', 'end', 'color'])
     particles[field].needsUpdate = true
+}
+
+function updateWireAlpha({ wires, lights, graph }, spotIds, spotLevel, strong) {
+  const lines = wires.geometry.attributes
+  const particles = lights.geometry.attributes
+  const colors = lines.color.array
+  let i = 0,
+    j = 0
+  for (const w of graph.cables) {
+    const wGain = w.pose.gain * wireSpotGain(w, spotIds, spotLevel, strong)
+    const n = Math.abs(w.d[0] - w.a[0]) > 0.7 ? 22 : 5
+    for (let v = 0; v < n * 2; v++, i++) {
+      colors[i * 4 + 3] = Math.min(1, w.alpha * wGain)
+    }
+    if (!w.spark) continue
+    for (let halo = 0; halo < 2; halo++, j++) {
+      particles.color.setW(j, (0.68 + 1.8 * w.alpha) * (halo ? 0.26 : 1) * Math.min(1.4, wGain))
+    }
+  }
+  for (const d of graph.dots) {
+    const dotGain =
+      strong && spotLevel > 0.01 && spotIds?.size && d.owner
+        ? spotIds.has(d.owner.id)
+          ? 1 + 0.35 * spotLevel
+          : 1 - 0.78 * spotLevel
+        : 1
+    particles.color.setW(j, d.intensity * d.pose.gain * dotGain)
+    j++
+  }
+  lines.color.needsUpdate = true
+  particles.color.needsUpdate = true
 }
 
 function makePlate(p, clock) {
@@ -345,14 +389,28 @@ export class Renderer {
     const spotLevel = state.spotlightLevel || 0
     const spotIds = state.spotlightIds
     const hasSpot = spotLevel > 0.01 && spotIds && spotIds.size > 0
+    const strongWireSpot = hasSpot && !!state.spotlightStrong
+    const wireSpotKey = strongWireSpot ? `${[...spotIds].sort().join(',')}:${Math.round(spotLevel * 20)}` : ''
     for (const group of this.groups) {
       const { graph, plates, wires, lights } = group
       const outer = graph.mode === 'model'
       if (group.extras) for (const ex of group.extras) ex.visible = graph.visible && !ex.userData.hidden
       wires.visible = lights.visible = graph.visible
       if (graph.visible && graph.revision !== group.revision) {
-        updateCurves(group)
+        updateCurves(group, spotIds, spotLevel, strongWireSpot)
         group.revision = graph.revision
+        group.wireSpotKey = wireSpotKey
+      } else if (graph.visible && group.wireSpotKey !== wireSpotKey) {
+        updateWireAlpha(group, spotIds, spotLevel, strongWireSpot)
+        group.wireSpotKey = wireSpotKey
+      }
+      let neighborIds = null
+      if (strongWireSpot && !outer) {
+        neighborIds = new Set()
+        for (const w of graph.cables) {
+          if (w.source && spotIds.has(w.source.id) && w.target) neighborIds.add(w.target.id)
+          if (w.target && spotIds.has(w.target.id) && w.source) neighborIds.add(w.source.id)
+        }
       }
       for (const { p, uniforms, mesh } of plates) {
         const { x, y, z, w, h, d, opacity } = p.pose
@@ -360,18 +418,28 @@ export class Renderer {
         if (!mesh.visible) continue
         const hover = state.hover === p.id
         const spot = hasSpot && spotIds.has(p.id)
+        const neighbor = !spot && !!neighborIds?.has(p.id)
         const sel = state.selectedId === p.id
         mesh.position.set(x, y, z)
         mesh.scale.set(w, h, d)
         const glow = outer ? p.layer === state.current : state.current && Math.abs(p.t - state.phase) < 0.1
-        const dimFactor = state.spotlightStrong ? 0.74 : 0.52
+        const dimFactor = state.spotlightStrong ? (neighbor ? 0.36 : 0.8) : 0.52
         const dim = hasSpot && !spot && !hover ? 1 - dimFactor * spotLevel : 1
-        mesh.renderOrder = hover ? 4 : spot ? 3 : sel ? 2 : outer && glow ? 1 : 0
+        mesh.renderOrder = hover ? 4 : spot ? 3 : neighbor || sel ? 2 : outer && glow ? 1 : 0
         uniforms.intensity.value =
           (hover || spot ? 1 : sel ? Math.min(1, p.opacity + 0.14) : p.opacity) * opacity * dim
         uniforms.highlight.value =
-          (hover ? 1 : spot ? (state.spotlightStrong ? 1 : 0.94) * spotLevel : sel ? 0.62 : glow ? 0.82 : 0) *
-          opacity
+          (hover
+            ? 1
+            : spot
+              ? (state.spotlightStrong ? 1 : 0.94) * spotLevel
+              : neighbor
+                ? 0.28 * spotLevel
+                : sel
+                  ? 0.62
+                  : glow
+                    ? 0.82
+                    : 0) * opacity
         const waveEnergy =
           (outer && state.open > 0.5) || !state.playing
             ? 0

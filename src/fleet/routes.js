@@ -4,8 +4,11 @@
 // Pure ES module — zero DOM dependencies so it is unit-tested directly in Node.
 
 import { MODEL_CATALOG } from './catalog.js'
+import { breakthroughBySlug, RAM_TIERS, TASK_CLASSES } from './community.js'
 
 const VALID_MODELS = new Set(MODEL_CATALOG.map(m => m.id))
+const VALID_TIERS = new Set(RAM_TIERS.map(t => t.id))
+const VALID_LANES = new Set(Object.keys(TASK_CLASSES))
 
 export const LORA_SLUGS = ['shield', 'stoa', 'math', 'policy']
 
@@ -111,6 +114,24 @@ export function parseRoute(rawHash, fleetData = null) {
   // Legacy hashes
   if (pathPart === 'fleet/swarm') {
     out.view = 'trace'
+  } else if (segs[0] === 'c' && segs[1]) {
+    const bt = breakthroughBySlug(segs[1])
+    if (bt) {
+      out.model = bt.modelId
+      out.view = 'model'
+      out.breakthrough = bt.slug
+      out.tab = bt.modelId === 'voltron' ? 'try' : 'bench'
+      out.snap = 'half'
+      if (bt.fx?.cartridge != null) out.lora = bt.fx.cartridge
+      if (bt.fx?.showAudio) out.audio = true
+    }
+  } else if (segs[0] === 'leaderboard') {
+    out.model = 'network'
+    out.view = 'model'
+    out.tab = 'fleet'
+    out.snap = 'half'
+    if (segs[1] && VALID_TIERS.has(segs[1].toLowerCase())) out.ramTier = segs[1].toLowerCase()
+    else if (segs[1] && VALID_LANES.has(segs[1].toLowerCase())) out.lbLane = segs[1].toLowerCase()
   } else if (segs[0] === 'exp' && segs[1] && EXPERIMENT_PRESETS[segs[1].toLowerCase()]) {
     Object.assign(out, EXPERIMENT_PRESETS[segs[1].toLowerCase()])
   } else if (segs[0] === 'trace') {
@@ -149,6 +170,18 @@ export function parseRoute(rawHash, fleetData = null) {
     }
     if (segs[idx] === 'params' || segs[idx] === 'scale') {
       out.view = 'scale'
+    } else if (segs[idx] === 'breakthrough' && segs[idx + 1]) {
+      const bt = breakthroughBySlug(segs[idx + 1])
+      if (bt) {
+        out.breakthrough = bt.slug
+        out.tab = out.model === 'voltron' ? 'try' : 'bench'
+        out.snap = 'half'
+        if (bt.fx?.cartridge != null) out.lora = bt.fx.cartridge
+        if (bt.fx?.showAudio) out.audio = true
+      }
+    } else if (segs[idx] === 'leaderboard' && out.model === 'network') {
+      out.tab = 'fleet'
+      out.snap = 'half'
     } else if (segs[idx] === 'layer' || /^l\d+$/i.test(segs[idx] || '')) {
       const n = segs[idx] === 'layer' ? +segs[idx + 1] : +segs[idx].slice(1)
       const partSeg = segs[idx] === 'layer' ? segs[idx + 2] : segs[idx + 1]
@@ -186,6 +219,15 @@ export function parseRoute(rawHash, fleetData = null) {
     out.traceItem = Math.max(0, Math.floor(+q.get('item')) - 1)
   if (q.has('tab')) out.tab = q.get('tab')
   if (q.has('snap') && ['peek', 'half', 'full'].includes(q.get('snap'))) out.snap = q.get('snap')
+  if (q.has('bt')) {
+    const bt = breakthroughBySlug(q.get('bt'))
+    if (bt && (!out.model || out.model === bt.modelId)) out.breakthrough = bt.slug
+  }
+  if (q.has('btTier') && ['0.6gb', '1.6gb', '3.4gb', 'all'].includes(q.get('btTier'))) {
+    out.btTier = q.get('btTier')
+  }
+  if (q.has('tier') && VALID_TIERS.has(q.get('tier').toLowerCase())) out.ramTier = q.get('tier').toLowerCase()
+  if (q.has('lane') && VALID_LANES.has(q.get('lane').toLowerCase())) out.lbLane = q.get('lane').toLowerCase()
   if (q.has('exp') && EXPERIMENT_PRESETS[q.get('exp').toLowerCase()]) {
     Object.assign(out, EXPERIMENT_PRESETS[q.get('exp').toLowerCase()])
   }
@@ -254,9 +296,34 @@ export function serializeRoute(state, fleetData = null) {
     path = `${state.activeModel}/params`
   } else if (state.activeModel === 'network') {
     defaultTab = 'selected'
-    path = state.netModelId ? `network/${state.netModelId}` : 'network'
-    if (state.netModelId) defaultSnap = 'half'
+    if (state.sheetTab === 'fleet') {
+      path = 'network/leaderboard'
+      defaultTab = 'fleet'
+      defaultSnap = 'half'
+      if (state.lbLane && state.lbLane !== 'reasoning') params.set('lane', state.lbLane)
+      if (state.ramTier && state.ramTier !== 'all') params.set('tier', state.ramTier)
+    } else {
+      path = state.netModelId ? `network/${state.netModelId}` : 'network'
+      if (state.netModelId) defaultSnap = 'half'
+    }
   } else {
+    if (state.view === 'model' && state.activeBreakthrough && !state.inklingUnrolled) {
+      const bt = breakthroughBySlug(state.activeBreakthrough)
+      if (bt && bt.modelId === state.activeModel) {
+        path = `c/${bt.slug}`
+        defaultTab = state.activeModel === 'voltron' ? 'try' : 'bench'
+        defaultSnap = 'half'
+        if (state.btTier && state.btTier !== '0.6gb') params.set('btTier', state.btTier)
+        if (state.sheetTab && state.sheetTab !== defaultTab && state.sheetSnap !== 'peek') {
+          params.set('tab', state.sheetTab)
+        }
+        if (state.sheetSnap && state.sheetSnap !== defaultSnap) {
+          params.set('snap', state.sheetSnap)
+        }
+        const qs = params.toString()
+        return '#' + path + (qs ? '?' + qs : '')
+      }
+    }
     path = state.activeModel
     if (state.activeModel === 'inkling' && state.inklingUnrolled) {
       path += '/unrolled'
@@ -285,6 +352,13 @@ export function serializeRoute(state, fleetData = null) {
       }
       if (state.showAudio) params.set('audio', '1')
     }
+    if (state.activeBreakthrough) {
+      params.set('bt', state.activeBreakthrough)
+      if (state.btTier && state.btTier !== '0.6gb') params.set('btTier', state.btTier)
+    }
+  }
+  if (state.ramTier && state.ramTier !== 'all' && !params.has('tier')) {
+    params.set('tier', state.ramTier)
   }
 
   if (state.view !== 'scale') {
