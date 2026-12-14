@@ -204,6 +204,18 @@ try {
   await page.waitForTimeout(250)
   assert.ok((await page.locator('#active-model-stats').innerText()).includes('1.62'))
 
+  // Test @pranavkarra Halo BF16 LoRA Kernels breakthrough deep link (#c/inkling-halo-bf16)!
+  await page.evaluate(() => {
+    location.hash = '#c/inkling-halo-bf16'
+  })
+  await page.waitForTimeout(700)
+  assert.equal((await page.locator('#active-model-name').innerText()).trim(), 'Inkling-2-Mini')
+  assert.ok((await page.locator('#active-model-stats').innerText()).includes('@pranavkarra'))
+  assert.ok((await page.locator('#inspector').innerText()).includes('5.0944×'))
+  assert.ok((await page.locator('#inspector').innerText()).includes('15,990'))
+  assert.equal(await page.locator('.bt-card.is-active').count(), 1)
+  await page.screenshot({ path: `${outDir}/04f-pranavkarra-halo-bf16-1440.png` })
+
   // Test Leaderboard + <= 1 GB Pareto Crown!
   await page.evaluate(() => {
     location.hash = '#leaderboard/1gb'
