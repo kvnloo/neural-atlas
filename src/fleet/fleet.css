@@ -892,39 +892,736 @@ dialog[open]::backdrop {
   outline-offset: 2px;
 }
 
-/* Mobile ergonomics: safe areas, comfortable >=40px tap targets, compact inspector tap toggle */
+/* =====================================================================
+ * Music Glide Unified Floating Bottom Deck (Desktop + Mobile)
+ * ===================================================================== */
+#app:not(.scale-view) {
+  grid-template-rows: var(--header) minmax(0, 1fr);
+  padding-bottom: 0;
+  overflow: hidden;
+}
+#app.scale-view #sheet {
+  display: none !important;
+}
+#explorer {
+  display: block !important;
+  grid-template-columns: 1fr !important;
+  padding: 0 !important;
+  height: 100%;
+  position: relative;
+}
+#explorer .stage {
+  position: relative;
+  width: 100%;
+  height: 100% !important;
+  display: block !important;
+}
+#explorer #viewport {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+#explorer .stage-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 6;
+  padding: 12px var(--pad) 16px;
+  background: linear-gradient(180deg, rgba(7, 10, 17, 0.72) 0%, rgba(7, 10, 17, 0) 100%);
+}
+#explorer .stage-foot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 10px;
+  z-index: 6;
+  padding: 0 var(--pad);
+  will-change: transform, opacity;
+  transition: opacity 0.22s var(--ease-atlas);
+}
+#app[data-sheet='full'] #explorer .stage-foot {
+  opacity: 0;
+  pointer-events: none;
+}
+#show-panel {
+  display: none !important;
+}
+
+.glide-sheet {
+  position: fixed;
+  z-index: 24;
+  top: 0;
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  width: min(1160px, calc(100vw - 24px));
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 22px 22px 0 0;
+  border: 1px solid rgba(114, 168, 214, 0.24);
+  border-bottom: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(16, 23, 36, 0.945) 0%,
+    rgba(10, 15, 24, 0.97) 36%,
+    rgba(8, 12, 20, 0.99) 100%
+  );
+  box-shadow:
+    0 -14px 48px rgba(0, 0, 0, 0.56),
+    inset 0 1px 0 rgba(154, 242, 234, 0.22);
+  transform: translate3d(0, 100vh, 0);
+}
+.glide-sheet.dragging,
+.glide-sheet.animating {
+  will-change: transform;
+}
+.sheet-chrome {
+  flex: none;
+  padding: 0 16px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sheet-grab {
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  touch-action: none;
+  margin: 0;
+}
+.sheet-grab:active {
+  cursor: grabbing;
+}
+.sheet-grab i {
+  width: 42px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(152, 178, 212, 0.36);
+  transition:
+    width 0.22s var(--spring-atlas),
+    background 0.2s var(--ease-atlas);
+}
+.sheet-grab:hover i,
+.glide-sheet.dragging .sheet-grab i {
+  width: 56px;
+  background: var(--teal);
+  box-shadow: 0 0 12px rgba(91, 233, 214, 0.45);
+}
+
+.deck-bar {
+  display: grid;
+  grid-template-columns: minmax(190px, 1.15fr) minmax(180px, 1.5fr) auto;
+  align-items: center;
+  gap: 12px;
+  touch-action: pan-x;
+}
+.deck-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.deck-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--dc, var(--teal));
+  box-shadow:
+    0 0 12px var(--dc, var(--teal)),
+    0 0 0 3px color-mix(in srgb, var(--dc, var(--teal)) 22%, transparent);
+  transition:
+    background 0.22s var(--ease-atlas),
+    box-shadow 0.22s var(--ease-atlas);
+}
+.deck-now {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-width: 0;
+  text-align: left;
+  padding: 2px 4px;
+  border-radius: 8px;
+}
+.deck-now:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+.deck-now b {
+  font: 600 13.5px/1.2 var(--head);
+  color: var(--white);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.deck-now small {
+  font: 400 11px/1.25 var(--mono);
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.deck-now b.sw-l {
+  animation: atlas-sw-l 0.26s var(--ease-atlas);
+}
+.deck-now b.sw-r {
+  animation: atlas-sw-r 0.26s var(--ease-atlas);
+}
+
+/* Interactive Depth Reel (layer filmstrip inside the Music Glide dock) */
+.depth-reel {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 30px;
+  padding: 4px 6px;
+  border-radius: 10px;
+  background: rgba(6, 10, 18, 0.78);
+  border: 1px solid rgba(66, 88, 118, 0.34);
+  touch-action: none;
+  user-select: none;
+  cursor: ew-resize;
+  min-width: 0;
+}
+.reel-bar {
+  flex: 1 1 0;
+  min-width: 3px;
+  height: var(--rh, 60%);
+  border-radius: 3px 3px 1px 1px;
+  background: var(--rc, var(--teal));
+  opacity: 0.42;
+  padding: 0;
+  border: 0;
+  position: relative;
+  transform-origin: bottom center;
+  transition:
+    transform 0.16s var(--spring-atlas),
+    opacity 0.15s var(--ease-atlas),
+    box-shadow 0.16s var(--ease-atlas);
+}
+.reel-bar:hover,
+.reel-bar.is-preview {
+  opacity: 0.92;
+  transform: scaleY(1.18);
+}
+.reel-bar.is-active {
+  opacity: 1;
+  transform: scaleY(1.22);
+  box-shadow:
+    0 0 10px var(--rc, var(--teal)),
+    0 -1px 0 #fff;
+}
+.reel-bar.is-diff {
+  opacity: 0.96;
+  box-shadow: 0 0 8px var(--gold);
+}
+
+.deck-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.deck-actions .square {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: rgba(18, 26, 40, 0.85);
+  border: 1px solid rgba(68, 88, 114, 0.4);
+}
+.deck-actions .deck-play-mini[aria-label='Pause'] {
+  background: rgba(20, 62, 62, 0.9);
+  border-color: var(--teal);
+  color: var(--teal);
+  box-shadow: 0 0 14px rgba(70, 245, 222, 0.28);
+}
+.deck-snap-btn svg {
+  transition: transform 0.32s var(--spring-atlas);
+}
+.glide-sheet[data-snap='half'] .deck-snap-btn svg,
+.glide-sheet[data-snap='full'] .deck-snap-btn svg {
+  transform: rotate(180deg);
+}
+
+/* Sliding segmented tab bar with Sound Atlas .vk pill */
+.deck-tabs-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.sheet-tabs {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--n, 3), minmax(76px, 1fr));
+  padding: 3px;
+  border-radius: 11px;
+  background: rgba(7, 11, 19, 0.84);
+  border: 1px solid rgba(58, 76, 102, 0.46);
+  width: min(360px, 100%);
+}
+.sheet-tabs button {
+  position: relative;
+  z-index: 1;
+  height: 28px;
+  padding: 0 12px;
+  font: 550 12px var(--head);
+  letter-spacing: -0.01em;
+  color: var(--muted);
+  border-radius: 8px;
+}
+.sheet-tabs button:hover {
+  color: var(--sub);
+}
+.sheet-tabs button[aria-selected='true'] {
+  color: var(--white);
+}
+.sheet-tabs .vk {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  bottom: 3px;
+  width: calc((100% - 6px) / var(--n, 3));
+  border-radius: 8px;
+  background: linear-gradient(135deg, rgba(70, 245, 222, 0.2), rgba(80, 142, 255, 0.2));
+  border: 1px solid rgba(91, 233, 214, 0.44);
+  box-shadow: 0 2px 12px rgba(70, 245, 222, 0.16);
+  transform: translate3d(calc(var(--k, 0) * 100%), 0, 0);
+  transition: transform 0.34s var(--spring-atlas);
+  pointer-events: none;
+}
+
+.deck-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(64, 92, 122, 0.42);
+  background: rgba(11, 17, 29, 0.85);
+  color: var(--sub);
+  font: 500 11px var(--mono);
+  min-width: 0;
+  max-width: 52%;
+}
+.deck-status-pill span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.deck-status-pill:hover {
+  border-color: var(--teal);
+  color: var(--white);
+}
+.status-pulse {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--teal);
+  box-shadow: 0 0 8px var(--teal);
+}
+
+/* Sheet body: clean horizontal 3-col layout on desktop, tactile stack on mobile */
+.sheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 16px calc(env(safe-area-inset-bottom, 0px) + 22px);
+  border-top: 1px solid rgba(56, 74, 102, 0.34);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.glide-sheet[data-snap='peek'] .sheet-body {
+  pointer-events: none;
+  border-top-color: transparent;
+}
+.sheet-body #player {
+  margin: 0 !important;
+  padding: 10px 14px !important;
+  border-radius: 14px;
+  border: 1px solid rgba(54, 72, 100, 0.42);
+  background: rgba(11, 17, 28, 0.88);
+  box-shadow: none;
+  contain: none;
+}
+.sheet-body #inspector {
+  margin: 0 !important;
+  padding: 0 !important;
+  width: 100% !important;
+  max-height: none !important;
+  overflow: visible !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+  contain: none;
+}
+.sheet-body #inspector.deck-cols-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.sheet-body #inspector .ins-head {
+  display: none;
+}
+.sheet-body #inspector .ins-block,
+.sheet-body #inspector .deck-card {
+  padding: 11px 13px !important;
+  border-radius: 14px;
+  border: 1px solid rgba(56, 74, 102, 0.42) !important;
+  background: rgba(13, 20, 33, 0.84);
+  min-width: 0;
+}
+.sheet-body #inspector .ins-block + .ins-block {
+  border-top: 1px solid rgba(56, 74, 102, 0.42) !important;
+}
+.deck-card.span-2 {
+  grid-column: span 2;
+}
+.deck-card.span-all {
+  grid-column: 1 / -1;
+}
+
+/* Provenance badge, Universal 3 Meters (Reach / Memory / Awake), Diff card, Interactive matrix rows */
+.deck-prov {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font: 500 10px var(--mono);
+  border: 1px solid rgba(70, 245, 222, 0.34);
+  color: #8df8ea;
+  background: rgba(20, 52, 54, 0.55);
+}
+.deck-prov.schematic {
+  border-color: rgba(140, 166, 204, 0.34);
+  color: var(--sub);
+  background: rgba(22, 31, 46, 0.72);
+}
+.deck-meters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+.deck-meter {
+  padding: 7px 8px;
+  border-radius: 9px;
+  background: rgba(8, 12, 21, 0.82);
+  border: 1px solid rgba(52, 68, 94, 0.36);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.deck-meter .dm-k {
+  font: 600 9.5px var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.deck-meter .dm-v {
+  font: 600 11.5px var(--mono);
+  color: var(--white);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.deck-meter .dm-track {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(34, 46, 66, 0.9);
+  overflow: hidden;
+}
+.deck-meter .dm-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--mc, var(--teal));
+  width: var(--pct, 50%);
+  transition: width 0.32s var(--ease-atlas);
+}
+
+.deck-diff {
+  width: 100%;
+  margin-top: 10px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(114, 152, 212, 0.3);
+  background: rgba(11, 18, 30, 0.85);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  text-align: left;
+  white-space: normal;
+}
+.deck-diff:hover,
+.deck-diff.active {
+  border-color: var(--gold);
+  background: rgba(34, 28, 18, 0.72);
+}
+.deck-diff .dd-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  font: 600 10px var(--mono);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+.deck-diff .dd-body {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--sub);
+}
+
+.deck-cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.deck-cta-row .wide-action {
+  min-height: 34px;
+  font-size: 12px;
+}
+.deck-cta-row .atlas-chip {
+  min-height: 34px;
+}
+
+/* Interactive 3D-mapped matrix remote rows */
+.atlas-mat-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(52, 68, 94, 0.36);
+  background: rgba(9, 14, 24, 0.88);
+  color: var(--sub);
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    transform 0.22s var(--spring-atlas),
+    border-color 0.18s var(--ease-atlas),
+    background 0.18s var(--ease-atlas),
+    box-shadow 0.2s var(--ease-atlas);
+}
+.atlas-mat-btn .mat-l {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.atlas-mat-btn .mat-pip {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--mc, var(--teal));
+  box-shadow: 0 0 8px var(--mc, var(--teal));
+}
+.atlas-mat-btn b {
+  color: var(--white);
+  font-weight: 600;
+  margin-right: 4px;
+}
+.atlas-mat-btn small {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+.atlas-mat-btn:hover,
+.atlas-mat-btn:focus-visible {
+  border-color: var(--mc, var(--teal));
+  background: rgba(16, 28, 42, 0.96);
+  color: var(--white);
+  transform: translateX(2px);
+}
+.atlas-mat-btn.is-picked {
+  border-color: var(--mc, var(--teal));
+  background: color-mix(in srgb, var(--mc, var(--teal)) 14%, #0f1b2b);
+  color: var(--white);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--mc, var(--teal)) 40%, transparent);
+}
+
+/* Experiment benchmark metric rows (model-specific!) */
+.exp-metric-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+.exp-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.exp-metric-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+}
+.exp-metric-top b {
+  color: var(--white);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.exp-metric-sub {
+  font: 400 10.5px var(--mono);
+  color: var(--muted);
+}
+
+/* Deep-link quick chips & Share feedback */
+.share-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--sub);
+  font-weight: 500;
+}
+.share-nav-btn.copied {
+  color: var(--teal);
+}
+.exp-link-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.exp-link-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(70, 245, 222, 0.28);
+  background: rgba(14, 28, 36, 0.72);
+  color: #aefaf0;
+  font: 500 11px var(--mono);
+  text-decoration: none;
+  transition:
+    transform 0.22s var(--spring-atlas),
+    border-color 0.18s,
+    background 0.18s;
+}
+.exp-link-chip:hover {
+  border-color: var(--teal);
+  background: rgba(20, 48, 56, 0.9);
+  color: #fff;
+}
+.exp-link-chip:active {
+  transform: scale(0.95);
+}
+
+/* Plate-to-deck flying spark dot */
+.sheet-fly-dot {
+  position: fixed;
+  top: -6px;
+  left: -6px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  z-index: 80;
+  pointer-events: none;
+  background: var(--c, var(--teal));
+  box-shadow:
+    0 0 18px var(--c, var(--teal)),
+    0 0 6px #fff;
+}
+
+/* Mobile ergonomics (<=850px): full-bleed canvas + edge-to-edge Music Glide spring sheet */
 @media (max-width: 850px) {
-  #player {
-    padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+  #app:not(.scale-view) {
+    display: grid !important;
+    height: 100vh !important;
+    height: 100dvh !important;
+    min-height: 0 !important;
+    gap: 0 !important;
   }
-  .ins-head {
-    cursor: pointer;
-    user-select: none;
+  main {
+    display: block !important;
+    min-height: 0;
+    height: 100%;
+    position: relative;
   }
-  .ins-head [data-action='panel'] {
+  #explorer {
+    display: block !important;
+    height: 100%;
+  }
+  .glide-sheet {
+    width: 100vw;
+    max-width: none;
+    border-radius: 20px 20px 0 0;
+    border-inline: 0;
+  }
+  .sheet-chrome {
+    padding: 0 12px 9px;
+    gap: 7px;
+  }
+  .deck-bar {
+    grid-template-columns: 1fr auto;
+    gap: 6px 8px;
+  }
+  .depth-reel {
+    grid-column: 1 / -1;
+    order: 3;
+    height: 28px;
+  }
+  .deck-status-pill {
     display: none;
   }
-  .ins-head::after {
-    content: 'Tap to fold';
-    margin-left: auto;
-    font: 500 10.5px var(--mono);
-    color: var(--muted);
+  .sheet-tabs {
+    width: 100%;
   }
-  #inspector.ins-compact .ins-head::after {
-    content: 'Tap to expand';
-    color: var(--teal);
+  .sheet-body {
+    padding: 10px 12px calc(env(safe-area-inset-bottom, 0px) + 24px);
   }
-  #inspector.ins-compact .ins-block {
-    display: none;
+  .sheet-body #inspector,
+  .sheet-body #inspector.deck-cols-2 {
+    grid-template-columns: 1fr !important;
+    gap: 10px;
+  }
+  .deck-card.span-2 {
+    grid-column: span 1;
   }
   .atlas-repo-btn,
   .atlas-row-btn,
+  .atlas-mat-btn,
   .trace-chap-btn,
   .trace-spd {
     min-height: 36px;
   }
   .family-pill {
     display: none;
+  }
+  .header-tools .share-nav-btn span,
+  .header-tools .repo-nav-btn span {
+    display: none;
+  }
+  #app[data-sheet='half'] #explorer .touch-hint {
+    opacity: 0;
+    pointer-events: none;
   }
 }
 

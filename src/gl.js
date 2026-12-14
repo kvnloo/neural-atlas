@@ -246,9 +246,12 @@ export class Renderer {
       pixel: uniform(new THREE.Vector2()),
       first: uniform(0),
     })
-    const maps = Object.fromEntries(
-      ['sharp', 'blur1', 'blur2', 'blur3'].map((key, i) => [key, uniform(this.targets[i].texture)]),
-    )
+    const maps = {
+      ...Object.fromEntries(
+        ['sharp', 'blur1', 'blur2', 'blur3'].map((key, i) => [key, uniform(this.targets[i].texture)]),
+      ),
+      focusCenter: uniform(new THREE.Vector2(0.5, 0.5)),
+    }
     this.finish = makeShader(shaders.screenVertex, shaders.compositeFragment, maps)
     this.screen = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.finish)
     this.screen.frustumCulled = false
@@ -315,18 +318,33 @@ export class Renderer {
       .find(hit => hit.object.visible && hit.object.userData.part.pose.opacity > 0.15)?.object.userData.part
   }
   update(graph, pass, layer, subset) {
-    for (const { p, texture } of this.resources.get(graph).plates) {
+    const group = this.resources.get(graph)
+    if (!group) return
+    for (const { p, texture } of group.plates) {
       if (subset && !subset.includes(p.layer)) continue
       textureBytes(p, pass, layer, texture.image.data)
       texture.needsUpdate = true
     }
   }
+  updatePlate(graph, plateId) {
+    const group = this.resources.get(graph)
+    if (!group) return
+    const item = group.plates.find(entry => entry.p.id === plateId)
+    if (!item) return
+    textureBytes(item.p, null, 1, item.texture.image.data)
+    item.texture.needsUpdate = true
+  }
   draw(camera, state) {
+    const spotPulse = !state.playing && state.spotlightPulse > 0.01 && state.spotlightT != null
     this.shared.time.value = state.time
-    this.shared.phase.value = state.phase
-    this.shared.playing.value = state.playing ? 1 : 0
+    this.shared.phase.value = spotPulse ? state.spotlightT : state.phase
+    this.shared.playing.value = state.playing ? 1 : spotPulse ? state.spotlightPulse : 0
     this.shared.pScale.value = this.dpr * clamp(state.scale / 47, 0.4, 2.3)
     this.shared.density.value = clamp((state.scale * this.dpr) / 46, 0.32, 1.35)
+    this.finish.uniforms.focusCenter.value.set(0.5, state.focusY ?? 0.5)
+    const spotLevel = state.spotlightLevel || 0
+    const spotIds = state.spotlightIds
+    const hasSpot = spotLevel > 0.01 && spotIds && spotIds.size > 0
     for (const group of this.groups) {
       const { graph, plates, wires, lights } = group
       const outer = graph.mode === 'model'
@@ -341,16 +359,22 @@ export class Renderer {
         mesh.visible = graph.visible && opacity > 0.001
         if (!mesh.visible) continue
         const hover = state.hover === p.id
+        const spot = hasSpot && spotIds.has(p.id)
+        const sel = state.selectedId === p.id
         mesh.position.set(x, y, z)
         mesh.scale.set(w, h, d)
         const glow = outer ? p.layer === state.current : state.current && Math.abs(p.t - state.phase) < 0.1
-        mesh.renderOrder = hover ? 3 : outer && glow ? 1 : 0
-        uniforms.intensity.value = (hover ? 1 : p.opacity) * opacity
-        uniforms.highlight.value = (hover ? 1 : glow ? 0.82 : 0) * opacity
-        uniforms.energy.value =
+        const dim = hasSpot && !spot && !hover ? 1 - 0.52 * spotLevel : 1
+        mesh.renderOrder = hover ? 4 : spot ? 3 : sel ? 2 : outer && glow ? 1 : 0
+        uniforms.intensity.value =
+          (hover || spot ? 1 : sel ? Math.min(1, p.opacity + 0.14) : p.opacity) * opacity * dim
+        uniforms.highlight.value =
+          (hover ? 1 : spot ? 0.94 * spotLevel : sel ? 0.62 : glow ? 0.82 : 0) * opacity
+        const waveEnergy =
           (outer && state.open > 0.5) || !state.playing
             ? 0
             : Math.exp(-(((p.t - state.phase) * 16) ** 2)) * opacity
+        uniforms.energy.value = Math.min(1.2, waveEnergy + (spot ? 0.46 * spotLevel * opacity : 0))
       }
     }
     const renderer = this.webgl
