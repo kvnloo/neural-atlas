@@ -52,14 +52,16 @@ import {
   voltronInspector,
   inklingInspector,
   familyModelInspector,
+  componentDetailInspector,
   networkInspector,
   traceInspector,
   renderVoltronScale,
 } from './fleet/panels.js'
+import { componentsForLayer, findComponent, drawComponentHeatmap, cellInfoAt } from './fleet/components.js'
 import { createGlideSheet, flyDotToHeader, snapOnSelect } from './fleet/sheet.js'
 import { parseRoute, serializeRoute } from './fleet/routes.js'
 import { buildSharePayload, initVisitorCounter, resolvePublicUrl } from './fleet/share.js'
-import { haptic, stickySnap } from './fleet/haptics.js'
+import { haptic, stickySnap, getSoundFeel, setSoundFeel, onSoundChange } from './fleet/haptics.js'
 
 const $ = s => document.querySelector(s)
 const $$ = s => [...document.querySelectorAll(s)]
@@ -324,7 +326,9 @@ function syncDeckChrome(previewLayer = null) {
     activeModel: state.activeModel,
     view: state.view,
     fleetData,
+    weights: voltronWeights,
     selectedLayer: selLayer,
+    selectedPart: state.sel.part,
     inklingUnrolled: state.inklingUnrolled,
     netModelId: state.netModelId,
     frontierS: state.traceFrontier,
@@ -789,6 +793,30 @@ function updateVoltronPlayer() {
 function renderCustomInspector() {
   ensureValidSheetTab()
   inspector.classList.remove('deck-cols-2')
+  const compLayerNum =
+    state.activeModel === 'voltron' ? clamp(state.voltronStage || 3, 1, 24) : state.sel.layer || 1
+  if (
+    state.view === 'layer' &&
+    state.sel.part &&
+    state.sheetTab === 'layer' &&
+    state.activeModel !== 'qwen4' &&
+    state.activeModel !== 'network'
+  ) {
+    const compHtml = componentDetailInspector({
+      activeModel: state.activeModel,
+      fleetData,
+      weights: voltronWeights,
+      layerNum: compLayerNum,
+      partId: state.sel.part,
+      inklingUnrolled: state.inklingUnrolled,
+    })
+    if (compHtml) {
+      inspector.innerHTML = compHtml
+      syncDeckChrome()
+      bindInspectorEvents()
+      return
+    }
+  }
   if (state.view === 'trace') {
     inspector.innerHTML = traceInspector({
       fleetData,
@@ -861,6 +889,120 @@ function bindInspectorEvents() {
       if (val) bridge.streamPrompt(val, 12)
     })
   }
+  const heat = inspector.querySelector('#comp-heat')
+  if (heat && state.sel.part) {
+    const lNum =
+      state.activeModel === 'voltron' ? clamp(state.voltronStage || 3, 1, 24) : state.sel.layer || 1
+    const comps = componentsForLayer({
+      activeModel: state.activeModel,
+      fleetData,
+      weights: voltronWeights,
+      layerNum: lNum,
+      inklingUnrolled: state.inklingUnrolled,
+    })
+    const comp = findComponent(comps, state.sel.part)
+    if (comp?.crop) {
+      const readout = inspector.querySelector('#comp-cell-readout')
+      const targetRms = comp.realWeights ? comp.rms : null
+      let lastIdx = -1
+      const paint = (hoverIdx = -1) => {
+        drawComponentHeatmap(heat, {
+          crop: comp.crop,
+          rows: comp.rows,
+          cols: comp.cols,
+          hoverIdx,
+        })
+      }
+      requestAnimationFrame(() => paint(-1))
+      const inspectAt = e => {
+        const r = heat.getBoundingClientRect()
+        if (!r.width || !r.height) return
+        const c = clamp(Math.floor(((e.clientX - r.left) / r.width) * comp.cols), 0, comp.cols - 1)
+        const row = clamp(Math.floor(((e.clientY - r.top) / r.height) * comp.rows), 0, comp.rows - 1)
+        const idx = row * comp.cols + c
+        if (idx === lastIdx) return
+        lastIdx = idx
+        haptic('micro')
+        paint(idx)
+        const info = cellInfoAt(comp.crop, comp.rows, comp.cols, idx, targetRms)
+        if (readout && info) {
+          const sign = info.value >= 0 ? '+' : '−'
+          const numStr = Math.abs(info.value).toFixed(info.calibrated ? 4 : 3)
+          readout.textContent = `[r${two(info.row)}, c${two(info.col)}] · ${sign}${numStr}`
+        }
+      }
+      heat.addEventListener('pointerdown', e => {
+        heat.setPointerCapture?.(e.pointerId)
+        inspectAt(e)
+      })
+      heat.addEventListener('pointermove', e => {
+        if (e.pointerType === 'mouse' || e.buttons > 0) inspectAt(e)
+      })
+      heat.addEventListener('pointerleave', () => {
+        if (lastIdx === -1) return
+        lastIdx = -1
+        paint(-1)
+        if (readout) readout.textContent = 'Hover / tap cell'
+      })
+    }
+  }
+}
+
+function expandComponent(plateId, { layerNum = null, from3D = false, openSheet = true } = {}) {
+  if (!plateId || state.activeModel === 'qwen4' || state.activeModel === 'network') return
+  restoreSubPreview()
+  const lNum =
+    layerNum != null
+      ? layerNum
+      : state.activeModel === 'voltron'
+        ? clamp(state.voltronStage || 3, 1, 24)
+        : state.sel.layer || 1
+  const comps = componentsForLayer({
+    activeModel: state.activeModel,
+    fleetData,
+    weights: voltronWeights,
+    layerNum: lNum,
+    inklingUnrolled: state.inklingUnrolled,
+  })
+  const comp = findComponent(comps, plateId)
+  if (!comp) return
+
+  state.sel.part = plateId
+  state.sheetTab = 'layer'
+  if (state.view === 'layer') {
+    haptic('drillIn')
+    scene.setSelected(plateId)
+    scene.setSpotlight(plateId, { pulse: true, strong: true })
+    scene.focusPart(plateId, { zoom: 1.66, faceOn: true })
+    if (from3D) {
+      const pt = scene.screenOf(plateId)
+      if (pt) flyDotToHeader(pt, comp.color, $('#deck-dot'), scene.reduce)
+    }
+    if (openSheet) glideSheet.to(snapOnSelect(glideSheet.snap))
+    renderCustomInspector()
+    const sb = $('#sheet-body')
+    if (sb) sb.scrollTop = 0
+  } else if (canUnfoldModel(state.activeModel)) {
+    scene.focusAfterMotion = { id: plateId, opts: { zoom: 1.66, faceOn: true } }
+    selectLayer(lNum, { unfold: true, openSheet, part: plateId })
+    scene.setSelected(plateId)
+    scene.setSpotlight(plateId, { pulse: true, strong: true })
+  }
+  syncUrlHash()
+}
+
+function collapseComponent({ refocusLayer = true } = {}) {
+  if (!state.sel.part) return
+  haptic('drillOut')
+  state.sel.part = null
+  scene.focusAfterMotion = null
+  scene.setSelected(null)
+  scene.clearSpotlight()
+  if (refocusLayer && state.view === 'layer') scene.reset()
+  renderCustomInspector()
+  const sb = $('#sheet-body')
+  if (sb) sb.scrollTop = 0
+  syncUrlHash()
 }
 
 function selectNetworkModel(mid, { openSheet = true } = {}) {
@@ -1417,6 +1559,10 @@ function selectPart(id) {
     changeView('model')
     return
   }
+  if (id === 'layer-reset') {
+    collapseComponent({ refocusLayer: true })
+    return
+  }
   if (id.startsWith('layer-')) {
     const n = +id.slice(6)
     selectLayer(n, { unfold: true, openSheet: true, flyFrom3D: true })
@@ -1435,18 +1581,8 @@ function selectPart(id) {
     return
   }
 
-  // Reverse 3D -> Bottom Deck mapping: tapping ANY internal matrix plate spotlights & scrolls its row!
-  state.sel.part = id
-  state.sheetTab = 'layer'
-  scene.setSpotlight(id, { pulse: true })
-  scene.focusPart(id)
-  const pt = scene.screenOf(id)
-  if (pt) flyDotToHeader(pt, pt.color, $('#deck-dot'), scene.reduce)
-  glideSheet.to(snapOnSelect(glideSheet.snap))
-  renderCustomInspector()
-  const row = inspector.querySelector(`[data-plate-id="${CSS.escape(id)}"]`)
-  if (row) row.scrollIntoView({ behavior: scene.reduce ? 'auto' : 'smooth', block: 'nearest' })
-  syncUrlHash()
+  // Level-3 Component Expand: tapping ANY internal matrix plate inside Layer View zooms face-on & opens Deep-Dive!
+  expandComponent(id, { from3D: true, openSheet: true })
 }
 
 function syncNavCurrent() {
@@ -1534,7 +1670,7 @@ function changeView(view, { part = null, tab = null } = {}) {
       scene.layer = targetL
       scene.set(layer ? 'layer' : 'model', pass, targetL, false, false, trace())
       scene.setSelected(layer ? part : 'layer-' + targetL)
-      if (part && layer) scene.setSpotlight(part, { pulse: true })
+      if (part && layer) scene.setSpotlight(part, { pulse: true, strong: true })
       if (state.activeModel === 'voltron') updateVoltronPlayer()
       else if (!layer) scene.mark(targetL)
     }
@@ -1555,10 +1691,22 @@ function fullscreenState() {
   const btn = $('[data-action=fullscreen]')
   btn.title = full ? 'Exit full screen (F)' : 'Full screen (F)'
   btn.setAttribute('aria-label', full ? 'Exit full screen' : 'Full screen')
-  btn.innerHTML = icon(full ? 'Minimize' : 'Maximize', 17)
+  btn.innerHTML = icon(full ? 'Minimize2' : 'Maximize2', 17)
   glideSheet.measure(true)
   scene.resize()
 }
+
+function syncSoundToggle(on = getSoundFeel()) {
+  const btn = $('#sound-toggle-btn')
+  if (!btn) return
+  btn.setAttribute('aria-pressed', String(!!on))
+  btn.classList.toggle('is-muted', !on)
+  btn.title = on ? 'Mute tactile sound' : 'Enable tactile sound'
+  btn.setAttribute('aria-label', btn.title)
+  btn.innerHTML = icon(on ? 'Volume2' : 'VolumeX', 17)
+}
+onSoundChange(syncSoundToggle)
+syncSoundToggle()
 document.addEventListener('fullscreenchange', fullscreenState)
 async function fullscreen() {
   try {
@@ -1584,8 +1732,15 @@ function act(action) {
       scene.zoom(0.812)
       break
     case 'resetView':
-      scene.reset()
+      if (state.view === 'layer' && state.sel.part) collapseComponent({ refocusLayer: true })
+      else scene.reset()
       break
+    case 'toggleSound': {
+      const next = !getSoundFeel()
+      setSoundFeel(next)
+      if (next) haptic('keep')
+      break
+    }
     case 'shareLink':
       copyDeepLink()
       break
@@ -1800,7 +1955,11 @@ inspector.addEventListener('pointerout', e => {
     !e.relatedTarget.closest('[data-plate-id],[data-diff-layers]')
   ) {
     restoreSubPreview()
-    if (!state.sel.diffLayers) scene.clearSpotlight()
+    if (state.view === 'layer' && state.sel.part) {
+      scene.setSpotlight(state.sel.part, { pulse: false, strong: true })
+    } else if (!state.sel.diffLayers) {
+      scene.clearSpotlight()
+    }
   }
 })
 inspector.addEventListener('focusin', e => {
@@ -1809,7 +1968,11 @@ inspector.addEventListener('focusin', e => {
 })
 inspector.addEventListener('focusout', () => {
   restoreSubPreview()
-  if (!state.sel.diffLayers) scene.clearSpotlight()
+  if (state.view === 'layer' && state.sel.part) {
+    scene.setSpotlight(state.sel.part, { pulse: false, strong: true })
+  } else if (!state.sel.diffLayers) {
+    scene.clearSpotlight()
+  }
 })
 
 // =========================================================================
@@ -1866,22 +2029,14 @@ document.addEventListener('click', e => {
     animateDeckTitle(dir)
     return
   }
+  if (button.hasAttribute('data-collapse-component')) {
+    collapseComponent({ refocusLayer: true })
+    return
+  }
   if (button.dataset.plateId) {
     const plateId = button.dataset.plateId
     const lNum = +(button.dataset.layerNum || state.sel.layer || 1)
-    haptic('keep')
-    restoreSubPreview()
-    state.sel.part = plateId
-    if (state.view === 'layer') {
-      scene.setSpotlight(plateId, { pulse: true })
-      scene.focusPart(plateId, { zoom: 1.15 })
-      renderCustomInspector()
-    } else if (canUnfoldModel(state.activeModel)) {
-      scene.focusAfterMotion = { id: plateId, opts: { zoom: 1.1 } }
-      selectLayer(lNum, { unfold: true, openSheet: true, part: plateId })
-      scene.setSpotlight(plateId, { pulse: true })
-    }
-    syncUrlHash()
+    expandComponent(plateId, { layerNum: lNum, from3D: false, openSheet: true })
     return
   }
   if (button.dataset.diffLayers) {
@@ -2041,7 +2196,7 @@ document.addEventListener('click', e => {
       haptic(state.tracePlaying || state.playing || state.tourPlaying ? 'release' : 'keep')
     else if (action === 'back' || action === 'next') haptic('detent')
     else if (action === 'restart' || action === 'resetView') haptic('land')
-    else haptic('touch')
+    else if (action !== 'toggleSound') haptic('touch')
     act(action)
   }
   if (view) changeView(view)
@@ -2138,6 +2293,7 @@ document.addEventListener('keydown', e => {
   else if (key === 'escape') {
     if (document.body.classList.contains('focus-mode')) fullscreen()
     else if (glideSheet.snap === 'full') glideSheet.to('half')
+    else if (state.view === 'layer' && state.sel.part) collapseComponent({ refocusLayer: true })
     else if (state.view === 'layer') changeView('model')
     else if (glideSheet.snap === 'half') glideSheet.to('peek')
     else return
@@ -2235,8 +2391,14 @@ function applyRouteHash() {
     if (r.part) {
       state.sel.part = r.part
       scene.setSelected(r.part)
-      scene.setSpotlight(r.part, { pulse: true })
-      if (targetView === 'layer') scene.focusAfterMotion = { id: r.part, opts: { zoom: 1.1 } }
+      scene.setSpotlight(r.part, { pulse: true, strong: targetView === 'layer' })
+      if (targetView === 'layer') {
+        if (scene.motion || scene.open < 0.99) {
+          scene.focusAfterMotion = { id: r.part, opts: { zoom: 1.66, faceOn: true } }
+        } else {
+          scene.focusPart(r.part, { zoom: 1.66, faceOn: true })
+        }
+      }
       renderCustomInspector()
     } else if (r.layer != null && targetView === 'model' && targetModel !== 'network') {
       scene.focusPart('layer-' + state.sel.layer, { zoom: 1.1 })

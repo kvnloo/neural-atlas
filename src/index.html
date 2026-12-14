@@ -91,6 +91,16 @@
           </button>
           <span class="divider"></span>
           <button
+            id="sound-toggle-btn"
+            class="square sound-nav-btn"
+            data-action="toggleSound"
+            aria-pressed="true"
+            title="Mute tactile sound"
+            aria-label="Mute tactile sound"
+          >
+            <i data-icon="Volume2 17"></i>
+          </button>
+          <button
             class="square"
             data-action="settings"
             title="Display & shortcuts"
@@ -256,8 +266,13 @@
                     <i data-icon="Plus 17"></i>
                   </button>
                 </div>
-                <button class="square" data-action="resetView" aria-label="Reset view" title="Reset view (R)">
-                  <i data-icon="Scan 17"></i>
+                <button
+                  class="square"
+                  data-action="resetView"
+                  aria-label="Center view"
+                  title="Center view (R)"
+                >
+                  <i data-icon="Crosshair 17"></i>
                 </button>
                 <button
                   class="square"
@@ -265,7 +280,7 @@
                   aria-label="Full screen"
                   title="Full screen (F)"
                 >
-                  <i data-icon="Maximize 17"></i>
+                  <i data-icon="Maximize2 17"></i>
                 </button>
               </div>
             </div>
