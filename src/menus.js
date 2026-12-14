@@ -3,6 +3,7 @@ import { icon } from './icons.js'
 import { examples, esc, NAMES, two, N, A, sparse, FINAL, STAGES } from './model.js'
 
 import { MODEL_CATALOG, LM_FAMILIES, catalogById } from './fleet/panels.js'
+import { buildSharePayload } from './fleet/share.js'
 import { haptic } from './fleet/haptics.js'
 
 const speeds = [0.05, 0.125, 0.25, 0.5, 1, 4, 16, 40]
@@ -21,6 +22,7 @@ export function attachMenus({
   onVoltronStage,
   onSelectLayer,
   onTraceChapter,
+  onShare,
   fleetData,
 }) {
   const el = document.querySelector('#popover')
@@ -215,6 +217,19 @@ export function attachMenus({
         }
         break
       }
+      case 'share': {
+        const payload = buildSharePayload(state, fleetData)
+        const shortUrl = payload.url.replace(/^https?:\/\//, '')
+        const canNative = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
+        title = 'Share this view'
+        body =
+          `<div class="share-preview"><b>${esc(payload.title)}</b><code title="${esc(payload.url)}">${esc(shortUrl)}</code></div>` +
+          option('copy-url', 'Copy direct link', false, 'Deep link to this exact view') +
+          (canNative ? option('native-share', 'Share via device…', false, 'AirDrop, Messages, Slack') : '') +
+          option('share-x', 'Post on X', false, 'Pre-filled with model & link') +
+          option('copy-md', 'Copy Markdown link', false, 'For GitHub PRs or docs')
+        break
+      }
     }
     el.innerHTML = `<span class="eyebrow">${title}</span>${body}`
     el.hidden = false
@@ -276,6 +291,8 @@ export function attachMenus({
         if (stageVal > 0 && stageVal < FINAL) onSelectLayer?.(Math.ceil(stageVal / 2))
         else seek(read().frame.index * STAGES + stageVal)
       } else onSelectLayer?.(Number(val))
+    } else if (type === 'share') {
+      onShare?.(val)
     }
     close(true, type === 'speeds' || type === 'steps')
   })

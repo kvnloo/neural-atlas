@@ -7,6 +7,13 @@ import { createHapticEngine, buildHapticEvent, stickySnap, HAPTIC_VOCAB } from '
 import { stepSpring, rubberBand, pickSnap, computeSnaps, snapOnSelect } from '../src/fleet/sheet.js'
 import { parseRoute, serializeRoute, EXPERIMENT_PRESETS } from '../src/fleet/routes.js'
 import {
+  buildSharePayload,
+  formatVisitorCount,
+  initVisitorCounter,
+  resolvePublicUrl,
+  resolveViewsEndpoint,
+} from '../src/fleet/share.js'
+import {
   makeVoltronModelGraph,
   makeVoltronLayerGraph,
   makeInklingModelGraph,
@@ -324,4 +331,82 @@ test('every architecture model has isolated model-specific experiments and genui
     const plan = arrange(pm, pd, layerG.layer, 1, 0)
     assert.ok(plan && pd.visible, `${name} arrange() unfold failed`)
   }
+})
+
+test('share payload builder and privacy-first visitor counter enforce offline zero-network and session deduplication', async () => {
+  // Offline file:// and localhost resolve share URLs to public Vercel origin and make ZERO counter calls
+  assert.equal(
+    resolvePublicUrl('#voltron/layer/3', {
+      protocol: 'file:',
+      hostname: '',
+      origin: 'null',
+      pathname: '/index.html',
+    }),
+    'https://voltron-atlas.vercel.app/#voltron/layer/3',
+  )
+  assert.equal(resolveViewsEndpoint({ protocol: 'file:', hostname: '' }), null)
+  assert.equal(resolveViewsEndpoint({ protocol: 'http:', hostname: '127.0.0.1' }), null)
+  assert.equal(
+    resolveViewsEndpoint({ protocol: 'https:', hostname: 'voltron-atlas.vercel.app' }),
+    '/api/views',
+  )
+  assert.equal(
+    resolveViewsEndpoint({ protocol: 'https:', hostname: 'kvnloo.github.io' }),
+    'https://voltron-atlas.vercel.app/api/views',
+  )
+
+  const payload = buildSharePayload(
+    {
+      activeModel: 'voltron',
+      view: 'layer',
+      voltronStage: 3,
+      sel: { layer: 3, part: 'proj-0' },
+      sheetSnap: 'half',
+      sheetTab: 'layer',
+      cartridge: 1,
+      showAudio: true,
+    },
+    { meta },
+    {
+      protocol: 'https:',
+      hostname: 'voltron-atlas.vercel.app',
+      origin: 'https://voltron-atlas.vercel.app',
+      pathname: '/',
+    },
+  )
+  assert.equal(payload.url, 'https://voltron-atlas.vercel.app/#voltron/layer/3/proj-0?lora=stoa&audio=1')
+  assert.match(payload.xIntentUrl, /^https:\/\/x\.com\/intent\/tweet\?/)
+  assert.ok(payload.markdown.includes(payload.url))
+  assert.equal(formatVisitorCount(1248), '1,248')
+
+  // First session visit POSTs; second visit in same session GETs without double-counting
+  const calls = []
+  const store = new Map()
+  const fakeStorage = {
+    getItem: k => store.get(k) ?? null,
+    setItem: (k, v) => store.set(k, String(v)),
+  }
+  const pillEl = {
+    hidden: true,
+    attrs: {},
+    setAttribute(k, v) {
+      this.attrs[k] = v
+    },
+  }
+  const countEl = { textContent: '' }
+  const fakeFetch = async (url, opts) => {
+    calls.push([url, opts.method])
+    return { ok: true, json: async () => ({ views: opts.method === 'POST' ? 42 : 42 }) }
+  }
+  const loc = { protocol: 'https:', hostname: 'voltron-atlas.vercel.app' }
+  const v1 = await initVisitorCounter({ pillEl, countEl, loc, storage: fakeStorage, fetchImpl: fakeFetch })
+  assert.equal(v1, 42)
+  assert.equal(pillEl.hidden, false)
+  assert.equal(countEl.textContent, '42')
+  const v2 = await initVisitorCounter({ pillEl, countEl, loc, storage: fakeStorage, fetchImpl: fakeFetch })
+  assert.equal(v2, 42)
+  assert.deepEqual(calls, [
+    ['/api/views', 'POST'],
+    ['/api/views', 'GET'],
+  ])
 })

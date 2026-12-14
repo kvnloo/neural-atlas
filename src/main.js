@@ -58,6 +58,7 @@ import {
 } from './fleet/panels.js'
 import { createGlideSheet, flyDotToHeader, snapOnSelect } from './fleet/sheet.js'
 import { parseRoute, serializeRoute } from './fleet/routes.js'
+import { buildSharePayload, initVisitorCounter, resolvePublicUrl } from './fleet/share.js'
 import { haptic, stickySnap } from './fleet/haptics.js'
 
 const $ = s => document.querySelector(s)
@@ -189,8 +190,7 @@ function syncUrlHash() {
 
 function copyDeepLink(explicitHash = null, feedbackBtn = null) {
   const hash = explicitHash || serializeRoute(state, fleetData)
-  const base = location.href.split('#')[0]
-  const fullUrl = base + hash
+  const fullUrl = resolvePublicUrl(hash)
   haptic('keep')
   navigator.clipboard?.writeText(fullUrl).catch(() => {})
   $('#announce').textContent = `Copied link ${hash}`
@@ -204,6 +204,38 @@ function copyDeepLink(explicitHash = null, feedbackBtn = null) {
       btn.classList.remove('copied')
       if (lbl && orig) lbl.textContent = orig
     }, 1600)
+  }
+}
+
+function handleShareAction(kind) {
+  const payload = buildSharePayload(state, fleetData)
+  const shareBtn = $('#share-link-btn')
+  const lbl = $('#share-link-label')
+  const flash = msg => {
+    if (!shareBtn || !lbl) return
+    shareBtn.classList.add('copied')
+    lbl.textContent = msg
+    setTimeout(() => {
+      shareBtn.classList.remove('copied')
+      lbl.textContent = 'Share'
+    }, 1600)
+  }
+  if (kind === 'copy-url') {
+    copyDeepLink(payload.hash, shareBtn)
+  } else if (kind === 'copy-md') {
+    haptic('keep')
+    navigator.clipboard?.writeText(payload.markdown).catch(() => {})
+    $('#announce').textContent = 'Copied Markdown link'
+    flash('MD copied ✓')
+  } else if (kind === 'share-x') {
+    haptic('keep')
+    window.open(payload.xIntentUrl, '_blank', 'noopener,noreferrer')
+  } else if (kind === 'native-share' && typeof navigator?.share === 'function') {
+    haptic('keep')
+    navigator
+      .share({ title: payload.title, text: payload.text, url: payload.url })
+      .then(() => flash('Shared ✓'))
+      .catch(() => {})
   }
 }
 
@@ -1070,6 +1102,7 @@ const menus = attachMenus({
     reflectTracePlay()
     syncUrlHash()
   },
+  onShare: handleShareAction,
 })
 
 const dialog = makeDialog({ scene, playing, seek, read, navigate: changeView, choose })
@@ -2215,5 +2248,6 @@ function applyRouteHash() {
 
 update()
 applyRouteHash()
+initVisitorCounter({ pillEl: $('#visitor-pill'), countEl: $('#visitor-count') })
 window.addEventListener('hashchange', applyRouteHash)
 requestAnimationFrame(loop)
