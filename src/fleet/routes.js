@@ -5,10 +5,12 @@
 
 import { MODEL_CATALOG } from './catalog.js'
 import { breakthroughBySlug, RAM_TIERS, TASK_CLASSES } from './community.js'
+import { TIMELINE_DOMAINS, timelineNodeById } from './timeline.js'
 
 const VALID_MODELS = new Set(MODEL_CATALOG.map(m => m.id))
 const VALID_TIERS = new Set(RAM_TIERS.map(t => t.id))
 const VALID_LANES = new Set(Object.keys(TASK_CLASSES))
+const VALID_TL_DOMAINS = new Set(TIMELINE_DOMAINS.map(d => d.id))
 
 export const LORA_SLUGS = ['shield', 'stoa', 'math', 'policy']
 
@@ -114,6 +116,13 @@ export function parseRoute(rawHash, fleetData = null) {
   // Legacy hashes
   if (pathPart === 'fleet/swarm') {
     out.view = 'trace'
+  } else if (segs[0] === 'timeline') {
+    out.timeline = true
+    const node = segs[1] ? timelineNodeById(segs[1]) : null
+    out.timelineNode = node ? node.id : 'transformer-2017'
+    if (q.has('domain') && VALID_TL_DOMAINS.has(q.get('domain').toLowerCase())) {
+      out.timelineDomain = q.get('domain').toLowerCase()
+    }
   } else if (segs[0] === 'c' && segs[1]) {
     const bt = breakthroughBySlug(segs[1])
     if (bt) {
@@ -263,6 +272,14 @@ export function parseRoute(rawHash, fleetData = null) {
 
 export function serializeRoute(state, fleetData = null) {
   const params = new URLSearchParams()
+  if (state.timelineOpen) {
+    const slug = state.timelineNodeId || 'transformer-2017'
+    if (state.timelineDomain && state.timelineDomain !== 'all') {
+      params.set('domain', state.timelineDomain)
+    }
+    const qs = params.toString()
+    return `#timeline/${slug}${qs ? '?' + qs : ''}`
+  }
   let path = ''
   let defaultTab = 'layer'
   let defaultSnap = 'peek'
