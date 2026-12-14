@@ -238,7 +238,7 @@ try {
   assert.ok((await page.locator('.crown-spotlight').innerText()).includes('LookAtMyQuant'))
   await page.screenshot({ path: `${outDir}/04e-leaderboard-1gb-crown-1440.png` })
 
-  // Test RAM-tier Pareto Crown directly inside #model-picker dropdown!
+  // Test RAM-tier Pareto Crown, Sort/Tag Organizer, and Maximize Sticky Timeline inside #model-picker!
   await page.locator('#model-picker').click()
   await page.waitForTimeout(160)
   assert.equal(await page.locator('#popover .pop-tier-btn[data-ram-tier="1gb"].active').count(), 1)
@@ -248,7 +248,45 @@ try {
   )
   await page.locator('#popover [data-ram-tier="all"]').click()
   await page.waitForTimeout(160)
-  await page.keyboard.press('Escape')
+  // Test Sort by RAM + Tech Tag filter in-place
+  await page.locator('#popover [data-picker-sort="ram"]').click()
+  await page.waitForTimeout(160)
+  const firstRamRow = await page.locator('#popover button[data-val]').first().getAttribute('data-val')
+  assert.equal(firstRamRow, 'cua-s1', 'Expected CUA-S1 (2.8 MB) first when sorted by RAM')
+  await page.screenshot({ path: `${outDir}/04g-picker-organizer-1440.png` })
+
+  await page.locator('#popover [data-picker-tag="shortconv"]').click()
+  await page.waitForTimeout(150)
+  assert.equal(await page.locator('#popover button[data-val]').count(), 2, 'Expected 2 ShortConv models')
+  await page.locator('#popover [data-picker-tag="all"]').click()
+  await page.locator('#popover [data-picker-sort="family"]').click()
+  await page.waitForTimeout(140)
+
+  // Click Maximize Timeline button -> verify interactive sticky X-axis timeline (1900 -> Dec 2026)
+  await page.locator('#popover [data-open-timeline]').click()
+  await page.waitForTimeout(260)
+  assert.equal(await page.locator('#timeline-overlay').isVisible(), true)
+  assert.equal(await page.locator('.tl-tick').count(), 22)
+  // Click 2017 Transformer major landmark & verify SVG parent/child arcs + hard stick state
+  await page.locator('.tl-tick[data-tl-tick="transformer-2017"]').click()
+  await page.waitForTimeout(220)
+  assert.ok((await page.locator('.tl-title').innerText()).includes('The Transformer'))
+  assert.ok((await page.locator('#tl-stick-state').innerText()).includes('Hard stick'))
+  assert.ok((await page.locator('.tl-arc.is-parent').count()) >= 3)
+  assert.ok((await page.locator('.tl-arc.is-child').count()) >= 4)
+  await page.screenshot({ path: `${outDir}/04h-timeline-desktop-1440.png` })
+
+  // Step backward to 1982 Hopfield via Built on chip, then jump directly to 3D from Explore CTA!
+  await page.locator('.tl-node-chip[data-tl-jump="hopfield-1982"]').click()
+  await page.waitForTimeout(180)
+  assert.ok((await page.locator('.tl-title').innerText()).includes('Hopfield'))
+  await page.locator('.tl-dom-btn[data-tl-domain="physics"]').click()
+  await page.waitForTimeout(180)
+  assert.equal(await page.locator('.tl-dom-btn[data-tl-domain="physics"].active').count(), 1)
+  await page.locator('.tl-dom-btn[data-tl-domain="all"]').click()
+  await page.locator('[data-tl-explore]').click()
+  await page.waitForTimeout(450)
+  assert.equal(await page.locator('#timeline-overlay').isHidden(), true)
 
   await page.evaluate(() => {
     location.hash = '#cua-s1/layer/2/memory'
@@ -384,6 +422,25 @@ try {
   })
   assert.deepEqual(mobileCompOverflow, [], `Mobile component overflow: ${JSON.stringify(mobileCompOverflow)}`)
   await page.screenshot({ path: `${outDir}/08c-mobile-390-component.png` })
+
+  // Mobile 390x844 maximized Timeline deep link & zero-overflow check!
+  await page.evaluate(() => {
+    location.hash = '#timeline/transformer-2017'
+  })
+  await page.waitForTimeout(350)
+  assert.equal(await page.locator('#timeline-overlay').isVisible(), true)
+  const mobileTlOverflow = await page.evaluate(() => {
+    const out = []
+    for (const sel of ['html', 'body', '#timeline-overlay', '.tl-shell', '.tl-card']) {
+      const el = document.querySelector(sel)
+      if (el && el.scrollWidth > el.clientWidth + 2) out.push([sel, el.clientWidth, el.scrollWidth])
+    }
+    return out
+  })
+  assert.deepEqual(mobileTlOverflow, [], `Mobile timeline overflow: ${JSON.stringify(mobileTlOverflow)}`)
+  await page.screenshot({ path: `${outDir}/08d-mobile-390-timeline.png` })
+  await page.locator('[data-close-timeline]').click()
+  await page.waitForTimeout(200)
   await page.close()
 
   // 9b. Real touch-enabled mobile 390x844 full-pane swipe UP & swipe DOWN verification!

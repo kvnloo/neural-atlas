@@ -4,8 +4,30 @@ import { examples, esc, NAMES, two, N, A, sparse, FINAL, STAGES } from './model.
 
 import { MODEL_CATALOG, LM_FAMILIES, catalogById } from './fleet/panels.js'
 import { RAM_TIERS, crownModelIdsForTier, minResidentGbForModel, stampSummary } from './fleet/community.js'
+import { MODEL_SORT_MODES, MODEL_TECH_TAGS, organizeModels } from './fleet/timeline.js'
 import { buildSharePayload } from './fleet/share.js'
 import { haptic } from './fleet/haptics.js'
+
+function formatPickerMetric(m, sort) {
+  if (m.id === 'network') return '6 Fam'
+  if (sort === 'time') return m.yearLabel || String(Math.floor(m.year || 2026))
+  if (sort === 'ram') {
+    const gb = minResidentGbForModel(m)
+    if (gb == null) return '—'
+    return gb < 1 ? `${Math.round(gb * 1000)} MB` : `${gb < 10 ? gb.toFixed(2) : gb.toFixed(1)} GB`
+  }
+  if (sort === 'params') {
+    if (m.paramsB == null) return '—'
+    if (m.paramsB < 0.01) return `${Math.round(m.paramsB * 1e6)}K`
+    if (m.paramsB < 1) return `${Math.round(m.paramsB * 1e3)}M`
+    return `${m.paramsB}B`
+  }
+  if (sort === 'complexity') {
+    const d = m.complexity ?? m.archSpec?.layers ?? 0
+    return m.id === 'inkling' ? `${d} visits` : `${d}L`
+  }
+  return ''
+}
 
 const speeds = [0.05, 0.125, 0.25, 0.5, 1, 4, 16, 40]
 const units = { token: 'Token', word: 'Word', layer: 'Layer', operation: 'Operation' }
@@ -25,6 +47,9 @@ export function attachMenus({
   onTraceChapter,
   onShare,
   onRamTier,
+  onPickerSort,
+  onPickerTag,
+  onOpenTimeline,
   fleetData,
 }) {
   const el = document.querySelector('#popover')
@@ -36,6 +61,7 @@ export function attachMenus({
     if (focus) trigger.focus({ preventScroll: true })
     trigger = null
     el.hidden = true
+    el.classList.remove('is-models')
     if (resume && wasPlaying) playing(true)
   }
   function place() {
@@ -50,7 +76,7 @@ export function attachMenus({
       : Math.min(r.bottom + gap, innerHeight - el.offsetHeight - gap)
     el.style.top = Math.max(gap, top) + 'px'
   }
-  function open(btn) {
+  function open(btn, { keepTop = false } = {}) {
     if (trigger === btn) return close(true, true)
     close(false, true)
     const isTraceModel = state.view === 'trace' || state.activeModel === 'voltron'
@@ -59,10 +85,12 @@ export function attachMenus({
     playing(false)
     trigger = btn
     btn.setAttribute('aria-expanded', 'true')
+    el.classList.toggle('is-models', btn.dataset.popup === 'models')
     const { frame } = read()
     const option = (val, label, active, note = '') =>
       `<button data-val="${val}" class="${active ? 'active' : ''}" aria-pressed="${active}"><span>${label}${note ? '<small>' + note + '</small>' : ''}</span>${active ? icon('Check', 15) : ''}</button>`
     let title = '',
+      customHeader = '',
       body = ''
     switch (btn.dataset.popup) {
       case 'examples':
@@ -146,9 +174,28 @@ export function attachMenus({
       case 'models': {
         const activeTierId = state.ramTier || 'all'
         const activeTier = RAM_TIERS.find(t => t.id === activeTierId) || RAM_TIERS[0]
+        const activeSort = state.pickerSort || 'family'
+        const activeTag = state.pickerTag || 'all'
         const crowns = crownModelIdsForTier(activeTier.gb)
         const stSum = stampSummary(state.stamps)
-        title = `Select model · ${stSum.exploredModels}/${stSum.totalModels} explored`
+        const organized = organizeModels(MODEL_CATALOG, {
+          sort: activeSort,
+          tag: activeTag,
+          minResidentGb: minResidentGbForModel,
+        })
+        customHeader = `<div class="pop-head-row">
+          <span class="eyebrow">Models · ${stSum.exploredModels}/${stSum.totalModels}</span>
+          <button type="button" class="pop-max-btn" data-open-timeline title="Maximize research &amp; model timeline (T)" aria-label="Maximize research and model timeline">
+            ${icon('Maximize2', 12)}<span>Timeline</span>
+          </button>
+        </div>`
+        const sortBar =
+          `<div class="pop-sort-bar" role="group" aria-label="Organize models by">` +
+          MODEL_SORT_MODES.map(
+            s =>
+              `<button type="button" class="pop-mini-pill ${s.id === activeSort ? 'active' : ''}" data-picker-sort="${s.id}" aria-pressed="${s.id === activeSort}">${s.label}</button>`,
+          ).join('') +
+          `</div>`
         const tierBar =
           `<div class="pop-tier-bar" role="group" aria-label="Filter by RAM budget">` +
           RAM_TIERS.map(
@@ -156,28 +203,51 @@ export function attachMenus({
               `<button type="button" class="pop-tier-btn ${t.id === activeTierId ? 'active' : ''}" data-ram-tier="${t.id}" aria-pressed="${t.id === activeTierId}">${t.label}</button>`,
           ).join('') +
           `</div>`
-        body =
-          tierBar +
-          LM_FAMILIES.map(fam => {
-            const items = MODEL_CATALOG.filter(m => m.family === fam.id)
+        const tagBar =
+          `<div class="pop-tag-bar" role="group" aria-label="Filter by architecture tag">` +
+          MODEL_TECH_TAGS.map(
+            tg =>
+              `<button type="button" class="pop-tag-btn ${tg.id === activeTag ? 'active' : ''}" data-picker-tag="${tg.id}" aria-pressed="${tg.id === activeTag}">${tg.label}</button>`,
+          ).join('') +
+          `</div>`
+
+        const renderModelRow = (m, showMetric) => {
+          const minGb = minResidentGbForModel(m)
+          const exceeds = activeTier.gb != null && minGb != null && minGb > activeTier.gb
+          const hasCrown = crowns.has(m.id)
+          const stamped = stSum.stampedModels.has(m.id)
+          const active = state.activeModel === m.id
+          const note = hasCrown
+            ? `${activeTier.gb ? activeTier.label + ' crown' : 'Pareto crown'} · ${m.badge}`
+            : m.badge
+          const metric = showMetric
+            ? `<span class="pop-metric">${esc(formatPickerMetric(m, activeSort))}</span>`
+            : ''
+          const leadDot = showMetric
+            ? `<i class="pop-fam-pip${stamped ? ' is-stamped' : ''}" style="background:${m.familyColor}" title="${esc(m.familyLabel)}${stamped ? ' · Field-stamped' : ''}" aria-hidden="true"></i>`
+            : stamped
+              ? '<i class="stamp-dot" title="Field-stamped"></i>'
+              : ''
+          return `<button data-val="${m.id}" class="${active ? 'active' : ''}${exceeds ? ' is-dim' : ''}${hasCrown ? ' has-crown' : ''}" aria-pressed="${active}"><span>${leadDot}${esc(m.name)}${hasCrown ? '<b class="crown-mark" title="Best verified score in this RAM tier">◆</b>' : ''}<small>${esc(note)}</small></span><span class="pop-row-r">${metric}${active ? icon('Check', 15) : ''}</span></button>`
+        }
+
+        let rowsHtml = ''
+        if (!organized.length) {
+          rowsHtml = `<div class="pop-empty">No models match this tag filter.</div>`
+        } else if (activeSort === 'family') {
+          rowsHtml = LM_FAMILIES.map(fam => {
+            const items = organized.filter(m => m.family === fam.id)
             if (!items.length) return ''
             return (
               `<div class="pop-fam-head"><i style="background:${fam.color}"></i><span>${esc(fam.name)}</span></div>` +
-              items
-                .map(m => {
-                  const minGb = minResidentGbForModel(m)
-                  const exceeds = activeTier.gb != null && minGb != null && minGb > activeTier.gb
-                  const hasCrown = crowns.has(m.id)
-                  const stamped = stSum.stampedModels.has(m.id)
-                  const active = state.activeModel === m.id
-                  const note = hasCrown
-                    ? `${activeTier.gb ? activeTier.label + ' crown' : 'Pareto crown'} · ${m.badge}`
-                    : m.badge
-                  return `<button data-val="${m.id}" class="${active ? 'active' : ''}${exceeds ? ' is-dim' : ''}${hasCrown ? ' has-crown' : ''}" aria-pressed="${active}"><span>${stamped ? '<i class="stamp-dot" title="Field-stamped"></i>' : ''}${esc(m.name)}${hasCrown ? '<b class="crown-mark" title="Best verified score in this RAM tier">◆</b>' : ''}<small>${esc(note)}</small></span>${active ? icon('Check', 15) : ''}</button>`
-                })
-                .join('')
+              items.map(m => renderModelRow(m, false)).join('')
             )
           }).join('')
+        } else {
+          rowsHtml = organized.map(m => renderModelRow(m, true)).join('')
+        }
+
+        body = `<div class="pop-controls">${sortBar}${tierBar}${tagBar}</div>${rowsHtml}`
         break
       }
       case 'lora':
@@ -259,14 +329,50 @@ export function attachMenus({
         break
       }
     }
-    el.innerHTML = `<span class="eyebrow">${title}</span>${body}`
+    el.innerHTML = `${customHeader || `<span class="eyebrow">${title}</span>`}${body}`
     el.hidden = false
     place()
-    const selected = el.querySelector('button.active') || el.querySelector('button')
-    selected.focus({ preventScroll: true })
-    el.scrollTop = Math.max(0, selected.offsetTop - el.clientHeight / 2)
+    if (keepTop) {
+      el.scrollTop = 0
+    } else {
+      const selected =
+        el.querySelector('button[data-val].active') ||
+        el.querySelector('button.active') ||
+        el.querySelector('button')
+      selected?.focus({ preventScroll: true })
+      if (selected && btn.dataset.popup !== 'models') {
+        el.scrollTop = Math.max(0, selected.offsetTop - el.clientHeight / 2)
+      } else {
+        el.scrollTop = 0
+      }
+    }
   }
   el.addEventListener('click', e => {
+    const openTlBtn = e.target.closest('[data-open-timeline]')
+    if (openTlBtn && trigger?.dataset?.popup === 'models') {
+      haptic('drillIn')
+      close(false, false)
+      onOpenTimeline?.()
+      return
+    }
+    const sortBtn = e.target.closest('[data-picker-sort]')
+    if (sortBtn && trigger?.dataset?.popup === 'models') {
+      haptic('detent')
+      onPickerSort?.(sortBtn.dataset.pickerSort)
+      const anchor = trigger
+      trigger = null
+      open(anchor, { keepTop: true })
+      return
+    }
+    const tagBtn = e.target.closest('[data-picker-tag]')
+    if (tagBtn && trigger?.dataset?.popup === 'models') {
+      haptic('detent')
+      onPickerTag?.(tagBtn.dataset.pickerTag)
+      const anchor = trigger
+      trigger = null
+      open(anchor, { keepTop: true })
+      return
+    }
     const tierBtn = e.target.closest('[data-ram-tier]')
     if (tierBtn && trigger?.dataset?.popup === 'models') {
       haptic('detent')
@@ -275,7 +381,7 @@ export function attachMenus({
       // Re-render model picker popover in-place without closing so RAM budget exploration feels instant!
       const anchor = trigger
       trigger = null
-      open(anchor)
+      open(anchor, { keepTop: true })
       return
     }
     const btn = e.target.closest('[data-val]')
