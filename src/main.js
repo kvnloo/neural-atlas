@@ -799,9 +799,11 @@ function mountActiveGraph({ keepLayer = false, preserveView = false } = {}) {
         ? '0.5b+2b'
         : btSlug === 'inkling-halo-bf16'
           ? '5.09× B200'
-          : btSlug === 'inkling-gsq-rco'
-            ? '3.50 bpw'
-            : 'pass ×3'
+          : btSlug === 'inkling-halo-h200'
+            ? '3.20× H200'
+            : btSlug === 'inkling-gsq-rco'
+              ? '3.50 bpw'
+              : 'pass ×3'
     scene.labels.token(null, 'prompt', orbOut)
     if (keepLayer && state.view === 'layer') {
       const l = clamp(state.sel.layer || 1, 1, unrolled ? 48 : 24)

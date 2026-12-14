@@ -267,6 +267,71 @@ export const COMMUNITY_BREAKTHROUGHS = Object.freeze([
     },
   },
   {
+    slug: 'inkling-halo-h200',
+    modelId: 'inkling',
+    taskClass: 'reasoning',
+    kind: 'finetune',
+    creator: '@abhibuilds',
+    creatorName: 'Abhinandan',
+    title: 'Halo H200 LoRA SFT (3.20× + 32K Fit)',
+    trick: 'Hopper Split-FA3 + Selective GC + CUDA Graphs + Fused SwiGLU',
+    deltaPill: '2,427 → 7,772 tok/s (3.20× H200) · 32K fit (123.2 GiB)',
+    minGb: null,
+    diskGb: null,
+    primaryMetric: {
+      name: 'H200 LoRA Speedup',
+      value: 3.203,
+      unit: '×',
+      baseline: '2,426.6 tok/s Halo 1.3.0 baseline (1× H200)',
+    },
+    metrics: [
+      {
+        k: 'Geomean Speedup (9 paired)',
+        v: '3.2030× (2,427 → 7,772 tok/s)',
+        sub: '1× NVIDIA H200 · Halo 1.3.0 · +220.3% across 3 interleaved repeats',
+        pct: 92,
+      },
+      {
+        k: 'Peak Speedup / Throughput',
+        v: '4.52× (1K×1) · 9,172 tok/s (8K×1)',
+        sub: '1,115 → 5,038 tok/s at 1K×1 · 3.36× at 8K×1 · historical B300 v2 hit 10,618 tok/s',
+        pct: 95,
+      },
+      {
+        k: '32K×1 Context Unlock (H200)',
+        v: '7,282 tok/s · 123.2 GiB VRAM',
+        sub: 'Baseline OOMs · Selective GC (84% cap) + MoEWeightedUnpermute inv_map.contiguous() fix',
+        pct: 90,
+      },
+      {
+        k: 'Loss & Gradient Parity',
+        v: '≤0.0741% mean Δ · 240/240 grads',
+        sub: 'Max step-1 Δ 0.1898% · 241/241 Gate-1 unit tests · 11/11 VRAM probe 0 OOMs',
+        pct: 99,
+      },
+    ],
+    provenance: 'self-reported',
+    harness:
+      'White Circle Halo Competition opt-inkling (commit 796d7214, Halo 1.3.0) · 1× NVIDIA H200 (Modal) · 9 paired workloads + 32K×1 fit × 3 interleaved repeats (all parity & 241/241 unit tests passed)',
+    retrieved: RETRIEVED_DATE,
+    links: [
+      {
+        label: 'HF Space',
+        url: 'https://huggingface.co/spaces/abhinandanbuilds/halo-opt-inkling-writeup',
+      },
+      { label: 'X', url: 'https://x.com/abhibuilds/status/2132168303334629734' },
+      { label: 'GitHub', url: 'https://github.com/awesome-pro/halo/tree/opt-inkling' },
+    ],
+    tryCmd: 'git clone -b opt-inkling https://github.com/awesome-pro/halo',
+    fx: {
+      mode: 'halo-h200',
+      label: 'Halo H200 Split-FA3 + CUDA Graphs (3.20×)',
+      badge: '3.20× H200 · 7,772 tok/s',
+      bitNote:
+        'Hopper Split-FA3 (_SplitFA3FarAndMerge), Selective GC (84% cap), Static CUDA Graphs, Fused SwiGLU, and MoEWeightedUnpermute inv_map.contiguous() fix unlocking 32K×1 in 123.2 GiB',
+    },
+  },
+  {
     slug: 'inkling-unsloth-gguf',
     modelId: 'inkling',
     taskClass: 'edge',
@@ -627,6 +692,7 @@ export function breakthroughBySlug(slug) {
   return (
     COMMUNITY_BREAKTHROUGHS.find(b => b.slug.toLowerCase() === needle) ||
     COMMUNITY_BREAKTHROUGHS.find(b => b.slug.toLowerCase().includes(needle)) ||
+    COMMUNITY_BREAKTHROUGHS.find(b => b.creator.replace(/^@/, '').toLowerCase() === needle) ||
     null
   )
 }

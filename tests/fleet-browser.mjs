@@ -229,6 +229,19 @@ try {
   assert.equal(await page.locator('.bt-card.is-active').count(), 1)
   await page.screenshot({ path: `${outDir}/04f-pranavkarra-halo-bf16-1440.png` })
 
+  // Test @abhibuilds Halo H200 LoRA SFT breakthrough deep link (#c/inkling-halo-h200)!
+  await page.evaluate(() => {
+    location.hash = '#c/inkling-halo-h200'
+  })
+  await page.waitForTimeout(700)
+  assert.equal((await page.locator('#active-model-name').innerText()).trim(), 'Inkling-2-Mini')
+  assert.ok((await page.locator('#active-model-stats').innerText()).includes('@abhibuilds'))
+  assert.ok((await page.locator('#inspector').innerText()).includes('3.2030×'))
+  assert.ok((await page.locator('#inspector').innerText()).includes('7,772'))
+  assert.ok((await page.locator('#inspector').innerText()).includes('123.2 GiB'))
+  assert.equal(await page.locator('.bt-card.is-active').count(), 1)
+  await page.screenshot({ path: `${outDir}/04g-abhibuilds-halo-h200-1440.png` })
+
   // Test Leaderboard + <= 1 GB Pareto Crown!
   await page.evaluate(() => {
     location.hash = '#leaderboard/1gb'

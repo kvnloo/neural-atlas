@@ -632,6 +632,22 @@ test('community breakthroughs, creator deep links (#c/...), Pareto Crowns, and F
   const haloBt = breakthroughBySlug('inkling-halo-bf16')
   assert.ok(haloBt && haloBt.creator === '@pranavkarra' && haloBt.modelId === 'inkling')
   assert.equal(parseRoute('#c/inkling-halo-bf16', { meta }).breakthrough, 'inkling-halo-bf16')
+  const gHaloH200 = makeInklingModelGraph({ meta }, null, {
+    unrolled: false,
+    breakthrough: 'inkling-halo-h200',
+  })
+  assert.ok(gHaloH200.labels.some(l => l.title.includes('Halo H200')))
+  const haloH200Bt = breakthroughBySlug('inkling-halo-h200')
+  assert.ok(haloH200Bt && haloH200Bt.creator === '@abhibuilds' && haloH200Bt.modelId === 'inkling')
+  assert.equal(haloH200Bt.primaryMetric.value, 3.203)
+  assert.ok(haloH200Bt.links.some(l => l.url === 'https://x.com/abhibuilds/status/2132168303334629734'))
+  assert.ok(
+    haloH200Bt.links.some(
+      l => l.url === 'https://huggingface.co/spaces/abhinandanbuilds/halo-opt-inkling-writeup',
+    ),
+  )
+  assert.equal(breakthroughBySlug('abhibuilds')?.slug, 'inkling-halo-h200')
+  assert.equal(parseRoute('#c/inkling-halo-h200', { meta }).breakthrough, 'inkling-halo-h200')
   const gRco = makeInklingModelGraph({ meta }, null, {
     unrolled: false,
     breakthrough: 'inkling-gsq-rco',

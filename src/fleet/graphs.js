@@ -804,6 +804,7 @@ export function makeInklingModelGraph(
   const isTrellis = breakthrough === 'inkling-lookatmyquant'
   const isRco = breakthrough === 'inkling-gsq-rco'
   const isHalo = breakthrough === 'inkling-halo-bf16'
+  const isHaloH200 = breakthrough === 'inkling-halo-h200'
   const tierRamLabel =
     btTier === 'all'
       ? '8.33 GB'
@@ -813,70 +814,112 @@ export function makeInklingModelGraph(
           ? '1.62 GB'
           : '617.6 MB'
 
-  const start = b.token('token', -11.3, isHalo ? amber : mint, -0.05)
-  const embed = b.plate('embed', -8.55, 0, 0, 4.45, 2.45, isHalo ? amber : isRco ? '#46f5de' : mint, {
-    w: isTrellis ? 0.14 : 0.16,
-    cols: 24,
-    rows: 48,
-    t: 0.02,
-    cover: true,
-    weights: weights?.derivedCrop(1, 48, 24),
-    explain: {
-      eyebrow: isTrellis
-        ? '@shinboson · LookAtMyQuant 0.5b+2b'
-        : isHalo
-          ? '@pranavkarra · Halo BF16 LoRA (5.09×)'
-          : isRco
-            ? 'ISTA-DASLab · GSQ-RCO (BF16 Embed)'
-            : 'Inkling-2-Mini · 26.4B MoE (5.4B active)',
-      meta: isHalo ? '240 LoRA params · 1× B200' : isRco ? '0.93 GB BF16 on disk' : 'hidden = 2,304',
-      title: isHalo
-        ? 'UltraChat SFT Stream (1K–32K · Seed 42)'
-        : isRco
-          ? 'BF16 Token Embedding (Zero VRAM Penalty)'
-          : 'Embedding',
-      body: isTrellis
-        ? 'Dense spine stays GPU-resident while 128 MoE experts store on disk (8.69 GB) as 0.5-bit rotated row-trellis + conditional 2-bit residual (identical logits across 617.6 MB → 8.33 GB GPU RAM cache tiers).'
-        : isHalo
-          ? 'Paired Triton forward + FlashAttention-4 backward kernels with split-block BF16 experts push LoRA training from 3,139 to 15,990 tok/s (5.0944× geomean across 9 workloads; 32K fits at 14,671 tok/s).'
-          : isRco
-            ? 'Kept at exact 16-bit BF16 on disk (0.93 GB) because llama.cpp keeps embeddings off GPU VRAM.'
-            : 'Maps input tokens into Inkling-2-Mini’s 2,304-dim residual stream before the 6-layer prelude.',
-      stat: isTrellis
-        ? `${tierRamLabel} GPU RAM · 95.7% macro BF16`
-        : isHalo
-          ? '5.09× BF16 on 1× B200 · 7/7 Halo checks'
-          : '26.4B total / 5.4B active across 48 visits',
+  const start = b.token('token', -11.3, isHalo ? amber : isHaloH200 ? '#35d9ff' : mint, -0.05)
+  const embed = b.plate(
+    'embed',
+    -8.55,
+    0,
+    0,
+    4.45,
+    2.45,
+    isHalo ? amber : isHaloH200 ? '#35d9ff' : isRco ? '#46f5de' : mint,
+    {
+      w: isTrellis ? 0.14 : 0.16,
+      cols: 24,
+      rows: 48,
+      t: 0.02,
+      cover: true,
+      weights: weights?.derivedCrop(1, 48, 24),
+      explain: {
+        eyebrow: isTrellis
+          ? '@shinboson · LookAtMyQuant 0.5b+2b'
+          : isHalo
+            ? '@pranavkarra · Halo BF16 LoRA (5.09×)'
+            : isHaloH200
+              ? '@abhibuilds · Halo H200 LoRA (3.20×)'
+              : isRco
+                ? 'ISTA-DASLab · GSQ-RCO (BF16 Embed)'
+                : 'Inkling-2-Mini · 26.4B MoE (5.4B active)',
+        meta: isHalo
+          ? '240 LoRA params · 1× B200'
+          : isHaloH200
+            ? '240 LoRA grads · 1× H200'
+            : isRco
+              ? '0.93 GB BF16 on disk'
+              : 'hidden = 2,304',
+        title: isHalo
+          ? 'UltraChat SFT Stream (1K–32K · Seed 42)'
+          : isHaloH200
+            ? 'Hopper Static CUDA Graph SFT (1K–32K)'
+            : isRco
+              ? 'BF16 Token Embedding (Zero VRAM Penalty)'
+              : 'Embedding',
+        body: isTrellis
+          ? 'Dense spine stays GPU-resident while 128 MoE experts store on disk (8.69 GB) as 0.5-bit rotated row-trellis + conditional 2-bit residual (identical logits across 617.6 MB → 8.33 GB GPU RAM cache tiers).'
+          : isHalo
+            ? 'Paired Triton forward + FlashAttention-4 backward kernels with split-block BF16 experts push LoRA training from 3,139 to 15,990 tok/s (5.0944× geomean across 9 workloads; 32K fits at 14,671 tok/s).'
+            : isHaloH200
+              ? 'Hopper Split-FA3 (_SplitFA3FarAndMerge), Selective GC (84% cap), Static CUDA Graphs, Fused SwiGLU, and MoEWeightedUnpermute inv_map.contiguous() push 1× H200 LoRA SFT from 2,427 to 7,772 tok/s (3.203× geomean; 32K×1 fits at 7,282 tok/s in 123.2 GiB).'
+              : isRco
+                ? 'Kept at exact 16-bit BF16 on disk (0.93 GB) because llama.cpp keeps embeddings off GPU VRAM.'
+                : 'Maps input tokens into Inkling-2-Mini’s 2,304-dim residual stream before the 6-layer prelude.',
+        stat: isTrellis
+          ? `${tierRamLabel} GPU RAM · 95.7% macro BF16`
+          : isHalo
+            ? '5.09× BF16 on 1× B200 · 7/7 Halo checks'
+            : isHaloH200
+              ? '3.20× on 1× H200 · 241/241 Gate-1 tests'
+              : '26.4B total / 5.4B active across 48 visits',
+      },
     },
-  })
-  const output = b.plate('output', 8.55, 0, 0, 4.45, 2.45, isHalo ? '#ff7c3a' : gold, {
-    w: isTrellis ? 0.14 : 0.16,
-    cols: 24,
-    rows: 48,
-    t: 0.98,
-    cover: true,
-    weights: weights?.derivedCrop(2, 48, 24),
-    explain: {
-      eyebrow: isTrellis
-        ? '@shinboson · LookAtMyQuant'
-        : isHalo
-          ? '@pranavkarra · Halo opt-inkling'
-          : 'Inkling-2-Mini · 26.4B MoE',
-      meta: isHalo ? '3,139 → 15,990 tok/s' : '48 visits / 24 blocks',
-      title: isHalo ? 'BF16 Loss & Gradient Parity' : 'LM head',
-      body: isTrellis
-        ? 'Produces identical logits & reasoning answers from 617.6 MB to 8.53 GB (79.0% MATH-500 · 96.3% HumanEval).'
-        : isHalo
-          ? 'BF16 experts kept mean loss delta within −0.143% to +0.096% across all 9 paired workloads (FP8 4.62× was kept separate after showing up to 78° gradient angle shift).'
-          : 'Produces next-token logits after 6 prelude + 12 core × 3 passes + 6 epilogue = 48 visits.',
-      stat: isTrellis
-        ? '72.91% 6-suite macro (95.7% of BF16)'
-        : isHalo
-          ? '20,182 tok/s peak (1K×16) · 14,671 tok/s at 32K'
-          : '2× effective depth per stored weight',
+  )
+  const output = b.plate(
+    'output',
+    8.55,
+    0,
+    0,
+    4.45,
+    2.45,
+    isHalo ? '#ff7c3a' : isHaloH200 ? '#4fd69a' : gold,
+    {
+      w: isTrellis ? 0.14 : 0.16,
+      cols: 24,
+      rows: 48,
+      t: 0.98,
+      cover: true,
+      weights: weights?.derivedCrop(2, 48, 24),
+      explain: {
+        eyebrow: isTrellis
+          ? '@shinboson · LookAtMyQuant'
+          : isHalo
+            ? '@pranavkarra · Halo opt-inkling'
+            : isHaloH200
+              ? '@abhibuilds · Halo H200 opt-inkling'
+              : 'Inkling-2-Mini · 26.4B MoE',
+        meta: isHalo ? '3,139 → 15,990 tok/s' : isHaloH200 ? '2,427 → 7,772 tok/s' : '48 visits / 24 blocks',
+        title: isHalo
+          ? 'BF16 Loss & Gradient Parity'
+          : isHaloH200
+            ? 'H200 Parity & 32K VRAM Headroom'
+            : 'LM head',
+        body: isTrellis
+          ? 'Produces identical logits & reasoning answers from 617.6 MB to 8.53 GB (79.0% MATH-500 · 96.3% HumanEval).'
+          : isHalo
+            ? 'BF16 experts kept mean loss delta within −0.143% to +0.096% across all 9 paired workloads (FP8 4.62× was kept separate after showing up to 78° gradient angle shift).'
+            : isHaloH200
+              ? 'All parity checks pass on 1× H200 (max loss_mean Δ 0.0741%, max step-1 Δ 0.1898%, 240/240 LoRA grads, 11/11 VRAM probes 0 OOMs); 32K×1 runs at 7,281.9 tok/s in 123.2 GiB.'
+              : 'Produces next-token logits after 6 prelude + 12 core × 3 passes + 6 epilogue = 48 visits.',
+        stat: isTrellis
+          ? '72.91% 6-suite macro (95.7% of BF16)'
+          : isHalo
+            ? '20,182 tok/s peak (1K×16) · 14,671 tok/s at 32K'
+            : isHaloH200
+              ? '9,172 tok/s peak (8K×1) · 4.52× (1K×1)'
+              : '2× effective depth per stored weight',
+      },
     },
-  })
-  const end = b.token('next', 11.3, isHalo ? '#ff7c3a' : gold, 1.05)
+  )
+  const end = b.token('next', 11.3, isHalo ? '#ff7c3a' : isHaloH200 ? '#4fd69a' : gold, 1.05)
 
   const layers = []
   for (let i = 0; i < count; i++) {
@@ -898,17 +941,23 @@ export function makeInklingModelGraph(
             : isCore
               ? blend(amber, gold, (i - 6) / 11)
               : cyan
-          : isRco
+          : isHaloH200
             ? isGlobal
-              ? gold
+              ? '#4fd69a'
               : isCore
-                ? blend('#c28bff', '#53a8ff', (i - 6) / 11)
-                : '#46f5de'
-            : i < ink.coreStart
-              ? mint
-              : isCore
-                ? blend(cyan, blue, (i - 6) / 11)
-                : blend(violet, pink, (i - 18) / 5)
+                ? blend('#35d9ff', '#4fd69a', (i - 6) / 11)
+                : '#2c82a8'
+            : isRco
+              ? isGlobal
+                ? gold
+                : isCore
+                  ? blend('#c28bff', '#53a8ff', (i - 6) / 11)
+                  : '#46f5de'
+              : i < ink.coreStart
+                ? mint
+                : isCore
+                  ? blend(cyan, blue, (i - 6) / 11)
+                  : blend(violet, pink, (i - 18) / 5)
     } else {
       const isPrelude = i < 6
       const isEpi = i >= 42
@@ -928,11 +977,17 @@ export function makeInklingModelGraph(
             : isCore
               ? [cyan, amber, gold][passIdx]
               : '#ff9e54'
-          : isPrelude
-            ? mint
-            : isEpi
-              ? pink
-              : [cyan, blue, gold][passIdx]
+          : isHaloH200
+            ? isGlobal
+              ? '#4fd69a'
+              : isCore
+                ? ['#35d9ff', '#4fd69a', gold][passIdx]
+                : '#2c82a8'
+            : isPrelude
+              ? mint
+              : isEpi
+                ? pink
+                : [cyan, blue, gold][passIdx]
     }
     const slabW = isTrellis
       ? isGlobal
@@ -961,11 +1016,13 @@ export function makeInklingModelGraph(
           ? `LookAtMyQuant (${tierRamLabel}) · ${unrolled ? `Visit ${two(i + 1)}` : `Block ${two(i + 1)}`}`
           : isHalo
             ? `Halo BF16 LoRA (5.09×) · ${unrolled ? `Visit ${two(i + 1)}` : `Block ${two(i + 1)}`}`
-            : isRco
-              ? `GSQ-RCO 3.50 bpw · ${unrolled ? `Visit ${two(i + 1)}` : `Block ${two(i + 1)}`}`
-              : unrolled
-                ? `Visit ${two(i + 1)} / 48`
-                : `Physical Block ${two(i + 1)} / 24`,
+            : isHaloH200
+              ? `Halo H200 LoRA (3.20×) · ${unrolled ? `Visit ${two(i + 1)}` : `Block ${two(i + 1)}`}`
+              : isRco
+                ? `GSQ-RCO 3.50 bpw · ${unrolled ? `Visit ${two(i + 1)}` : `Block ${two(i + 1)}`}`
+                : unrolled
+                  ? `Visit ${two(i + 1)} / 48`
+                  : `Physical Block ${two(i + 1)} / 24`,
         meta: isTrellis
           ? isGlobal
             ? '2.5b Hot + Spine'
@@ -974,30 +1031,38 @@ export function makeInklingModelGraph(
             ? isGlobal
               ? 'FA4 Bwd + Rel-Bias'
               : 'Skip Interior Masks'
-            : isRco
+            : isHaloH200
               ? isGlobal
-                ? 'IQ4–Q8 Attn'
-                : 'IQ1–IQ3 MoE'
-              : isGlobal
-                ? 'Global Attn'
-                : 'Sliding w=1024',
+                ? 'Split-FA3 + Rel-Bias'
+                : 'CUDA Graph + Sel-GC'
+              : isRco
+                ? isGlobal
+                  ? 'IQ4–Q8 Attn'
+                  : 'IQ1–IQ3 MoE'
+                : isGlobal
+                  ? 'Global Attn'
+                  : 'Sliding w=1024',
         title: `Inkling-2-Mini · ${phaseLabel}`,
         body: isTrellis
           ? 'Conditional expansion adds a 2-bit residual onto high-weight active experts (router weight > 0.8836, ~4 of 8), while cache presets (0.6gb → all) trade GPU RAM for NVMe/RAM streaming with identical logits.'
           : isHalo
             ? 'Skips redundant interior masks in sliding-window Triton forward, shares one relative-bias projection in FA4 backward (+13.6% attn speed), and splits short BF16 MoE expert groups across two thread blocks with CUDA Graph replay.'
-            : isRco
-              ? 'Riemannian constrained search assigns non-uniform precision per tensor (99.2% base recovery at 11.43 GB IQ3_S).'
-              : isCore
-                ? 'Part of the 12-layer looped core executed 3× sequentially with pre-attn ShortConv k=4, 24Q/8KV sink/window attention, and 128-expert top-8 MoE.'
-                : 'Single-pass boundary block framing the 3× looped reasoning core.',
+            : isHaloH200
+              ? 'Hopper Split-FA3 (_SplitFA3FarAndMerge) splits far-block attention on H200, Selective GC caps checkpoint memory at 84%, Static CUDA Graphs cut Python launch overhead, and fused SwiGLU + contiguous inv_map rescue 32K×1 from OOM.'
+              : isRco
+                ? 'Riemannian constrained search assigns non-uniform precision per tensor (99.2% base recovery at 11.43 GB IQ3_S).'
+                : isCore
+                  ? 'Part of the 12-layer looped core executed 3× sequentially with pre-attn ShortConv k=4, 24Q/8KV sink/window attention, and 128-expert top-8 MoE.'
+                  : 'Single-pass boundary block framing the 3× looped reasoning core.',
         stat: isTrellis
           ? `@shinboson · ${tierRamLabel} GPU · 95.7% BF16`
           : isHalo
             ? '@pranavkarra · 5.0944× BF16 · 15,990 tok/s B200'
-            : isRco
-              ? 'ISTA-DASLab · 98.33% AIME25 · 86.20% GPQA-D'
-              : '26.4B MoE / 5.4B active · 40 sliding + 8 global visits',
+            : isHaloH200
+              ? '@abhibuilds · 3.2030× H200 · 7,772 tok/s · 32K fit'
+              : isRco
+                ? 'ISTA-DASLab · 98.33% AIME25 · 86.20% GPQA-D'
+                : '26.4B MoE / 5.4B active · 40 sliding + 8 global visits',
       },
     })
     layers.push(face)
@@ -1021,65 +1086,93 @@ export function makeInklingModelGraph(
   if (!unrolled) {
     const coreStart = layers[ink.coreStart]
     const coreEnd = layers[ink.coreEnd - 1]
-    b.loopArc(coreEnd, coreStart, 4.15, isHalo ? '#ff7c3a' : isTrellis ? gold : cyan, 12)
-    b.loopArc(coreEnd, coreStart, 4.75, gold, 14)
-    b.loopArc(coreEnd, coreStart, 5.35, amber, 12)
+    b.loopArc(
+      coreEnd,
+      coreStart,
+      4.15,
+      isHalo ? '#ff7c3a' : isHaloH200 ? '#35d9ff' : isTrellis ? gold : cyan,
+      12,
+    )
+    b.loopArc(coreEnd, coreStart, 4.75, isHaloH200 ? '#4fd69a' : gold, 14)
+    b.loopArc(coreEnd, coreStart, 5.35, isHaloH200 ? '#74b9ff' : amber, 12)
     b.label(
       layers[11],
       isTrellis
         ? `LookAtMyQuant · ${tierRamLabel}`
         : isHalo
           ? 'Halo BF16 · 5.09× on 1× B200'
-          : isRco
-            ? 'GSQ-RCO · 3.50 bpw'
-            : 'Core Loop × 3 Passes',
+          : isHaloH200
+            ? 'Halo H200 · 3.20× on 1× H200'
+            : isRco
+              ? 'GSQ-RCO · 3.50 bpw'
+              : 'Core Loop × 3 Passes',
       isTrellis
         ? '0.5b trellis + 2b hot · 95.7% BF16'
         : isHalo
           ? '3,139 → 15,990 tok/s · 240 LoRA'
-          : isRco
-            ? '11.43 GB · 99.2% recovery'
-            : '12 physical → 36 visits',
+          : isHaloH200
+            ? '2,427 → 7,772 tok/s · 32K fit'
+            : isRco
+              ? '11.43 GB · 99.2% recovery'
+              : '12 physical → 36 visits',
       1,
       {
-        color: isHalo ? '#ff9e54' : gold,
+        color: isHalo ? '#ff9e54' : isHaloH200 ? '#4fd69a' : gold,
         length: 58,
         x: 0,
       },
     )
     b.label(
       layers[2],
-      isTrellis ? '0.5b Cold Stream' : isHalo ? 'Triton + FA4' : 'Prelude',
-      isTrellis ? 'NVMe / RAM' : isHalo ? 'skip masks' : '× 6',
+      isTrellis ? '0.5b Cold Stream' : isHalo ? 'Triton + FA4' : isHaloH200 ? 'Split-FA3' : 'Prelude',
+      isTrellis ? 'NVMe / RAM' : isHalo ? 'skip masks' : isHaloH200 ? 'CUDA graphs' : '× 6',
       -1,
       {
-        color: isTrellis ? '#64d8ff' : isHalo ? cyan : mint,
+        color: isTrellis ? '#64d8ff' : isHalo ? cyan : isHaloH200 ? '#35d9ff' : mint,
         length: 34,
       },
     )
     b.label(
       layers[21],
-      isTrellis ? '2.5b Hot Active' : isHalo ? 'BF16 Split MoE' : 'Epilogue',
-      isTrellis ? 'top ~4 exp' : isHalo ? '32K fit' : '× 6',
+      isTrellis ? '2.5b Hot Active' : isHalo ? 'BF16 Split MoE' : isHaloH200 ? 'Sel-GC + SwiGLU' : 'Epilogue',
+      isTrellis ? 'top ~4 exp' : isHalo ? '32K fit' : isHaloH200 ? '123.2 GiB 32K' : '× 6',
       -1,
       {
-        color: isTrellis ? gold : isHalo ? '#ff7c3a' : violet,
+        color: isTrellis ? gold : isHalo ? '#ff7c3a' : isHaloH200 ? '#4fd69a' : violet,
         length: 34,
       },
     )
   } else {
-    b.label(layers[11], 'Pass 1', isTrellis ? '0.5b+2b' : isHalo ? 'Triton+FA4' : '12 visits', 1, {
-      color: cyan,
-      length: 36,
-    })
-    b.label(layers[23], 'Pass 2', isTrellis ? tierRamLabel : isHalo ? '5.09× BF16' : '12 visits', 1, {
-      color: isHalo ? amber : blue,
-      length: 36,
-    })
-    b.label(layers[35], 'Pass 3', isTrellis ? '95.7% BF16' : isHalo ? '15.9k tok/s' : '12 visits', 1, {
-      color: gold,
-      length: 36,
-    })
+    b.label(
+      layers[11],
+      'Pass 1',
+      isTrellis ? '0.5b+2b' : isHalo ? 'Triton+FA4' : isHaloH200 ? 'Split-FA3' : '12 visits',
+      1,
+      {
+        color: cyan,
+        length: 36,
+      },
+    )
+    b.label(
+      layers[23],
+      'Pass 2',
+      isTrellis ? tierRamLabel : isHalo ? '5.09× BF16' : isHaloH200 ? '3.20× H200' : '12 visits',
+      1,
+      {
+        color: isHalo ? amber : isHaloH200 ? '#4fd69a' : blue,
+        length: 36,
+      },
+    )
+    b.label(
+      layers[35],
+      'Pass 3',
+      isTrellis ? '95.7% BF16' : isHalo ? '15.9k tok/s' : isHaloH200 ? '7.8k tok/s' : '12 visits',
+      1,
+      {
+        color: gold,
+        length: 36,
+      },
+    )
   }
 
   b.label(start, 'Input', '', -1, { token: 'input', length: 40 })

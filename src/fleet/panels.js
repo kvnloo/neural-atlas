@@ -334,11 +334,13 @@ export function layerHeaderInfo({
       color:
         bt?.slug === 'inkling-halo-bf16'
           ? amber
-          : bt?.slug === 'inkling-lookatmyquant'
-            ? gold
-            : isGlobal
+          : bt?.slug === 'inkling-halo-h200'
+            ? '#4fd69a'
+            : bt?.slug === 'inkling-lookatmyquant'
               ? gold
-              : '#74b9ff',
+              : isGlobal
+                ? gold
+                : '#74b9ff',
       title:
         bt && bt.modelId === 'inkling' && view === 'model'
           ? `${bt.creator} · ${bt.title}`
