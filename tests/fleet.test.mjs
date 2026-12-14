@@ -597,13 +597,21 @@ test('community breakthroughs, creator deep links (#c/...), Pareto Crowns, and F
   assert.equal(sum.seenBreakthroughs, 1)
   assert.ok(breakthroughsForModel('inkling').length >= 3)
 
-  // 3D LookAtMyQuant & GSQ-RCO lenses build clean Inkling 3D graphs
+  // 3D LookAtMyQuant, Halo BF16 & GSQ-RCO lenses build clean Inkling 3D graphs
   const gTrellis = makeInklingModelGraph({ meta }, null, {
     unrolled: false,
     breakthrough: 'inkling-lookatmyquant',
     btTier: '0.6gb',
   })
   assert.ok(gTrellis.labels.some(l => l.title.includes('LookAtMyQuant')))
+  const gHalo = makeInklingModelGraph({ meta }, null, {
+    unrolled: false,
+    breakthrough: 'inkling-halo-bf16',
+  })
+  assert.ok(gHalo.labels.some(l => l.title.includes('Halo BF16')))
+  const haloBt = breakthroughBySlug('inkling-halo-bf16')
+  assert.ok(haloBt && haloBt.creator === '@pranavkarra' && haloBt.modelId === 'inkling')
+  assert.equal(parseRoute('#c/inkling-halo-bf16', { meta }).breakthrough, 'inkling-halo-bf16')
   const gRco = makeInklingModelGraph({ meta }, null, {
     unrolled: false,
     breakthrough: 'inkling-gsq-rco',

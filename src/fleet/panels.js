@@ -331,7 +331,14 @@ export function layerHeaderInfo({
             : 'Looped Core ×3'
     const tierObj = bt?.tiers?.find(t => t.id === btTier) || bt?.tiers?.[0]
     return {
-      color: bt?.slug === 'inkling-lookatmyquant' ? '#ffd580' : isGlobal ? '#ffd580' : '#74b9ff',
+      color:
+        bt?.slug === 'inkling-halo-bf16'
+          ? amber
+          : bt?.slug === 'inkling-lookatmyquant'
+            ? gold
+            : isGlobal
+              ? gold
+              : '#74b9ff',
       title:
         bt && bt.modelId === 'inkling' && view === 'model'
           ? `${bt.creator} · ${bt.title}`
@@ -431,7 +438,13 @@ function breakthroughCardHtml(bt, { active = false, btTier = '0.6gb', compact = 
 }
 
 function communityListCardHtml(modelId, { activeBreakthrough = null, btTier = '0.6gb', stamps = null } = {}) {
-  const list = breakthroughsForModel(modelId)
+  const baseList = breakthroughsForModel(modelId)
+  const list = activeBreakthrough
+    ? [
+        ...baseList.filter(b => b.slug === activeBreakthrough),
+        ...baseList.filter(b => b.slug !== activeBreakthrough),
+      ]
+    : baseList
   const sum = stampSummary(stamps)
   return `<div class="deck-card">
       <div class="ins-line">
