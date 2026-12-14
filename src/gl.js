@@ -173,8 +173,35 @@ function makePlate(p, clock) {
 }
 
 export function textureBytes(p, pass, layer, target) {
-  const data = surfaceData(p, pass, layer)
   const n = p.rows * p.cols
+  if (p.weights) {
+    // Real extracted BF16 weight crop (signed int8 in [-127, 127]) or live Float32 activation sample
+    const w = p.weights
+    const isInt8 = w instanceof Int8Array
+    const len = w.length
+    let mean = 1
+    if (!isInt8) {
+      let sum = 0
+      for (let i = 0; i < len; i++) sum += Math.abs(w[i])
+      mean = sum / (len || 1) || 1
+    }
+    const active = p.activeCells || null
+    for (let j = 0; j < n; j++) {
+      const raw = w[Math.floor((j * len) / n)]
+      if (isInt8) {
+        target[j * 4] = Math.min(255, Math.abs(raw) * 2)
+        target[j * 4 + 1] = raw >= 0 ? 255 : 0
+      } else {
+        const mag = Math.abs(raw) / mean
+        target[j * 4] = Math.min(255, (1 - Math.exp(-mag * 0.92)) * 255)
+        target[j * 4 + 1] = raw >= 0 ? 255 : 0
+      }
+      target[j * 4 + 2] = (j * 177 + (p.layer ?? 1) * 29) % 255
+      target[j * 4 + 3] = active?.has(j) ? 255 : 0
+    }
+    return
+  }
+  const data = surfaceData(p, pass, layer)
   const active = p.src === 'router' ? new Set(pass.layers[layer - 1].ids) : null
   let sum = 0
   for (const x of data) sum += Math.abs(x)
@@ -243,18 +270,20 @@ export class Renderer {
       if (!this.resources.has(item)) {
         const plates = item.plates.map(p => makePlate(p, this.shared.time))
         const meshes = plates.map(p => p.mesh)
+        const extras = item.extras || []
         this.resources.set(item, {
           graph: item,
           plates,
           meshes,
           wires: makeWires(item, this.shared),
           lights: makeLights(item, this.shared),
+          extras,
         })
       }
       const group = this.resources.get(item)
       this.groups.push(group)
       this.meshes.push(...group.meshes)
-      this.scene.add(...group.meshes, group.wires, group.lights)
+      this.scene.add(...group.meshes, group.wires, group.lights, ...group.extras)
     }
   }
   size(w, h, dpr) {
@@ -292,6 +321,7 @@ export class Renderer {
     for (const group of this.groups) {
       const { graph, plates, wires, lights } = group
       const outer = graph.mode === 'model'
+      if (group.extras) for (const ex of group.extras) ex.visible = graph.visible && !ex.userData.hidden
       wires.visible = lights.visible = graph.visible
       if (graph.visible && graph.revision !== group.revision) {
         updateCurves(group)

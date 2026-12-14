@@ -1,0 +1,3044 @@
+{
+  "schema": "neural-atlas-fleet-v2",
+  "caption": "The TPU swarm ran Voltron-1.3-mini (e764b6c2 \u00b7 Exact BF16). Qwen models appear in the routing network and 40-layer reference atlas.",
+  "accounting": {
+    "totalItems": 10209,
+    "coreItems": 1583,
+    "oeItems": 8626,
+    "itemTokensCore": 3507517,
+    "itemTokensOe": 15076038,
+    "itemTokensTotal": 18583555,
+    "closureTokensCore": 175445,
+    "closureTokensOe": 392,
+    "closureTokensTotal": 175837,
+    "grandTotalTokens": 18759392,
+    "coreStrictSolves": 1239,
+    "oeObjectiveSolves": 2428,
+    "healthbenchRubric": 250,
+    "math500InitialSolves": 199,
+    "math500FinalSolves": 417,
+    "math500Rescues": 218,
+    "math500ClosureFails": 38,
+    "oeRescues": 1,
+    "oeClosureFails": 9,
+    "spotUsdCore": 0.88,
+    "spotUsdOe": 1.89,
+    "spotUsdTotal": 2.76,
+    "evalPeakCoreTokS": 44328,
+    "evalPeakOeConcurrentTokS": 92151,
+    "tMaxS": 797.5
+  },
+  "enginePeak": {
+    "note": "Separate engine throughput benchmark (t_f14a9829), distinct from the 92,151 tok/s concurrent eval peak.",
+    "v6e4TokS": 216014.0,
+    "v6e1TokS": 56322.1,
+    "v6e4PallasTokS": 175579.5,
+    "tokensPerDollar": 401678913,
+    "meanKl": 0.000375,
+    "greedyMatch": "256/256 forced & autonomous",
+    "a100TokS": 24105.0,
+    "l4TokS": 6392.5,
+    "studioM5B1TokS": 317.7,
+    "studioM5B64TokS": 6146.0,
+    "ladder": [
+      {
+        "label": "v6e-1 B=1",
+        "chips": 1,
+        "b": 1,
+        "jax": 326.8,
+        "pallas": 327.1
+      },
+      {
+        "label": "v6e-1 B=8",
+        "chips": 1,
+        "b": 8,
+        "jax": 2461.6,
+        "pallas": 2464.0
+      },
+      {
+        "label": "v6e-1 B=32",
+        "chips": 1,
+        "b": 32,
+        "jax": 8848.1,
+        "pallas": 8850.7
+      },
+      {
+        "label": "v6e-1 B=64",
+        "chips": 1,
+        "b": 64,
+        "jax": 15111.1,
+        "pallas": 15051.4
+      },
+      {
+        "label": "v6e-1 B=128",
+        "chips": 1,
+        "b": 128,
+        "jax": 25056.8,
+        "pallas": 24913.6
+      },
+      {
+        "label": "v6e-1 B=256",
+        "chips": 1,
+        "b": 256,
+        "jax": 41053.0,
+        "pallas": 35631.4
+      },
+      {
+        "label": "v6e-1 B=512",
+        "chips": 1,
+        "b": 512,
+        "jax": 56322.1,
+        "pallas": 44007.3
+      },
+      {
+        "label": "v6e-4 B=512",
+        "chips": 4,
+        "b": 512,
+        "jax": 97315.9,
+        "pallas": 96348.0
+      },
+      {
+        "label": "v6e-4 B=1024",
+        "chips": 4,
+        "b": 1024,
+        "jax": 157057.5,
+        "pallas": 138962.8
+      },
+      {
+        "label": "v6e-4 B=2048",
+        "chips": 4,
+        "b": 2048,
+        "jax": 216014.0,
+        "pallas": 175579.5
+      }
+    ]
+  },
+  "slices": [
+    {
+      "id": "core-a",
+      "name": "Core Slice A (r4-a)",
+      "suite": 0,
+      "zone": "us-east1-d",
+      "acc": "v6e-4",
+      "chips": 4,
+      "items": 1396,
+      "tokens": 2365117,
+      "wallS": 690.1,
+      "peakTokS": 44328,
+      "usd": 0.5,
+      "hash": "e764b6c2",
+      "status": "complete",
+      "note": "IFEval, MATH-500 (256 closures), HumanEval, GPQA-std"
+    },
+    {
+      "id": "core-b",
+      "name": "Core Slice B (r4z2-b)",
+      "suite": 0,
+      "zone": "us-east1-d",
+      "acc": "v6e-4",
+      "chips": 4,
+      "items": 187,
+      "tokens": 1317845,
+      "wallS": 366.0,
+      "peakTokS": 11712,
+      "usd": 0.38,
+      "hash": "e764b6c2",
+      "status": "complete",
+      "note": "Long-horizon AIME (8.4k avg tok), LiveCodeBench, GPQA-long"
+    },
+    {
+      "id": "oe-a",
+      "name": "OE Slice A (oe1a-a)",
+      "suite": 1,
+      "zone": "asia-northeast1-b",
+      "acc": "v6e-4",
+      "chips": 4,
+      "items": 2518,
+      "tokens": 4231606,
+      "wallS": 333.0,
+      "peakTokS": 43228,
+      "usd": 0.15,
+      "hash": "e764b6c2",
+      "status": "preempted_checkpointed",
+      "note": "Bucket S checkpointed to GCS before Spot preemption"
+    },
+    {
+      "id": "oe-b",
+      "name": "OE Slice B (oe1bz2-b)",
+      "suite": 1,
+      "zone": "asia-northeast1-b",
+      "acc": "v6e-4",
+      "chips": 4,
+      "items": 3057,
+      "tokens": 4766610,
+      "wallS": 797.5,
+      "peakTokS": 43467,
+      "usd": 0.54,
+      "hash": "e764b6c2",
+      "status": "complete",
+      "note": "PubMedQA, Limitless, LAB-Bench, MedCalc, HealthBench"
+    },
+    {
+      "id": "oe-c",
+      "name": "OE Slice C (oe1cz2-c)",
+      "suite": 1,
+      "zone": "asia-northeast1-b",
+      "acc": "v6e-4",
+      "chips": 4,
+      "items": 2619,
+      "tokens": 5106661,
+      "wallS": 796.3,
+      "peakTokS": 43702,
+      "usd": 0.54,
+      "hash": "e764b6c2",
+      "status": "complete",
+      "note": "C-Eval (95.5%), MedCaseReasoning, RareBench"
+    },
+    {
+      "id": "oe-rec",
+      "name": "OE Recovery (oe1ar2)",
+      "suite": 1,
+      "zone": "us-east1-d",
+      "acc": "v6e-8",
+      "chips": 8,
+      "items": 432,
+      "tokens": 971553,
+      "wallS": 70.5,
+      "peakTokS": 39745,
+      "usd": 0.32,
+      "hash": "e764b6c2",
+      "status": "recovered",
+      "note": "Spot failover from GCS checkpoint in 70.5s"
+    }
+  ],
+  "benches": [
+    {
+      "key": "ifeval",
+      "name": "IFEval",
+      "suite": 0,
+      "slice": 0,
+      "pct": 90.2,
+      "correct": 488,
+      "n": 541,
+      "itemTokens": 609435,
+      "totalTokens": 609435,
+      "rescues": 0,
+      "closureFails": 0,
+      "sliceLabel": "us-east1-d \u00b7 v6e-4 (Slice A)"
+    },
+    {
+      "key": "math500",
+      "name": "MATH-500",
+      "suite": 0,
+      "slice": 0,
+      "pct": 83.4,
+      "correct": 417,
+      "n": 500,
+      "itemTokens": 690428,
+      "totalTokens": 865873,
+      "rescues": 218,
+      "closureFails": 38,
+      "sliceLabel": "us-east1-d \u00b7 v6e-4 (Slice A)"
+    },
+    {
+      "key": "humaneval",
+      "name": "HumanEval",
+      "suite": 0,
+      "slice": 0,
+      "pct": 92.68,
+      "correct": 152,
+      "n": 164,
+      "itemTokens": 217218,
+      "totalTokens": 217218,
+      "rescues": 0,
+      "closureFails": 0,
+      "sliceLabel": "us-east1-d \u00b7 v6e-4 (Slice A)"
+    },
+    {
+      "key": "gpqa",
+      "name": "GPQA",
+      "suite": 0,
+      "slice": 0,
+      "pct": 53.54,
+      "correct": 106,
+      "n": 198,
+      "itemTokens": 716702,
+      "totalTokens": 716700,
+      "rescues": 0,
+      "closureFails": 0,
+      "sliceLabel": "us-east1-d \u00b7 v6e-4 (A+B)"
+    },
+    {
+      "key": "dev_aime",
+      "name": "Dev AIME",
+      "suite": 0,
+      "slice": 1,
+      "pct": 43.33,
+      "correct": 26,
+      "n": 60,
+      "itemTokens": 504035,
+      "totalTokens": 504036,
+      "rescues": 0,
+      "closureFails": 0,
+      "sliceLabel": "us-east1-d \u00b7 v6e-4 (Slice B)"
+    },
+    {
+      "key": "dev_lcb",
+      "name": "LiveCodeBench",
+      "suite": 0,
+      "slice": 1,
+      "pct": 41.67,
+      "correct": 50,
+      "n": 120,
+      "itemTokens": 769699,
+      "totalTokens": 769700,
+      "rescues": 0,
+      "closureFails": 0,
+      "sliceLabel": "us-east1-d \u00b7 v6e-4 (Slice B)"
+    },
+    {
+      "key": "ceval",
+      "name": "C-Eval Clinical",
+      "suite": 1,
+      "slice": 4,
+      "pct": 95.5,
+      "correct": 573,
+      "n": 600,
+      "itemTokens": 382381,
+      "totalTokens": 382381,
+      "rescues": 0,
+      "closureFails": 0,
+      "sliceLabel": "asia-ne1-b \u00b7 v6e-4 (Slice C)"
+    },
+    {
+      "key": "pubmedqa",
+      "name": "PubMedQA",
+      "suite": 1,
+      "slice": 3,
+      "pct": 78.0,
+      "correct": 390,
+      "n": 500,
+      "itemTokens": 226665,
+      "totalTokens": 226665,
+      "rescues": 1,
+      "closureFails": 0,
+      "sliceLabel": "asia-ne1-b \u00b7 v6e-4 (Slice B)"
+    },
+    {
+      "key": "limitless",
+      "name": "Limitless",
+      "suite": 1,
+      "slice": 3,
+      "pct": 72.67,
+      "correct": 218,
+      "n": 300,
+      "itemTokens": 110895,
+      "totalTokens": 110895,
+      "rescues": 0,
+      "closureFails": 0,
+      "sliceLabel": "asia-ne1-b \u00b7 v6e-4 (Slice B)"
+    },
+    {
+      "key": "medqa",
+      "name": "MedQA",
+      "suite": 1,
+      "slice": 2,
+      "pct": 61.4,
+      "correct": 307,
+      "n": 500,
+      "itemTokens": 601674,
+      "totalTokens": 601674,
+      "rescues": 0,
+      "closureFails": 0,
+      "sliceLabel": "asia-ne1-b + us-east1-d"
+    },
+    {
+      "key": "labbench",
+      "name": "LAB-Bench",
+      "suite": 1,
+      "slice": 3,
+      "pct": 28.67,
+      "correct": 260,
+      "n": 907,
+      "itemTokens": 2395175,
+      "totalTokens": 2395175,
+      "rescues": 0,
+      "closureFails": 0,
+      "sliceLabel": "asia-ne1-b \u00b7 v6e-4 (Slice B)"
+    },
+    {
+      "key": "medcalc",
+      "name": "MedCalc",
+      "suite": 1,
+      "slice": 3,
+      "pct": 24.27,
+      "correct": 267,
+      "n": 1100,
+      "itemTokens": 1939249,
+      "totalTokens": 1939249,
+      "rescues": 0,
+      "closureFails": 9,
+      "sliceLabel": "asia-ne1-b \u00b7 v6e-4 (Slice B)"
+    },
+    {
+      "key": "medxpertqa",
+      "name": "MedXpertQA",
+      "suite": 1,
+      "slice": 2,
+      "pct": 13.51,
+      "correct": 331,
+      "n": 2450,
+      "itemTokens": 4601485,
+      "totalTokens": 4601485,
+      "rescues": 0,
+      "closureFails": 0,
+      "sliceLabel": "asia-ne1-b + us-east1-d"
+    },
+    {
+      "key": "medcasereasoning",
+      "name": "MedCaseReasoning",
+      "suite": 1,
+      "slice": 4,
+      "pct": 9.14,
+      "correct": 82,
+      "n": 897,
+      "itemTokens": 1760889,
+      "totalTokens": 1760889,
+      "rescues": 0,
+      "closureFails": 0,
+      "sliceLabel": "asia-ne1-b \u00b7 v6e-4 (Slice C)"
+    },
+    {
+      "key": "healthbench",
+      "name": "HealthBench",
+      "suite": 1,
+      "slice": 3,
+      "pct": null,
+      "correct": 250,
+      "n": 250,
+      "itemTokens": 94234,
+      "totalTokens": 94234,
+      "rescues": 0,
+      "closureFails": 0,
+      "sliceLabel": "asia-ne1-b \u00b7 v6e-4 (Slice B)"
+    },
+    {
+      "key": "rarebench",
+      "name": "RareBench",
+      "suite": 1,
+      "slice": 4,
+      "pct": 0.0,
+      "correct": 0,
+      "n": 1122,
+      "itemTokens": 2963391,
+      "totalTokens": 2963391,
+      "rescues": 0,
+      "closureFails": 0,
+      "sliceLabel": "asia-ne1-b \u00b7 v6e-4 (Slice C)"
+    }
+  ],
+  "models": [
+    {
+      "id": "voltron-1.3",
+      "name": "Voltron-1.3-mini",
+      "paramsB": 1.99,
+      "sizeGb": 1.5,
+      "atlas": "voltron",
+      "status": "LIVE",
+      "arch": "LFM3 24L Hybrid (13 ShortConv k=7 \u00b7 5 Sliding-256 \u00b7 6 Full Attn)",
+      "speed": "216,014 tok/s (v6e-4) \u00b7 317.7 / 6,146 tok/s (M5 MLX)",
+      "route": "functional-sr :8749 Shield + GCP TPU Swarm",
+      "reuse": "Same-backbone LoRA cartridges + GCP replicas + C2C KV"
+    },
+    {
+      "id": "voltron-1.2",
+      "name": "Voltron-1.2-mini",
+      "paramsB": 1.99,
+      "sizeGb": 1.5,
+      "atlas": "voltron",
+      "status": "ACTIVE",
+      "arch": "LFM3 24L Hybrid (ShortConv + Sliding + Full Attn)",
+      "speed": "288.8 Q4 / 310.7 Q3-w2 tok/s (M5 MLX)",
+      "route": "10-Benchmark Parallel SFT Hill-Climb",
+      "reuse": "Same LFM3 family topology"
+    },
+    {
+      "id": "inkling-2",
+      "name": "Inkling-2-Mini",
+      "paramsB": 3.2,
+      "sizeGb": 3.7,
+      "atlas": "inkling",
+      "status": "CLIMBING",
+      "arch": "48-Visit Looped ShortConv + Sink/Window KV + MoE",
+      "speed": "47.5 tok/s (M5 mlx-dspark) \u00b7 113\u2013126 tok/s (3090/4090)",
+      "route": "Disagreement escalation pair w/ Voltron (:8749)",
+      "reuse": "Intra-model 48-visit looped weight reuse"
+    },
+    {
+      "id": "hobbylm-140m",
+      "name": "HobbyLM-Embed-140M",
+      "paramsB": 0.14,
+      "sizeGb": 0.084,
+      "atlas": null,
+      "status": "ACTIVE",
+      "arch": "12L Dense Embedder (d=512, 84 MB quant)",
+      "speed": "8.13\u00d7 MLX scheduling \u00b7 40/41 MTEB wins",
+      "route": "Local Semantic Retrieval & Routing",
+      "reuse": "Shared embedding index across fleet"
+    },
+    {
+      "id": "qwen3.5-4b",
+      "name": "Qwen3.5-4B",
+      "paramsB": 4.2,
+      "sizeGb": 2.73,
+      "atlas": null,
+      "status": "LIVE",
+      "arch": "Q4_K_M GGUF (2.73 GB, 248k vocab)",
+      "speed": "1 ms local health \u00b7 always-on Studio :11530",
+      "route": "com.zer0.local-slm loopback lane",
+      "reuse": "Distinct backbone \u00b7 routed via functional-sr"
+    },
+    {
+      "id": "qwen3.8-27b",
+      "name": "Qwen3.8-27B",
+      "paramsB": 27.0,
+      "sizeGb": 16.0,
+      "atlas": null,
+      "status": "ACTIVE",
+      "arch": "4-bit MLX (~16 GB UMA)",
+      "speed": "Studio mlx-dspark + free saturation cascade",
+      "route": "Primary local synthesizer + Stoa clinical",
+      "reuse": "Distinct backbone \u00b7 routed via functional-sr"
+    },
+    {
+      "id": "qwen4-35b",
+      "name": "Qwen4-35B-A3B",
+      "paramsB": 35.0,
+      "sizeGb": 32.15,
+      "atlas": "qwen4",
+      "status": "REFERENCE",
+      "arch": "40L Hybrid DeltaNet + Sparse Attn \u00b7 256 MoE Experts (3B active)",
+      "speed": "40-layer Neural Atlas recorded reference",
+      "route": "Offline recorded traces in Model / Layer views",
+      "reuse": "Distinct backbone \u00b7 upstream reference"
+    },
+    {
+      "id": "zaya",
+      "name": "Zaya (Target)",
+      "paramsB": 2.0,
+      "sizeGb": 1.5,
+      "atlas": null,
+      "status": "TARGET",
+      "arch": "Next-gen expansion beyond Voltron line",
+      "speed": "Target: 216k tok/s GCP TPU parity",
+      "route": "Queued post-training track",
+      "reuse": "Planned TPU parity line"
+    }
+  ],
+  "cartridges": [
+    {
+      "id": "shield",
+      "name": "Known-State Shield",
+      "sizeMb": 48,
+      "role": "Loopback fast reflex resolver (:8749, <80ms target)",
+      "targets": "Full-Attn Q/V + FFN w1/w2",
+      "layerFilter": "full_attention"
+    },
+    {
+      "id": "clinical",
+      "name": "Stoa Clinical Evidence",
+      "sizeMb": 96,
+      "role": "Multi-pass clinical synthesis & citation grounding",
+      "targets": "Full-Attn Q/K/V/O + Sliding + FFN",
+      "layerFilter": "attention"
+    },
+    {
+      "id": "reasoning",
+      "name": "Math & Code Closure",
+      "sizeMb": 64,
+      "role": "Structured verification & closure repair",
+      "targets": "ShortConv out_proj + Full-Attn + FFN",
+      "layerFilter": "all"
+    },
+    {
+      "id": "personal",
+      "name": "z0 Personal Policy",
+      "sizeMb": 32,
+      "role": "Provenance-backed personal routing & memory",
+      "targets": "Full-Attn Q/V adapters",
+      "layerFilter": "full_attention"
+    }
+  ],
+  "voltron": {
+    "name": "Voltron-1.3-mini",
+    "revision": "e764b6c2",
+    "params": 1990945536,
+    "paramGroups": {
+      "embed": 262144000,
+      "lmHead": 262144000,
+      "shortConv": 218290176,
+      "slidingAttn": 52593920,
+      "fullAttn": 63112704,
+      "ffn": 1132462080,
+      "norms": 201472,
+      "total": 1990945536
+    },
+    "hidden": 2048,
+    "ff": 7680,
+    "heads": 16,
+    "kvHeads": 4,
+    "headDim": 128,
+    "vocab": 128000,
+    "convK": 7,
+    "slidingWindow": 256,
+    "layerTypes": [
+      "conv",
+      "conv",
+      "full_attention",
+      "conv",
+      "sliding_attention",
+      "conv",
+      "full_attention",
+      "conv",
+      "sliding_attention",
+      "conv",
+      "full_attention",
+      "conv",
+      "sliding_attention",
+      "conv",
+      "full_attention",
+      "conv",
+      "sliding_attention",
+      "conv",
+      "full_attention",
+      "conv",
+      "sliding_attention",
+      "conv",
+      "full_attention",
+      "conv"
+    ],
+    "embedStats": {
+      "rms": 0.01987,
+      "maxAbs": 0.08398,
+      "posFrac": 0.5059,
+      "shape": [
+        128000,
+        2048
+      ],
+      "params": 262144000
+    },
+    "headStats": {
+      "rms": 0.02121,
+      "maxAbs": 0.08936,
+      "posFrac": 0.5098,
+      "shape": [
+        128000,
+        2048
+      ],
+      "params": 262144000
+    },
+    "layerStats": [
+      {
+        "index": 0,
+        "kind": "conv",
+        "mainKey": "model.layers.0.conv.out_proj.weight",
+        "rms": 0.02035,
+        "maxAbs": 0.08057,
+        "posFrac": 0.4946,
+        "shape": [
+          2048,
+          2048
+        ],
+        "params": 4194304,
+        "subs": [
+          {
+            "label": "in_proj",
+            "key": "model.layers.0.conv.in_proj.weight",
+            "rms": 0.02119,
+            "maxAbs": 0.06592,
+            "posFrac": 0.5052,
+            "shape": [
+              6144,
+              2048
+            ],
+            "params": 12582912
+          },
+          {
+            "label": "conv_k7",
+            "key": "model.layers.0.conv.conv.weight",
+            "rms": 0.05395,
+            "maxAbs": 0.15918,
+            "posFrac": 0.5339,
+            "shape": [
+              2048,
+              1,
+              7
+            ],
+            "params": 14336
+          },
+          {
+            "label": "out_proj",
+            "key": "model.layers.0.conv.out_proj.weight",
+            "rms": 0.04062,
+            "maxAbs": 0.38672,
+            "posFrac": 0.5026,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "ffn_w1",
+            "key": "model.layers.0.feed_forward.w1.weight",
+            "rms": 0.02169,
+            "maxAbs": 0.07568,
+            "posFrac": 0.5052,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w3",
+            "key": "model.layers.0.feed_forward.w3.weight",
+            "rms": 0.02053,
+            "maxAbs": 0.0603,
+            "posFrac": 0.5677,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w2",
+            "key": "model.layers.0.feed_forward.w2.weight",
+            "rms": 0.01787,
+            "maxAbs": 0.06982,
+            "posFrac": 0.4974,
+            "shape": [
+              2048,
+              7680
+            ],
+            "params": 15728640
+          }
+        ],
+        "gateKey": "model.layers.0.conv.conv.weight",
+        "gateStats": {
+          "rms": 0.05435,
+          "maxAbs": 0.16992,
+          "posFrac": 0.6094,
+          "shape": [
+            2048,
+            1,
+            7
+          ],
+          "params": 14336
+        }
+      },
+      {
+        "index": 1,
+        "kind": "conv",
+        "mainKey": "model.layers.1.conv.out_proj.weight",
+        "rms": 0.02018,
+        "maxAbs": 0.08496,
+        "posFrac": 0.5068,
+        "shape": [
+          2048,
+          2048
+        ],
+        "params": 4194304,
+        "subs": [
+          {
+            "label": "in_proj",
+            "key": "model.layers.1.conv.in_proj.weight",
+            "rms": 0.0212,
+            "maxAbs": 0.08984,
+            "posFrac": 0.4844,
+            "shape": [
+              6144,
+              2048
+            ],
+            "params": 12582912
+          },
+          {
+            "label": "conv_k7",
+            "key": "model.layers.1.conv.conv.weight",
+            "rms": 0.04347,
+            "maxAbs": 0.12305,
+            "posFrac": 0.4219,
+            "shape": [
+              2048,
+              1,
+              7
+            ],
+            "params": 14336
+          },
+          {
+            "label": "out_proj",
+            "key": "model.layers.1.conv.out_proj.weight",
+            "rms": 0.03488,
+            "maxAbs": 0.32422,
+            "posFrac": 0.4635,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "ffn_w1",
+            "key": "model.layers.1.feed_forward.w1.weight",
+            "rms": 0.0261,
+            "maxAbs": 0.07715,
+            "posFrac": 0.4635,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w3",
+            "key": "model.layers.1.feed_forward.w3.weight",
+            "rms": 0.02078,
+            "maxAbs": 0.07275,
+            "posFrac": 0.4948,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w2",
+            "key": "model.layers.1.feed_forward.w2.weight",
+            "rms": 0.01785,
+            "maxAbs": 0.07764,
+            "posFrac": 0.526,
+            "shape": [
+              2048,
+              7680
+            ],
+            "params": 15728640
+          }
+        ],
+        "gateKey": "model.layers.1.conv.conv.weight",
+        "gateStats": {
+          "rms": 0.04153,
+          "maxAbs": 0.16211,
+          "posFrac": 0.4414,
+          "shape": [
+            2048,
+            1,
+            7
+          ],
+          "params": 14336
+        }
+      },
+      {
+        "index": 2,
+        "kind": "full_attention",
+        "mainKey": "model.layers.2.self_attn.q_proj.weight",
+        "rms": 0.01807,
+        "maxAbs": 0.07959,
+        "posFrac": 0.4824,
+        "shape": [
+          2048,
+          2048
+        ],
+        "params": 4194304,
+        "subs": [
+          {
+            "label": "q_proj",
+            "key": "model.layers.2.self_attn.q_proj.weight",
+            "rms": 0.01796,
+            "maxAbs": 0.06885,
+            "posFrac": 0.5182,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "k_proj",
+            "key": "model.layers.2.self_attn.k_proj.weight",
+            "rms": 0.02019,
+            "maxAbs": 0.08447,
+            "posFrac": 0.474,
+            "shape": [
+              512,
+              2048
+            ],
+            "params": 1048576
+          },
+          {
+            "label": "v_proj",
+            "key": "model.layers.2.self_attn.v_proj.weight",
+            "rms": 0.02066,
+            "maxAbs": 0.07959,
+            "posFrac": 0.4818,
+            "shape": [
+              512,
+              2048
+            ],
+            "params": 1048576
+          },
+          {
+            "label": "o_proj",
+            "key": "model.layers.2.self_attn.o_proj.weight",
+            "rms": 0.01956,
+            "maxAbs": 0.08398,
+            "posFrac": 0.5443,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "ffn_w1",
+            "key": "model.layers.2.feed_forward.w1.weight",
+            "rms": 0.02478,
+            "maxAbs": 0.08594,
+            "posFrac": 0.4948,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w2",
+            "key": "model.layers.2.feed_forward.w2.weight",
+            "rms": 0.01732,
+            "maxAbs": 0.04663,
+            "posFrac": 0.5,
+            "shape": [
+              2048,
+              7680
+            ],
+            "params": 15728640
+          }
+        ],
+        "gateKey": "model.layers.2.self_attn.gate_proj.weight",
+        "gateStats": {
+          "rms": 0.07138,
+          "maxAbs": 0.26953,
+          "posFrac": 0.4961,
+          "shape": [
+            16,
+            2048
+          ],
+          "params": 32768
+        }
+      },
+      {
+        "index": 3,
+        "kind": "conv",
+        "mainKey": "model.layers.3.conv.out_proj.weight",
+        "rms": 0.01924,
+        "maxAbs": 0.08301,
+        "posFrac": 0.4844,
+        "shape": [
+          2048,
+          2048
+        ],
+        "params": 4194304,
+        "subs": [
+          {
+            "label": "in_proj",
+            "key": "model.layers.3.conv.in_proj.weight",
+            "rms": 0.02076,
+            "maxAbs": 0.06885,
+            "posFrac": 0.5052,
+            "shape": [
+              6144,
+              2048
+            ],
+            "params": 12582912
+          },
+          {
+            "label": "conv_k7",
+            "key": "model.layers.3.conv.conv.weight",
+            "rms": 0.03975,
+            "maxAbs": 0.1543,
+            "posFrac": 0.5833,
+            "shape": [
+              2048,
+              1,
+              7
+            ],
+            "params": 14336
+          },
+          {
+            "label": "out_proj",
+            "key": "model.layers.3.conv.out_proj.weight",
+            "rms": 0.01933,
+            "maxAbs": 0.05908,
+            "posFrac": 0.4948,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "ffn_w1",
+            "key": "model.layers.3.feed_forward.w1.weight",
+            "rms": 0.02295,
+            "maxAbs": 0.08838,
+            "posFrac": 0.4948,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w3",
+            "key": "model.layers.3.feed_forward.w3.weight",
+            "rms": 0.02067,
+            "maxAbs": 0.08789,
+            "posFrac": 0.4974,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w2",
+            "key": "model.layers.3.feed_forward.w2.weight",
+            "rms": 0.01951,
+            "maxAbs": 0.10986,
+            "posFrac": 0.4609,
+            "shape": [
+              2048,
+              7680
+            ],
+            "params": 15728640
+          }
+        ],
+        "gateKey": "model.layers.3.conv.conv.weight",
+        "gateStats": {
+          "rms": 0.04213,
+          "maxAbs": 0.17188,
+          "posFrac": 0.3711,
+          "shape": [
+            2048,
+            1,
+            7
+          ],
+          "params": 14336
+        }
+      },
+      {
+        "index": 4,
+        "kind": "sliding_attention",
+        "mainKey": "model.layers.4.self_attn.q_proj.weight",
+        "rms": 0.0198,
+        "maxAbs": 0.08643,
+        "posFrac": 0.5093,
+        "shape": [
+          2048,
+          2048
+        ],
+        "params": 4194304,
+        "subs": [
+          {
+            "label": "q_proj",
+            "key": "model.layers.4.self_attn.q_proj.weight",
+            "rms": 0.01757,
+            "maxAbs": 0.06543,
+            "posFrac": 0.4844,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "k_proj",
+            "key": "model.layers.4.self_attn.k_proj.weight",
+            "rms": 0.01933,
+            "maxAbs": 0.07031,
+            "posFrac": 0.4818,
+            "shape": [
+              512,
+              2048
+            ],
+            "params": 1048576
+          },
+          {
+            "label": "v_proj",
+            "key": "model.layers.4.self_attn.v_proj.weight",
+            "rms": 0.02038,
+            "maxAbs": 0.08398,
+            "posFrac": 0.4818,
+            "shape": [
+              512,
+              2048
+            ],
+            "params": 1048576
+          },
+          {
+            "label": "o_proj",
+            "key": "model.layers.4.self_attn.o_proj.weight",
+            "rms": 0.01855,
+            "maxAbs": 0.06934,
+            "posFrac": 0.5208,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "ffn_w1",
+            "key": "model.layers.4.feed_forward.w1.weight",
+            "rms": 0.02355,
+            "maxAbs": 0.09619,
+            "posFrac": 0.487,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w2",
+            "key": "model.layers.4.feed_forward.w2.weight",
+            "rms": 0.01947,
+            "maxAbs": 0.06348,
+            "posFrac": 0.5312,
+            "shape": [
+              2048,
+              7680
+            ],
+            "params": 15728640
+          }
+        ],
+        "gateKey": "model.layers.4.self_attn.gate_proj.weight",
+        "gateStats": {
+          "rms": 0.07897,
+          "maxAbs": 0.35156,
+          "posFrac": 0.5,
+          "shape": [
+            16,
+            2048
+          ],
+          "params": 32768
+        }
+      },
+      {
+        "index": 5,
+        "kind": "conv",
+        "mainKey": "model.layers.5.conv.out_proj.weight",
+        "rms": 0.01929,
+        "maxAbs": 0.0752,
+        "posFrac": 0.5151,
+        "shape": [
+          2048,
+          2048
+        ],
+        "params": 4194304,
+        "subs": [
+          {
+            "label": "in_proj",
+            "key": "model.layers.5.conv.in_proj.weight",
+            "rms": 0.02182,
+            "maxAbs": 0.06689,
+            "posFrac": 0.4896,
+            "shape": [
+              6144,
+              2048
+            ],
+            "params": 12582912
+          },
+          {
+            "label": "conv_k7",
+            "key": "model.layers.5.conv.conv.weight",
+            "rms": 0.04475,
+            "maxAbs": 0.19922,
+            "posFrac": 0.5339,
+            "shape": [
+              2048,
+              1,
+              7
+            ],
+            "params": 14336
+          },
+          {
+            "label": "out_proj",
+            "key": "model.layers.5.conv.out_proj.weight",
+            "rms": 0.02103,
+            "maxAbs": 0.06885,
+            "posFrac": 0.487,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "ffn_w1",
+            "key": "model.layers.5.feed_forward.w1.weight",
+            "rms": 0.02257,
+            "maxAbs": 0.07324,
+            "posFrac": 0.5104,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w3",
+            "key": "model.layers.5.feed_forward.w3.weight",
+            "rms": 0.01897,
+            "maxAbs": 0.06689,
+            "posFrac": 0.5443,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w2",
+            "key": "model.layers.5.feed_forward.w2.weight",
+            "rms": 0.01779,
+            "maxAbs": 0.05737,
+            "posFrac": 0.474,
+            "shape": [
+              2048,
+              7680
+            ],
+            "params": 15728640
+          }
+        ],
+        "gateKey": "model.layers.5.conv.conv.weight",
+        "gateStats": {
+          "rms": 0.04133,
+          "maxAbs": 0.14746,
+          "posFrac": 0.4531,
+          "shape": [
+            2048,
+            1,
+            7
+          ],
+          "params": 14336
+        }
+      },
+      {
+        "index": 6,
+        "kind": "full_attention",
+        "mainKey": "model.layers.6.self_attn.q_proj.weight",
+        "rms": 0.01817,
+        "maxAbs": 0.10986,
+        "posFrac": 0.521,
+        "shape": [
+          2048,
+          2048
+        ],
+        "params": 4194304,
+        "subs": [
+          {
+            "label": "q_proj",
+            "key": "model.layers.6.self_attn.q_proj.weight",
+            "rms": 0.0223,
+            "maxAbs": 0.1001,
+            "posFrac": 0.4922,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "k_proj",
+            "key": "model.layers.6.self_attn.k_proj.weight",
+            "rms": 0.01805,
+            "maxAbs": 0.08984,
+            "posFrac": 0.513,
+            "shape": [
+              512,
+              2048
+            ],
+            "params": 1048576
+          },
+          {
+            "label": "v_proj",
+            "key": "model.layers.6.self_attn.v_proj.weight",
+            "rms": 0.02136,
+            "maxAbs": 0.07861,
+            "posFrac": 0.487,
+            "shape": [
+              512,
+              2048
+            ],
+            "params": 1048576
+          },
+          {
+            "label": "o_proj",
+            "key": "model.layers.6.self_attn.o_proj.weight",
+            "rms": 0.02102,
+            "maxAbs": 0.11621,
+            "posFrac": 0.526,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "ffn_w1",
+            "key": "model.layers.6.feed_forward.w1.weight",
+            "rms": 0.0198,
+            "maxAbs": 0.07275,
+            "posFrac": 0.5104,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w2",
+            "key": "model.layers.6.feed_forward.w2.weight",
+            "rms": 0.01717,
+            "maxAbs": 0.05176,
+            "posFrac": 0.5234,
+            "shape": [
+              2048,
+              7680
+            ],
+            "params": 15728640
+          }
+        ],
+        "gateKey": "model.layers.6.self_attn.gate_proj.weight",
+        "gateStats": {
+          "rms": 0.07385,
+          "maxAbs": 0.22266,
+          "posFrac": 0.4727,
+          "shape": [
+            16,
+            2048
+          ],
+          "params": 32768
+        }
+      },
+      {
+        "index": 7,
+        "kind": "conv",
+        "mainKey": "model.layers.7.conv.out_proj.weight",
+        "rms": 0.01846,
+        "maxAbs": 0.09082,
+        "posFrac": 0.5059,
+        "shape": [
+          2048,
+          2048
+        ],
+        "params": 4194304,
+        "subs": [
+          {
+            "label": "in_proj",
+            "key": "model.layers.7.conv.in_proj.weight",
+            "rms": 0.02037,
+            "maxAbs": 0.0625,
+            "posFrac": 0.5052,
+            "shape": [
+              6144,
+              2048
+            ],
+            "params": 12582912
+          },
+          {
+            "label": "conv_k7",
+            "key": "model.layers.7.conv.conv.weight",
+            "rms": 0.03897,
+            "maxAbs": 0.14941,
+            "posFrac": 0.5208,
+            "shape": [
+              2048,
+              1,
+              7
+            ],
+            "params": 14336
+          },
+          {
+            "label": "out_proj",
+            "key": "model.layers.7.conv.out_proj.weight",
+            "rms": 0.02012,
+            "maxAbs": 0.0957,
+            "posFrac": 0.4583,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "ffn_w1",
+            "key": "model.layers.7.feed_forward.w1.weight",
+            "rms": 0.02053,
+            "maxAbs": 0.07031,
+            "posFrac": 0.5052,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w3",
+            "key": "model.layers.7.feed_forward.w3.weight",
+            "rms": 0.01932,
+            "maxAbs": 0.06396,
+            "posFrac": 0.4922,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w2",
+            "key": "model.layers.7.feed_forward.w2.weight",
+            "rms": 0.01904,
+            "maxAbs": 0.05981,
+            "posFrac": 0.4948,
+            "shape": [
+              2048,
+              7680
+            ],
+            "params": 15728640
+          }
+        ],
+        "gateKey": "model.layers.7.conv.conv.weight",
+        "gateStats": {
+          "rms": 0.03804,
+          "maxAbs": 0.13379,
+          "posFrac": 0.5508,
+          "shape": [
+            2048,
+            1,
+            7
+          ],
+          "params": 14336
+        }
+      },
+      {
+        "index": 8,
+        "kind": "sliding_attention",
+        "mainKey": "model.layers.8.self_attn.q_proj.weight",
+        "rms": 0.01908,
+        "maxAbs": 0.06494,
+        "posFrac": 0.5044,
+        "shape": [
+          2048,
+          2048
+        ],
+        "params": 4194304,
+        "subs": [
+          {
+            "label": "q_proj",
+            "key": "model.layers.8.self_attn.q_proj.weight",
+            "rms": 0.01762,
+            "maxAbs": 0.05664,
+            "posFrac": 0.5339,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "k_proj",
+            "key": "model.layers.8.self_attn.k_proj.weight",
+            "rms": 0.0178,
+            "maxAbs": 0.06885,
+            "posFrac": 0.5443,
+            "shape": [
+              512,
+              2048
+            ],
+            "params": 1048576
+          },
+          {
+            "label": "v_proj",
+            "key": "model.layers.8.self_attn.v_proj.weight",
+            "rms": 0.01976,
+            "maxAbs": 0.05566,
+            "posFrac": 0.5312,
+            "shape": [
+              512,
+              2048
+            ],
+            "params": 1048576
+          },
+          {
+            "label": "o_proj",
+            "key": "model.layers.8.self_attn.o_proj.weight",
+            "rms": 0.02039,
+            "maxAbs": 0.07275,
+            "posFrac": 0.513,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "ffn_w1",
+            "key": "model.layers.8.feed_forward.w1.weight",
+            "rms": 0.02309,
+            "maxAbs": 0.07227,
+            "posFrac": 0.5234,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w2",
+            "key": "model.layers.8.feed_forward.w2.weight",
+            "rms": 0.01799,
+            "maxAbs": 0.05029,
+            "posFrac": 0.5156,
+            "shape": [
+              2048,
+              7680
+            ],
+            "params": 15728640
+          }
+        ],
+        "gateKey": "model.layers.8.self_attn.gate_proj.weight",
+        "gateStats": {
+          "rms": 0.07027,
+          "maxAbs": 0.25781,
+          "posFrac": 0.5273,
+          "shape": [
+            16,
+            2048
+          ],
+          "params": 32768
+        }
+      },
+      {
+        "index": 9,
+        "kind": "conv",
+        "mainKey": "model.layers.9.conv.out_proj.weight",
+        "rms": 0.01889,
+        "maxAbs": 0.26172,
+        "posFrac": 0.5078,
+        "shape": [
+          2048,
+          2048
+        ],
+        "params": 4194304,
+        "subs": [
+          {
+            "label": "in_proj",
+            "key": "model.layers.9.conv.in_proj.weight",
+            "rms": 0.02119,
+            "maxAbs": 0.07227,
+            "posFrac": 0.5234,
+            "shape": [
+              6144,
+              2048
+            ],
+            "params": 12582912
+          },
+          {
+            "label": "conv_k7",
+            "key": "model.layers.9.conv.conv.weight",
+            "rms": 0.03955,
+            "maxAbs": 0.14746,
+            "posFrac": 0.3802,
+            "shape": [
+              2048,
+              1,
+              7
+            ],
+            "params": 14336
+          },
+          {
+            "label": "out_proj",
+            "key": "model.layers.9.conv.out_proj.weight",
+            "rms": 0.01902,
+            "maxAbs": 0.06055,
+            "posFrac": 0.4688,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "ffn_w1",
+            "key": "model.layers.9.feed_forward.w1.weight",
+            "rms": 0.02122,
+            "maxAbs": 0.06592,
+            "posFrac": 0.4635,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w3",
+            "key": "model.layers.9.feed_forward.w3.weight",
+            "rms": 0.01792,
+            "maxAbs": 0.06787,
+            "posFrac": 0.5469,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w2",
+            "key": "model.layers.9.feed_forward.w2.weight",
+            "rms": 0.01806,
+            "maxAbs": 0.06738,
+            "posFrac": 0.5469,
+            "shape": [
+              2048,
+              7680
+            ],
+            "params": 15728640
+          }
+        ],
+        "gateKey": "model.layers.9.conv.conv.weight",
+        "gateStats": {
+          "rms": 0.03972,
+          "maxAbs": 0.13867,
+          "posFrac": 0.4219,
+          "shape": [
+            2048,
+            1,
+            7
+          ],
+          "params": 14336
+        }
+      },
+      {
+        "index": 10,
+        "kind": "full_attention",
+        "mainKey": "model.layers.10.self_attn.q_proj.weight",
+        "rms": 0.01535,
+        "maxAbs": 0.0564,
+        "posFrac": 0.4873,
+        "shape": [
+          2048,
+          2048
+        ],
+        "params": 4194304,
+        "subs": [
+          {
+            "label": "q_proj",
+            "key": "model.layers.10.self_attn.q_proj.weight",
+            "rms": 0.02305,
+            "maxAbs": 0.10547,
+            "posFrac": 0.526,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "k_proj",
+            "key": "model.layers.10.self_attn.k_proj.weight",
+            "rms": 0.01685,
+            "maxAbs": 0.08887,
+            "posFrac": 0.5156,
+            "shape": [
+              512,
+              2048
+            ],
+            "params": 1048576
+          },
+          {
+            "label": "v_proj",
+            "key": "model.layers.10.self_attn.v_proj.weight",
+            "rms": 0.0218,
+            "maxAbs": 0.06641,
+            "posFrac": 0.5182,
+            "shape": [
+              512,
+              2048
+            ],
+            "params": 1048576
+          },
+          {
+            "label": "o_proj",
+            "key": "model.layers.10.self_attn.o_proj.weight",
+            "rms": 0.02245,
+            "maxAbs": 0.15723,
+            "posFrac": 0.4896,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "ffn_w1",
+            "key": "model.layers.10.feed_forward.w1.weight",
+            "rms": 0.02251,
+            "maxAbs": 0.08691,
+            "posFrac": 0.5052,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w2",
+            "key": "model.layers.10.feed_forward.w2.weight",
+            "rms": 0.01886,
+            "maxAbs": 0.07812,
+            "posFrac": 0.474,
+            "shape": [
+              2048,
+              7680
+            ],
+            "params": 15728640
+          }
+        ],
+        "gateKey": "model.layers.10.self_attn.gate_proj.weight",
+        "gateStats": {
+          "rms": 0.069,
+          "maxAbs": 0.22363,
+          "posFrac": 0.4688,
+          "shape": [
+            16,
+            2048
+          ],
+          "params": 32768
+        }
+      },
+      {
+        "index": 11,
+        "kind": "conv",
+        "mainKey": "model.layers.11.conv.out_proj.weight",
+        "rms": 0.01914,
+        "maxAbs": 0.09863,
+        "posFrac": 0.5054,
+        "shape": [
+          2048,
+          2048
+        ],
+        "params": 4194304,
+        "subs": [
+          {
+            "label": "in_proj",
+            "key": "model.layers.11.conv.in_proj.weight",
+            "rms": 0.01905,
+            "maxAbs": 0.08252,
+            "posFrac": 0.4818,
+            "shape": [
+              6144,
+              2048
+            ],
+            "params": 12582912
+          },
+          {
+            "label": "conv_k7",
+            "key": "model.layers.11.conv.conv.weight",
+            "rms": 0.03633,
+            "maxAbs": 0.1709,
+            "posFrac": 0.4818,
+            "shape": [
+              2048,
+              1,
+              7
+            ],
+            "params": 14336
+          },
+          {
+            "label": "out_proj",
+            "key": "model.layers.11.conv.out_proj.weight",
+            "rms": 0.02011,
+            "maxAbs": 0.06079,
+            "posFrac": 0.5078,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "ffn_w1",
+            "key": "model.layers.11.feed_forward.w1.weight",
+            "rms": 0.02264,
+            "maxAbs": 0.10791,
+            "posFrac": 0.4583,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w3",
+            "key": "model.layers.11.feed_forward.w3.weight",
+            "rms": 0.02002,
+            "maxAbs": 0.06152,
+            "posFrac": 0.4844,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w2",
+            "key": "model.layers.11.feed_forward.w2.weight",
+            "rms": 0.01926,
+            "maxAbs": 0.06982,
+            "posFrac": 0.5,
+            "shape": [
+              2048,
+              7680
+            ],
+            "params": 15728640
+          }
+        ],
+        "gateKey": "model.layers.11.conv.conv.weight",
+        "gateStats": {
+          "rms": 0.04032,
+          "maxAbs": 0.13379,
+          "posFrac": 0.5156,
+          "shape": [
+            2048,
+            1,
+            7
+          ],
+          "params": 14336
+        }
+      },
+      {
+        "index": 12,
+        "kind": "sliding_attention",
+        "mainKey": "model.layers.12.self_attn.q_proj.weight",
+        "rms": 0.01866,
+        "maxAbs": 0.08496,
+        "posFrac": 0.5308,
+        "shape": [
+          2048,
+          2048
+        ],
+        "params": 4194304,
+        "subs": [
+          {
+            "label": "q_proj",
+            "key": "model.layers.12.self_attn.q_proj.weight",
+            "rms": 0.01682,
+            "maxAbs": 0.06689,
+            "posFrac": 0.5052,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "k_proj",
+            "key": "model.layers.12.self_attn.k_proj.weight",
+            "rms": 0.01689,
+            "maxAbs": 0.06836,
+            "posFrac": 0.526,
+            "shape": [
+              512,
+              2048
+            ],
+            "params": 1048576
+          },
+          {
+            "label": "v_proj",
+            "key": "model.layers.12.self_attn.v_proj.weight",
+            "rms": 0.02056,
+            "maxAbs": 0.08301,
+            "posFrac": 0.474,
+            "shape": [
+              512,
+              2048
+            ],
+            "params": 1048576
+          },
+          {
+            "label": "o_proj",
+            "key": "model.layers.12.self_attn.o_proj.weight",
+            "rms": 0.02,
+            "maxAbs": 0.07764,
+            "posFrac": 0.5182,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "ffn_w1",
+            "key": "model.layers.12.feed_forward.w1.weight",
+            "rms": 0.02104,
+            "maxAbs": 0.08154,
+            "posFrac": 0.5469,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w2",
+            "key": "model.layers.12.feed_forward.w2.weight",
+            "rms": 0.01866,
+            "maxAbs": 0.06982,
+            "posFrac": 0.5026,
+            "shape": [
+              2048,
+              7680
+            ],
+            "params": 15728640
+          }
+        ],
+        "gateKey": "model.layers.12.self_attn.gate_proj.weight",
+        "gateStats": {
+          "rms": 0.07482,
+          "maxAbs": 0.26758,
+          "posFrac": 0.4961,
+          "shape": [
+            16,
+            2048
+          ],
+          "params": 32768
+        }
+      },
+      {
+        "index": 13,
+        "kind": "conv",
+        "mainKey": "model.layers.13.conv.out_proj.weight",
+        "rms": 0.01992,
+        "maxAbs": 0.08789,
+        "posFrac": 0.502,
+        "shape": [
+          2048,
+          2048
+        ],
+        "params": 4194304,
+        "subs": [
+          {
+            "label": "in_proj",
+            "key": "model.layers.13.conv.in_proj.weight",
+            "rms": 0.02288,
+            "maxAbs": 0.07178,
+            "posFrac": 0.513,
+            "shape": [
+              6144,
+              2048
+            ],
+            "params": 12582912
+          },
+          {
+            "label": "conv_k7",
+            "key": "model.layers.13.conv.conv.weight",
+            "rms": 0.04134,
+            "maxAbs": 0.13965,
+            "posFrac": 0.3958,
+            "shape": [
+              2048,
+              1,
+              7
+            ],
+            "params": 14336
+          },
+          {
+            "label": "out_proj",
+            "key": "model.layers.13.conv.out_proj.weight",
+            "rms": 0.01877,
+            "maxAbs": 0.16113,
+            "posFrac": 0.4688,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "ffn_w1",
+            "key": "model.layers.13.feed_forward.w1.weight",
+            "rms": 0.02158,
+            "maxAbs": 0.07422,
+            "posFrac": 0.5365,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w3",
+            "key": "model.layers.13.feed_forward.w3.weight",
+            "rms": 0.01928,
+            "maxAbs": 0.09668,
+            "posFrac": 0.4922,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w2",
+            "key": "model.layers.13.feed_forward.w2.weight",
+            "rms": 0.01936,
+            "maxAbs": 0.11182,
+            "posFrac": 0.526,
+            "shape": [
+              2048,
+              7680
+            ],
+            "params": 15728640
+          }
+        ],
+        "gateKey": "model.layers.13.conv.conv.weight",
+        "gateStats": {
+          "rms": 0.03859,
+          "maxAbs": 0.10498,
+          "posFrac": 0.2422,
+          "shape": [
+            2048,
+            1,
+            7
+          ],
+          "params": 14336
+        }
+      },
+      {
+        "index": 14,
+        "kind": "full_attention",
+        "mainKey": "model.layers.14.self_attn.q_proj.weight",
+        "rms": 0.01936,
+        "maxAbs": 0.07617,
+        "posFrac": 0.5161,
+        "shape": [
+          2048,
+          2048
+        ],
+        "params": 4194304,
+        "subs": [
+          {
+            "label": "q_proj",
+            "key": "model.layers.14.self_attn.q_proj.weight",
+            "rms": 0.02492,
+            "maxAbs": 0.10059,
+            "posFrac": 0.4974,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "k_proj",
+            "key": "model.layers.14.self_attn.k_proj.weight",
+            "rms": 0.01818,
+            "maxAbs": 0.07178,
+            "posFrac": 0.5078,
+            "shape": [
+              512,
+              2048
+            ],
+            "params": 1048576
+          },
+          {
+            "label": "v_proj",
+            "key": "model.layers.14.self_attn.v_proj.weight",
+            "rms": 0.01767,
+            "maxAbs": 0.09277,
+            "posFrac": 0.4661,
+            "shape": [
+              512,
+              2048
+            ],
+            "params": 1048576
+          },
+          {
+            "label": "o_proj",
+            "key": "model.layers.14.self_attn.o_proj.weight",
+            "rms": 0.01866,
+            "maxAbs": 0.05688,
+            "posFrac": 0.4896,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "ffn_w1",
+            "key": "model.layers.14.feed_forward.w1.weight",
+            "rms": 0.02053,
+            "maxAbs": 0.07129,
+            "posFrac": 0.4896,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w2",
+            "key": "model.layers.14.feed_forward.w2.weight",
+            "rms": 0.01913,
+            "maxAbs": 0.06226,
+            "posFrac": 0.5547,
+            "shape": [
+              2048,
+              7680
+            ],
+            "params": 15728640
+          }
+        ],
+        "gateKey": "model.layers.14.self_attn.gate_proj.weight",
+        "gateStats": {
+          "rms": 0.07982,
+          "maxAbs": 0.37695,
+          "posFrac": 0.5391,
+          "shape": [
+            16,
+            2048
+          ],
+          "params": 32768
+        }
+      },
+      {
+        "index": 15,
+        "kind": "conv",
+        "mainKey": "model.layers.15.conv.out_proj.weight",
+        "rms": 0.02025,
+        "maxAbs": 0.07129,
+        "posFrac": 0.4854,
+        "shape": [
+          2048,
+          2048
+        ],
+        "params": 4194304,
+        "subs": [
+          {
+            "label": "in_proj",
+            "key": "model.layers.15.conv.in_proj.weight",
+            "rms": 0.01899,
+            "maxAbs": 0.07422,
+            "posFrac": 0.4609,
+            "shape": [
+              6144,
+              2048
+            ],
+            "params": 12582912
+          },
+          {
+            "label": "conv_k7",
+            "key": "model.layers.15.conv.conv.weight",
+            "rms": 0.03588,
+            "maxAbs": 0.11523,
+            "posFrac": 0.4635,
+            "shape": [
+              2048,
+              1,
+              7
+            ],
+            "params": 14336
+          },
+          {
+            "label": "out_proj",
+            "key": "model.layers.15.conv.out_proj.weight",
+            "rms": 0.02109,
+            "maxAbs": 0.09033,
+            "posFrac": 0.4792,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "ffn_w1",
+            "key": "model.layers.15.feed_forward.w1.weight",
+            "rms": 0.02165,
+            "maxAbs": 0.06445,
+            "posFrac": 0.4974,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w3",
+            "key": "model.layers.15.feed_forward.w3.weight",
+            "rms": 0.0186,
+            "maxAbs": 0.05396,
+            "posFrac": 0.5052,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w2",
+            "key": "model.layers.15.feed_forward.w2.weight",
+            "rms": 0.01869,
+            "maxAbs": 0.06006,
+            "posFrac": 0.5365,
+            "shape": [
+              2048,
+              7680
+            ],
+            "params": 15728640
+          }
+        ],
+        "gateKey": "model.layers.15.conv.conv.weight",
+        "gateStats": {
+          "rms": 0.03629,
+          "maxAbs": 0.11865,
+          "posFrac": 0.4609,
+          "shape": [
+            2048,
+            1,
+            7
+          ],
+          "params": 14336
+        }
+      },
+      {
+        "index": 16,
+        "kind": "sliding_attention",
+        "mainKey": "model.layers.16.self_attn.q_proj.weight",
+        "rms": 0.01971,
+        "maxAbs": 0.08594,
+        "posFrac": 0.5137,
+        "shape": [
+          2048,
+          2048
+        ],
+        "params": 4194304,
+        "subs": [
+          {
+            "label": "q_proj",
+            "key": "model.layers.16.self_attn.q_proj.weight",
+            "rms": 0.01751,
+            "maxAbs": 0.06787,
+            "posFrac": 0.5156,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "k_proj",
+            "key": "model.layers.16.self_attn.k_proj.weight",
+            "rms": 0.01619,
+            "maxAbs": 0.06177,
+            "posFrac": 0.4818,
+            "shape": [
+              512,
+              2048
+            ],
+            "params": 1048576
+          },
+          {
+            "label": "v_proj",
+            "key": "model.layers.16.self_attn.v_proj.weight",
+            "rms": 0.01731,
+            "maxAbs": 0.06299,
+            "posFrac": 0.5521,
+            "shape": [
+              512,
+              2048
+            ],
+            "params": 1048576
+          },
+          {
+            "label": "o_proj",
+            "key": "model.layers.16.self_attn.o_proj.weight",
+            "rms": 0.01921,
+            "maxAbs": 0.05493,
+            "posFrac": 0.5156,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "ffn_w1",
+            "key": "model.layers.16.feed_forward.w1.weight",
+            "rms": 0.02208,
+            "maxAbs": 0.06543,
+            "posFrac": 0.487,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w2",
+            "key": "model.layers.16.feed_forward.w2.weight",
+            "rms": 0.01879,
+            "maxAbs": 0.05298,
+            "posFrac": 0.487,
+            "shape": [
+              2048,
+              7680
+            ],
+            "params": 15728640
+          }
+        ],
+        "gateKey": "model.layers.16.self_attn.gate_proj.weight",
+        "gateStats": {
+          "rms": 0.08802,
+          "maxAbs": 0.33984,
+          "posFrac": 0.5391,
+          "shape": [
+            16,
+            2048
+          ],
+          "params": 32768
+        }
+      },
+      {
+        "index": 17,
+        "kind": "conv",
+        "mainKey": "model.layers.17.conv.out_proj.weight",
+        "rms": 0.02005,
+        "maxAbs": 0.08984,
+        "posFrac": 0.5029,
+        "shape": [
+          2048,
+          2048
+        ],
+        "params": 4194304,
+        "subs": [
+          {
+            "label": "in_proj",
+            "key": "model.layers.17.conv.in_proj.weight",
+            "rms": 0.02305,
+            "maxAbs": 0.10498,
+            "posFrac": 0.4635,
+            "shape": [
+              6144,
+              2048
+            ],
+            "params": 12582912
+          },
+          {
+            "label": "conv_k7",
+            "key": "model.layers.17.conv.conv.weight",
+            "rms": 0.03631,
+            "maxAbs": 0.14062,
+            "posFrac": 0.5469,
+            "shape": [
+              2048,
+              1,
+              7
+            ],
+            "params": 14336
+          },
+          {
+            "label": "out_proj",
+            "key": "model.layers.17.conv.out_proj.weight",
+            "rms": 0.01998,
+            "maxAbs": 0.06445,
+            "posFrac": 0.4974,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "ffn_w1",
+            "key": "model.layers.17.feed_forward.w1.weight",
+            "rms": 0.02309,
+            "maxAbs": 0.08545,
+            "posFrac": 0.4635,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w3",
+            "key": "model.layers.17.feed_forward.w3.weight",
+            "rms": 0.02052,
+            "maxAbs": 0.08789,
+            "posFrac": 0.5,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w2",
+            "key": "model.layers.17.feed_forward.w2.weight",
+            "rms": 0.01903,
+            "maxAbs": 0.0625,
+            "posFrac": 0.4661,
+            "shape": [
+              2048,
+              7680
+            ],
+            "params": 15728640
+          }
+        ],
+        "gateKey": "model.layers.17.conv.conv.weight",
+        "gateStats": {
+          "rms": 0.0341,
+          "maxAbs": 0.11914,
+          "posFrac": 0.4102,
+          "shape": [
+            2048,
+            1,
+            7
+          ],
+          "params": 14336
+        }
+      },
+      {
+        "index": 18,
+        "kind": "full_attention",
+        "mainKey": "model.layers.18.self_attn.q_proj.weight",
+        "rms": 0.02031,
+        "maxAbs": 0.07422,
+        "posFrac": 0.5024,
+        "shape": [
+          2048,
+          2048
+        ],
+        "params": 4194304,
+        "subs": [
+          {
+            "label": "q_proj",
+            "key": "model.layers.18.self_attn.q_proj.weight",
+            "rms": 0.01945,
+            "maxAbs": 0.07617,
+            "posFrac": 0.487,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "k_proj",
+            "key": "model.layers.18.self_attn.k_proj.weight",
+            "rms": 0.00972,
+            "maxAbs": 0.0437,
+            "posFrac": 0.5339,
+            "shape": [
+              512,
+              2048
+            ],
+            "params": 1048576
+          },
+          {
+            "label": "v_proj",
+            "key": "model.layers.18.self_attn.v_proj.weight",
+            "rms": 0.01785,
+            "maxAbs": 0.07422,
+            "posFrac": 0.5052,
+            "shape": [
+              512,
+              2048
+            ],
+            "params": 1048576
+          },
+          {
+            "label": "o_proj",
+            "key": "model.layers.18.self_attn.o_proj.weight",
+            "rms": 0.02427,
+            "maxAbs": 0.19531,
+            "posFrac": 0.5417,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "ffn_w1",
+            "key": "model.layers.18.feed_forward.w1.weight",
+            "rms": 0.02236,
+            "maxAbs": 0.08105,
+            "posFrac": 0.5104,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w2",
+            "key": "model.layers.18.feed_forward.w2.weight",
+            "rms": 0.01949,
+            "maxAbs": 0.08252,
+            "posFrac": 0.4844,
+            "shape": [
+              2048,
+              7680
+            ],
+            "params": 15728640
+          }
+        ],
+        "gateKey": "model.layers.18.self_attn.gate_proj.weight",
+        "gateStats": {
+          "rms": 0.06563,
+          "maxAbs": 0.27344,
+          "posFrac": 0.5586,
+          "shape": [
+            16,
+            2048
+          ],
+          "params": 32768
+        }
+      },
+      {
+        "index": 19,
+        "kind": "conv",
+        "mainKey": "model.layers.19.conv.out_proj.weight",
+        "rms": 0.0207,
+        "maxAbs": 0.13184,
+        "posFrac": 0.5,
+        "shape": [
+          2048,
+          2048
+        ],
+        "params": 4194304,
+        "subs": [
+          {
+            "label": "in_proj",
+            "key": "model.layers.19.conv.in_proj.weight",
+            "rms": 0.02223,
+            "maxAbs": 0.09131,
+            "posFrac": 0.5156,
+            "shape": [
+              6144,
+              2048
+            ],
+            "params": 12582912
+          },
+          {
+            "label": "conv_k7",
+            "key": "model.layers.19.conv.conv.weight",
+            "rms": 0.03491,
+            "maxAbs": 0.15234,
+            "posFrac": 0.4948,
+            "shape": [
+              2048,
+              1,
+              7
+            ],
+            "params": 14336
+          },
+          {
+            "label": "out_proj",
+            "key": "model.layers.19.conv.out_proj.weight",
+            "rms": 0.01845,
+            "maxAbs": 0.06982,
+            "posFrac": 0.4714,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "ffn_w1",
+            "key": "model.layers.19.feed_forward.w1.weight",
+            "rms": 0.02145,
+            "maxAbs": 0.08984,
+            "posFrac": 0.4792,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w3",
+            "key": "model.layers.19.feed_forward.w3.weight",
+            "rms": 0.01959,
+            "maxAbs": 0.06543,
+            "posFrac": 0.4453,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w2",
+            "key": "model.layers.19.feed_forward.w2.weight",
+            "rms": 0.01866,
+            "maxAbs": 0.06689,
+            "posFrac": 0.4609,
+            "shape": [
+              2048,
+              7680
+            ],
+            "params": 15728640
+          }
+        ],
+        "gateKey": "model.layers.19.conv.conv.weight",
+        "gateStats": {
+          "rms": 0.03764,
+          "maxAbs": 0.12793,
+          "posFrac": 0.6094,
+          "shape": [
+            2048,
+            1,
+            7
+          ],
+          "params": 14336
+        }
+      },
+      {
+        "index": 20,
+        "kind": "sliding_attention",
+        "mainKey": "model.layers.20.self_attn.q_proj.weight",
+        "rms": 0.01923,
+        "maxAbs": 0.07422,
+        "posFrac": 0.4907,
+        "shape": [
+          2048,
+          2048
+        ],
+        "params": 4194304,
+        "subs": [
+          {
+            "label": "q_proj",
+            "key": "model.layers.20.self_attn.q_proj.weight",
+            "rms": 0.01882,
+            "maxAbs": 0.05566,
+            "posFrac": 0.487,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "k_proj",
+            "key": "model.layers.20.self_attn.k_proj.weight",
+            "rms": 0.01794,
+            "maxAbs": 0.08887,
+            "posFrac": 0.5104,
+            "shape": [
+              512,
+              2048
+            ],
+            "params": 1048576
+          },
+          {
+            "label": "v_proj",
+            "key": "model.layers.20.self_attn.v_proj.weight",
+            "rms": 0.01479,
+            "maxAbs": 0.0708,
+            "posFrac": 0.5078,
+            "shape": [
+              512,
+              2048
+            ],
+            "params": 1048576
+          },
+          {
+            "label": "o_proj",
+            "key": "model.layers.20.self_attn.o_proj.weight",
+            "rms": 0.01929,
+            "maxAbs": 0.06104,
+            "posFrac": 0.4766,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "ffn_w1",
+            "key": "model.layers.20.feed_forward.w1.weight",
+            "rms": 0.02112,
+            "maxAbs": 0.06445,
+            "posFrac": 0.5208,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w2",
+            "key": "model.layers.20.feed_forward.w2.weight",
+            "rms": 0.01879,
+            "maxAbs": 0.05542,
+            "posFrac": 0.5104,
+            "shape": [
+              2048,
+              7680
+            ],
+            "params": 15728640
+          }
+        ],
+        "gateKey": "model.layers.20.self_attn.gate_proj.weight",
+        "gateStats": {
+          "rms": 0.11669,
+          "maxAbs": 0.50391,
+          "posFrac": 0.5156,
+          "shape": [
+            16,
+            2048
+          ],
+          "params": 32768
+        }
+      },
+      {
+        "index": 21,
+        "kind": "conv",
+        "mainKey": "model.layers.21.conv.out_proj.weight",
+        "rms": 0.01991,
+        "maxAbs": 0.09668,
+        "posFrac": 0.4893,
+        "shape": [
+          2048,
+          2048
+        ],
+        "params": 4194304,
+        "subs": [
+          {
+            "label": "in_proj",
+            "key": "model.layers.21.conv.in_proj.weight",
+            "rms": 0.02138,
+            "maxAbs": 0.1543,
+            "posFrac": 0.4635,
+            "shape": [
+              6144,
+              2048
+            ],
+            "params": 12582912
+          },
+          {
+            "label": "conv_k7",
+            "key": "model.layers.21.conv.conv.weight",
+            "rms": 0.0364,
+            "maxAbs": 0.13281,
+            "posFrac": 0.5417,
+            "shape": [
+              2048,
+              1,
+              7
+            ],
+            "params": 14336
+          },
+          {
+            "label": "out_proj",
+            "key": "model.layers.21.conv.out_proj.weight",
+            "rms": 0.01869,
+            "maxAbs": 0.06152,
+            "posFrac": 0.4792,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "ffn_w1",
+            "key": "model.layers.21.feed_forward.w1.weight",
+            "rms": 0.02181,
+            "maxAbs": 0.09717,
+            "posFrac": 0.474,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w3",
+            "key": "model.layers.21.feed_forward.w3.weight",
+            "rms": 0.01814,
+            "maxAbs": 0.1001,
+            "posFrac": 0.5156,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w2",
+            "key": "model.layers.21.feed_forward.w2.weight",
+            "rms": 0.01924,
+            "maxAbs": 0.05542,
+            "posFrac": 0.4922,
+            "shape": [
+              2048,
+              7680
+            ],
+            "params": 15728640
+          }
+        ],
+        "gateKey": "model.layers.21.conv.conv.weight",
+        "gateStats": {
+          "rms": 0.03822,
+          "maxAbs": 0.18457,
+          "posFrac": 0.5195,
+          "shape": [
+            2048,
+            1,
+            7
+          ],
+          "params": 14336
+        }
+      },
+      {
+        "index": 22,
+        "kind": "full_attention",
+        "mainKey": "model.layers.22.self_attn.q_proj.weight",
+        "rms": 0.01857,
+        "maxAbs": 0.12695,
+        "posFrac": 0.4873,
+        "shape": [
+          2048,
+          2048
+        ],
+        "params": 4194304,
+        "subs": [
+          {
+            "label": "q_proj",
+            "key": "model.layers.22.self_attn.q_proj.weight",
+            "rms": 0.0166,
+            "maxAbs": 0.06348,
+            "posFrac": 0.4844,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "k_proj",
+            "key": "model.layers.22.self_attn.k_proj.weight",
+            "rms": 0.01542,
+            "maxAbs": 0.06396,
+            "posFrac": 0.4479,
+            "shape": [
+              512,
+              2048
+            ],
+            "params": 1048576
+          },
+          {
+            "label": "v_proj",
+            "key": "model.layers.22.self_attn.v_proj.weight",
+            "rms": 0.01527,
+            "maxAbs": 0.05396,
+            "posFrac": 0.5312,
+            "shape": [
+              512,
+              2048
+            ],
+            "params": 1048576
+          },
+          {
+            "label": "o_proj",
+            "key": "model.layers.22.self_attn.o_proj.weight",
+            "rms": 0.01846,
+            "maxAbs": 0.05542,
+            "posFrac": 0.5104,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "ffn_w1",
+            "key": "model.layers.22.feed_forward.w1.weight",
+            "rms": 0.02511,
+            "maxAbs": 0.16016,
+            "posFrac": 0.4557,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w2",
+            "key": "model.layers.22.feed_forward.w2.weight",
+            "rms": 0.01933,
+            "maxAbs": 0.05664,
+            "posFrac": 0.4688,
+            "shape": [
+              2048,
+              7680
+            ],
+            "params": 15728640
+          }
+        ],
+        "gateKey": "model.layers.22.self_attn.gate_proj.weight",
+        "gateStats": {
+          "rms": 0.13782,
+          "maxAbs": 0.63672,
+          "posFrac": 0.5312,
+          "shape": [
+            16,
+            2048
+          ],
+          "params": 32768
+        }
+      },
+      {
+        "index": 23,
+        "kind": "conv",
+        "mainKey": "model.layers.23.conv.out_proj.weight",
+        "rms": 0.01994,
+        "maxAbs": 0.09375,
+        "posFrac": 0.5112,
+        "shape": [
+          2048,
+          2048
+        ],
+        "params": 4194304,
+        "subs": [
+          {
+            "label": "in_proj",
+            "key": "model.layers.23.conv.in_proj.weight",
+            "rms": 0.02106,
+            "maxAbs": 0.12793,
+            "posFrac": 0.5026,
+            "shape": [
+              6144,
+              2048
+            ],
+            "params": 12582912
+          },
+          {
+            "label": "conv_k7",
+            "key": "model.layers.23.conv.conv.weight",
+            "rms": 0.03773,
+            "maxAbs": 0.1416,
+            "posFrac": 0.3099,
+            "shape": [
+              2048,
+              1,
+              7
+            ],
+            "params": 14336
+          },
+          {
+            "label": "out_proj",
+            "key": "model.layers.23.conv.out_proj.weight",
+            "rms": 0.02067,
+            "maxAbs": 0.07129,
+            "posFrac": 0.4609,
+            "shape": [
+              2048,
+              2048
+            ],
+            "params": 4194304
+          },
+          {
+            "label": "ffn_w1",
+            "key": "model.layers.23.feed_forward.w1.weight",
+            "rms": 0.02228,
+            "maxAbs": 0.08545,
+            "posFrac": 0.5339,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w3",
+            "key": "model.layers.23.feed_forward.w3.weight",
+            "rms": 0.01938,
+            "maxAbs": 0.06543,
+            "posFrac": 0.5,
+            "shape": [
+              7680,
+              2048
+            ],
+            "params": 15728640
+          },
+          {
+            "label": "ffn_w2",
+            "key": "model.layers.23.feed_forward.w2.weight",
+            "rms": 0.02106,
+            "maxAbs": 0.06592,
+            "posFrac": 0.5365,
+            "shape": [
+              2048,
+              7680
+            ],
+            "params": 15728640
+          }
+        ],
+        "gateKey": "model.layers.23.conv.conv.weight",
+        "gateStats": {
+          "rms": 0.0397,
+          "maxAbs": 0.13574,
+          "posFrac": 0.4023,
+          "shape": [
+            2048,
+            1,
+            7
+          ],
+          "params": 14336
+        }
+      }
+    ],
+    "counts": {
+      "conv": 13,
+      "sliding_attention": 5,
+      "full_attention": 6
+    }
+  },
+  "inkling": {
+    "name": "Inkling-2-Mini",
+    "hidden": 2304,
+    "kvHeads": 8,
+    "headDim": 128,
+    "slidingWindow": 1024,
+    "convK": 4,
+    "visits": 48,
+    "uniqueBlocks": 24,
+    "prelude": 6,
+    "coreStart": 6,
+    "coreEnd": 18,
+    "corePasses": 3,
+    "epilogue": 6,
+    "slidingVisits": 40,
+    "globalVisits": 8,
+    "summary": "24 unique physical blocks unrolled into 48 visits: 6 prelude + 12 core layers looped 3x (36 visits) + 6 epilogue = 48 visits (40 sliding w=1024 + 8 global, ShortConv k=4)."
+  }
+}

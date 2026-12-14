@@ -2,10 +2,24 @@ import { liveKey } from './recordings.js'
 import { icon } from './icons.js'
 import { examples, esc, NAMES, two, N, A, sparse, FINAL, STAGES } from './model.js'
 
+import { MODEL_CATALOG } from './fleet/panels.js'
+
 const speeds = [0.05, 0.1, 0.25, 0.5, 1, 2, 4, 8]
 const units = { token: 'Token', word: 'Word', layer: 'Layer', operation: 'Operation' }
 
-export function attachMenus({ state, playing, read, choose, seek, record, join }) {
+export function attachMenus({
+  state,
+  playing,
+  read,
+  choose,
+  seek,
+  record,
+  join,
+  onModel,
+  onLora,
+  onVoltronStage,
+  fleetData,
+}) {
   const el = document.querySelector('#popover')
   let trigger = null
   let wasPlaying = false
@@ -78,19 +92,54 @@ export function attachMenus({ state, playing, read, choose, seek, record, join }
           )
           .join('')
         break
+      case 'models':
+        title = 'Select model atlas'
+        body = MODEL_CATALOG.map(m => option(m.id, m.name, state.activeModel === m.id, m.badge)).join('')
+        break
+      case 'lora':
+        title = 'Shared-backbone LoRA (W + ΔW)'
+        body = option(
+          -1,
+          'Stationary backbone only',
+          state.cartridge < 0,
+          '1.50 GB base · zero adapter delta',
+        )
+        if (fleetData) {
+          body += fleetData.meta.cartridges
+            .map((c, idx) => option(idx, c.name, state.cartridge === idx, `${c.sizeMb} MB · ${c.targets}`))
+            .join('')
+        }
+        break
       case 'layers':
         title = 'Jump to a stage'
-        body = option(0, 'Token embedding', frame.stage === 0)
-        body +=
-          '<div class="layer-grid">' +
-          Array.from(
-            { length: N },
-            (_, i) =>
-              `<button data-val="${A(i + 1)}" aria-label="Layer ${i + 1}" class="${sparse(i + 1) ? 'sparse ' : ''}${frame.stage > 0 && frame.stage < FINAL && frame.layer === i + 1 ? 'active' : ''}">${two(i + 1)}</button>`,
-          ).join('') +
-          '</div>'
-        body += '<div class="layer-key"><span>Gated DeltaNet</span><span>Sparse attention</span></div>'
-        body += option(FINAL, 'Final readout', frame.stage === FINAL)
+        if (state.activeModel === 'voltron' && fleetData) {
+          const types = fleetData.meta.voltron.layerTypes
+          body = option(0, 'Token embedding', state.voltronStage === 0)
+          body +=
+            '<div class="layer-grid">' +
+            types
+              .map(
+                (t, i) =>
+                  `<button data-val="${i + 1}" aria-label="Layer ${i + 1}" class="${t === 'full_attention' ? 'sparse ' : ''}${state.voltronStage === i + 1 ? 'active' : ''}">${two(i + 1)}</button>`,
+              )
+              .join('') +
+            '</div>'
+          body +=
+            '<div class="layer-key"><span>ShortConv / Sliding</span><span>Full attention (C2C)</span></div>'
+          body += option(25, 'LM head readout', state.voltronStage === 25)
+        } else {
+          body = option(0, 'Token embedding', frame.stage === 0)
+          body +=
+            '<div class="layer-grid">' +
+            Array.from(
+              { length: N },
+              (_, i) =>
+                `<button data-val="${A(i + 1)}" aria-label="Layer ${i + 1}" class="${sparse(i + 1) ? 'sparse ' : ''}${frame.stage > 0 && frame.stage < FINAL && frame.layer === i + 1 ? 'active' : ''}">${two(i + 1)}</button>`,
+            ).join('') +
+            '</div>'
+          body += '<div class="layer-key"><span>Gated DeltaNet</span><span>Sparse attention</span></div>'
+          body += option(FINAL, 'Final readout', frame.stage === FINAL)
+        }
         break
     }
     el.innerHTML = `<span class="eyebrow">${title}</span>${body}`
@@ -127,8 +176,13 @@ export function attachMenus({ state, playing, read, choose, seek, record, join }
         return
       }
       choose(val)
+    } else if (type === 'models') {
+      onModel?.(val)
+    } else if (type === 'lora') {
+      onLora?.(Number(val))
     } else if (type === 'layers') {
-      seek(read().frame.index * STAGES + Number(val))
+      if (state.activeModel === 'voltron') onVoltronStage?.(Number(val))
+      else seek(read().frame.index * STAGES + Number(val))
     }
     close(true, type === 'speeds' || type === 'steps')
   })

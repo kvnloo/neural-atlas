@@ -1,0 +1,1485 @@
+import * as THREE from 'three'
+import { palette, rgb } from '../network.js'
+import { short, two, num } from '../model.js'
+import { OUTCOME_META } from './data.js'
+
+const { mint, cyan, blue, indigo, violet, pink, gold, amber } = palette
+
+function blend(a, b, f) {
+  const A = rgb(a),
+    B = rgb(b)
+  return (
+    '#' +
+    A.map((n, i) =>
+      Math.round(255 * (n + f * (B[i] - n)))
+        .toString(16)
+        .padStart(2, '0'),
+    ).join('')
+  )
+}
+
+function randomSeed(seed) {
+  return () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    return seed / 4294967296
+  }
+}
+
+function makeBuilder(seed = 4219) {
+  const rand = randomSeed(seed)
+  const between = (a, b) => a + (b - a) * rand()
+  const plates = [],
+    cables = [],
+    labels = [],
+    dots = [],
+    nodes = []
+
+  function plate(id, x, y, z, h, d, color, opts = {}) {
+    const p = { id, x, y, z, h, d, color, w: 0.055, cols: 20, rows: 36, opacity: 1, ...opts }
+    plates.push(p)
+    nodes.push(p)
+    return p
+  }
+  function label(target, title, subtitle, side, opts = {}) {
+    labels.push({ target, title, subtitle, side, color: opts.color || target.color, ...opts })
+  }
+  function bead(owner, p, color, radius, intensity = 1, id = null, side = 0) {
+    dots.push({ owner, p, color, radius, intensity, id, side })
+  }
+  function endPoint(sheet, sign, fy, fz) {
+    return [sheet.x + sign * sheet.w * 0.45, sheet.y + fy * sheet.h, sheet.z + fz * sheet.d]
+  }
+  function wire(source, target, a, b, c, d, from, to, alpha, speed, t0, t1, spark = true, overlay = false) {
+    cables.push({
+      source,
+      target,
+      a,
+      b,
+      c,
+      d,
+      from,
+      to,
+      alpha,
+      speed,
+      phase: rand(),
+      t0,
+      t1,
+      spark,
+      overlay,
+    })
+  }
+  function bundle(a, b, count, options = {}) {
+    const {
+      alpha = 0.23,
+      spread = 0.22,
+      cross = 0.4,
+      from = a.color,
+      to = b.color,
+      t0 = a.t ?? 0,
+      t1 = b.t ?? 1,
+      hot = 0.17,
+      spark = 0.37,
+      direct = false,
+      overlay = false,
+    } = options
+    const dx = b.x - a.x
+    for (let i = 0; i < count; i++) {
+      const fy = between(-0.48, 0.48),
+        fz = between(-0.48, 0.48)
+      const sway = between(-1, 1) * spread,
+        roll = between(-1, 1) * spread
+      const y2 = rand() < cross ? between(-0.48, 0.48) : fy
+      const z2 = rand() < cross ? between(-0.48, 0.48) : fz
+      const u = endPoint(a, 1, fy, fz),
+        v = endPoint(b, -1, y2, z2)
+      const dist = direct ? 0.33 : between(0.28, 0.62)
+      const p = [u[0] + dist * dx, u[1] + sway, u[2] + roll]
+      const q = [v[0] - dist * dx, v[1] + sway, v[2] + roll]
+      const flares = rand() < hot
+      const power = alpha * (flares ? between(1.3, 2.5) : between(0.2, 0.88))
+      wire(a, b, u, p, q, v, from, to, power, between(0.16, 0.38), t0, t1, rand() < spark, overlay)
+      if (flares && !overlay) {
+        bead(a, u, from, between(1.0, 2.4), 0.85, null, 1)
+        bead(b, v, to, between(1.0, 2.4), 0.85, null, -1)
+      }
+    }
+  }
+  function verticalBundle(a, b, count, options = {}) {
+    const {
+      alpha = 0.28,
+      from = a.color,
+      to = b.color,
+      t0 = a.t ?? 0.5,
+      t1 = b.t ?? 0.5,
+      spark = 0.45,
+      overlay = false,
+      arcZ = 0.45,
+    } = options
+    const signY = b.y > a.y ? 1 : -1
+    for (let i = 0; i < count; i++) {
+      const fx = between(-0.4, 0.4)
+      const fz = between(-0.45, 0.45)
+      const u = [a.x + fx * Math.max(0.08, a.w), a.y + signY * a.h * 0.48, a.z + fz * a.d]
+      const v = [b.x + fx * Math.max(0.08, b.w), b.y - signY * b.h * 0.48, b.z + fz * b.d]
+      const midY = (u[1] + v[1]) * 0.5
+      const p = [u[0], midY, u[2] + arcZ * between(0.2, 1)]
+      const q = [v[0], midY, v[2] + arcZ * between(0.2, 1)]
+      wire(
+        a,
+        b,
+        u,
+        p,
+        q,
+        v,
+        from,
+        to,
+        alpha * between(0.45, 1.35),
+        between(0.18, 0.36),
+        t0,
+        t1,
+        rand() < spark,
+        overlay,
+      )
+    }
+  }
+  function bypass(a, b, top, n, color, height) {
+    for (let i = 0; i < n; i++) {
+      const z = (i - (n - 1) / 2) * 0.28
+      const y = top * height
+      const start = endPoint(a, 1, top * 0.43, 0)
+      const end = endPoint(b, -1, top * 0.43, 0)
+      start[2] += z
+      end[2] += z
+      const dx = (b.x - a.x) * 0.21
+      wire(
+        a,
+        b,
+        start,
+        [a.x + dx, y, z],
+        [b.x - dx, y, z],
+        end,
+        color,
+        b.color,
+        0.34,
+        0.11 + i * 0.03,
+        a.t,
+        b.t,
+      )
+    }
+  }
+  function token(id, x, color, t, y = 0, z = 0) {
+    const node = { id, x, y, z, d: 0.22, h: 0.25, w: 0.03, color, t }
+    nodes.push(node)
+    bead(node, [x, y, z], color, 44, 0.36)
+    bead(node, [x, y, z], color, 18, 0.55)
+    bead(node, [x, y, z], color, 9.2, 1.7, id)
+    bead(node, [x, y, z], '#ffffff', 5.2, 1.5)
+    for (let i = 0; i < 48; i++) {
+      const r = between(0.1, 0.55),
+        a = rand() * Math.PI * 2
+      bead(
+        node,
+        [x + between(-0.16, 0.16), y + r * Math.cos(a), z + r * Math.sin(a)],
+        color,
+        between(0.6, 1.9),
+        between(0.24, 0.86),
+      )
+    }
+    return node
+  }
+  function loopArc(fromSheet, toSheet, liftY, color, strands = 14) {
+    for (let i = 0; i < strands; i++) {
+      const fz = (i / Math.max(1, strands - 1) - 0.5) * 1.45
+      const u = [fromSheet.x + fromSheet.w * 0.3, fromSheet.y + fromSheet.h * 0.48, fz]
+      const v = [toSheet.x - toSheet.w * 0.3, toSheet.y + toSheet.h * 0.48, fz]
+      const dx = (fromSheet.x - toSheet.x) * 0.24
+      const p = [fromSheet.x - dx, liftY + between(-0.18, 0.18), fz + between(-0.22, 0.22)]
+      const q = [toSheet.x + dx, liftY + between(-0.18, 0.18), fz + between(-0.22, 0.22)]
+      wire(
+        fromSheet,
+        toSheet,
+        u,
+        p,
+        q,
+        v,
+        color,
+        cyan,
+        0.34 * between(0.65, 1.45),
+        between(0.16, 0.3),
+        fromSheet.t,
+        toSheet.t,
+        true,
+      )
+    }
+  }
+
+  return {
+    plates,
+    cables,
+    labels,
+    dots,
+    nodes,
+    plate,
+    label,
+    bead,
+    wire,
+    bundle,
+    verticalBundle,
+    bypass,
+    token,
+    loopArc,
+    between,
+    rand,
+  }
+}
+
+export function voltronLayerColor(kind, i) {
+  const f = i / 23
+  if (kind === 'conv') return blend(mint, cyan, f)
+  if (kind === 'sliding_attention') return blend(cyan, blue, 0.4 + 0.5 * f)
+  return blend(violet, pink, f)
+}
+
+export function voltronLayerLabel(kind) {
+  if (kind === 'conv') return 'ShortConv k=7'
+  if (kind === 'sliding_attention') return 'Sliding attention (w=256)'
+  return 'Full attention (RoPE 0.5)'
+}
+
+/**
+ * 1. Voltron-1.3-mini (24L Hybrid) — Exact Neural Atlas luminous weight-sheet composition
+ *    with REAL model.safetensors BF16 weight crops + optional LoRA cartridge sheets & Audio C2C KV.
+ */
+export function makeVoltronModelGraph(fleetData, weights, { cartridge = -1, showAudio = false } = {}) {
+  const b = makeBuilder(7301)
+  const v = fleetData.meta.voltron
+  const N = 24
+
+  const start = b.token('token', -11.3, mint, -0.05)
+  start.explain = {
+    eyebrow: 'Voltron-1.3-mini',
+    meta: '128,000 vocab',
+    title: 'Input token',
+    body: 'Tokenized into Voltron-1.3-mini’s 128k LFM3 vocabulary shared with LFM3-Audio-2B.',
+    stat: '1 token ID → 2,048-dim stream',
+  }
+
+  const embed = b.plate('embed', -8.35, 0, 0, 4.65, 2.62, mint, {
+    w: 0.18,
+    cols: 32,
+    rows: 64,
+    t: 0.02,
+    cover: true,
+    weights: weights?.embed,
+    explain: {
+      eyebrow: 'Model view',
+      meta: short(v.embedStats.params) + ' weights',
+      title: 'Token embedding',
+      body: 'Real strided BF16 crop from model.embed_tokens.weight [128,000 × 2,048] in voltron-1.3-mini-v3-bf16.',
+      stat: `RMS ${v.embedStats.rms} · max |w| ${v.embedStats.maxAbs}`,
+      weights: v.embedStats.params,
+    },
+  })
+
+  const output = b.plate('output', 8.35, 0, 0, 4.65, 2.62, gold, {
+    w: 0.18,
+    cols: 32,
+    rows: 64,
+    t: 0.98,
+    cover: true,
+    weights: weights?.head,
+    explain: {
+      eyebrow: 'Model view',
+      meta: short(v.headStats.params) + ' weights',
+      title: 'LM head',
+      body: 'Real strided BF16 crop from lm_head.weight [128,000 × 2,048]. Scores every next token.',
+      stat: `RMS ${v.headStats.rms} · 216,014 tok/s (v6e-4 B=2048)`,
+      weights: v.headStats.params,
+    },
+  })
+
+  const end = b.token('next', 11.3, gold, 1.05)
+  end.explain = {
+    eyebrow: 'Voltron-1.3-mini',
+    meta: 'Exact BF16 · e764b6c2',
+    title: 'Next token readout',
+    body: 'Greedy / sampled next token emitted after all 24 hybrid layers (mean KL 0.000375 across TPU/MLX).',
+    stat: '317.7 tok/s B=1 · 6,146 tok/s B=64 (M5 MLX)',
+  }
+
+  const layers = []
+  for (let i = 0; i < N; i++) {
+    const kind = v.layerTypes[i]
+    const st = v.layerStats[i]
+    const full = kind === 'full_attention'
+    const slide = kind === 'sliding_attention'
+    const x = -5.75 + (i / (N - 1)) * 11.5
+    const color = voltronLayerColor(kind, i)
+    const layerParams = st.subs.reduce((s, x) => s + x.params, 0)
+    const face = b.plate(
+      'layer-' + (i + 1),
+      x,
+      0,
+      0,
+      full ? 5.98 : slide ? 5.84 : 5.66,
+      full ? 2.58 : 2.38,
+      color,
+      {
+        cols: 32,
+        rows: 64,
+        w: full ? 0.055 : 0.04,
+        opacity: full ? 0.97 : slide ? 0.8 : 0.64,
+        layer: i + 1,
+        t: 0.08 + (i / (N - 1)) * 0.84,
+        dense: full,
+        kind,
+        weights: weights?.layerMain(i),
+        explain: {
+          eyebrow: `Layer ${two(i + 1)} / 24`,
+          meta: short(layerParams) + ' weights',
+          title: voltronLayerLabel(kind),
+          body:
+            kind === 'conv'
+              ? 'Causal 7-tap depthwise ShortConv with gated B·C·X in_proj and 7,680-wide SwiGLU FFN. Constant O(1) memory per token.'
+              : kind === 'sliding_attention'
+                ? 'Sliding-window GQA (16Q / 4KV, w=256) with 16-head sigmoid output gate and SwiGLU FFN.'
+                : 'Global Full-Attention GQA (16Q / 4KV, partial RoPE 0.5) — one of the 6 layers bridged for LFM3-Audio-2B C2C KV transfer.',
+          stat: `Real ${st.mainKey.split('.').slice(-2).join('.')} · RMS ${st.rms} · Click or zoom to unfold`,
+          weights: layerParams,
+        },
+      },
+    )
+    layers.push(face)
+  }
+
+  b.bundle(start, embed, 148, { alpha: 0.27, spread: 0.28, cross: 0.9 })
+  b.bundle(embed, layers[0], 240, { alpha: 0.22, from: mint, to: cyan, spread: 0.44, cross: 0.62 })
+  for (let i = 0; i < N - 1; i++) {
+    const gap = layers[i].dense || layers[i + 1].dense
+    b.bundle(layers[i], layers[i + 1], gap ? 56 : 24, {
+      alpha: gap ? 0.21 : 0.14,
+      cross: gap ? 0.24 : 0.1,
+      direct: true,
+      spread: gap ? 0.16 : 0.05,
+      hot: 0.18,
+      spark: gap ? 0.22 : 0.1,
+    })
+  }
+  b.bundle(layers[N - 1], output, 240, { alpha: 0.23, from: pink, to: gold, spread: 0.44, cross: 0.62 })
+  b.bundle(output, end, 148, { alpha: 0.27, spread: 0.28, cross: 0.9 })
+
+  // Optional glowing golden-amber Low-Rank LoRA Cartridge sheets gliding above targeted backbone layers
+  if (cartridge >= 0 && fleetData.meta.cartridges[cartridge]) {
+    const cart = fleetData.meta.cartridges[cartridge]
+    const targetIndices = []
+    for (let i = 0; i < N; i++) {
+      const k = v.layerTypes[i]
+      if (cart.layerFilter === 'full_attention' && k === 'full_attention') targetIndices.push(i)
+      else if (cart.layerFilter === 'attention' && k !== 'conv') targetIndices.push(i)
+      else if (cart.layerFilter === 'all' && i % 2 === 0) targetIndices.push(i)
+    }
+    let anchor = null
+    for (const idx of targetIndices) {
+      const host = layers[idx]
+      const lora = b.plate(`lora-${idx + 1}`, host.x, 4.18, 0, 1.52, 1.68, gold, {
+        w: 0.032,
+        cols: 20,
+        rows: 20,
+        opacity: 0.94,
+        t: host.t,
+        overlay: true,
+        weights: weights?.loraDelta(idx, cartridge),
+        explain: {
+          eyebrow: `LoRA Cartridge · ${cart.sizeMb} MB`,
+          meta: `${((cart.sizeMb / 1500) * 100).toFixed(1)}% of base`,
+          title: `${cart.name} (L${two(idx + 1)} ΔW)`,
+          body: `${cart.role}. Low-rank ΔW = B·A merges onto stationary 1.50 GB Voltron backbone (${cart.targets}).`,
+          stat: 'W_eff = W_base + ΔW · zero backbone reload',
+        },
+      })
+      if (!anchor) anchor = lora
+      b.verticalBundle(lora, host, 14, {
+        alpha: 0.34,
+        from: gold,
+        to: host.color,
+        t0: host.t,
+        t1: host.t,
+        overlay: true,
+        arcZ: 0.35,
+      })
+    }
+    if (anchor) {
+      b.label(anchor, cart.name, `${cart.sizeMb} MB ΔW`, 1, { color: gold, length: 30, x: 0 })
+    }
+  }
+
+  // Optional LFM3-Audio-2B 6 Full-Attention C2C KV transfer plates below layers 3, 7, 11, 15, 19, 23
+  if (showAudio) {
+    const fullIdx = []
+    for (let i = 0; i < N; i++) if (v.layerTypes[i] === 'full_attention') fullIdx.push(i)
+    let anchor = null
+    fullIdx.forEach((idx, k) => {
+      const host = layers[idx]
+      const aPlate = b.plate(`audio-${k + 1}`, host.x, -4.25, 0, 1.72, 1.9, pink, {
+        w: 0.055,
+        cols: 16,
+        rows: 24,
+        opacity: 0.92,
+        t: host.t,
+        overlay: true,
+        weights: weights?.layerSub(idx, 1),
+        explain: {
+          eyebrow: 'Same-Lineage Audio C2C KV',
+          meta: '98.3% linear parity',
+          title: `LFM3-Audio-2B · Full Attn #${k + 1} (L${two(idx + 1)})`,
+          body: 'Direct KV cache transfer across shared LFM3 lineage & 128k tokenizer. Only the 6 Full-Attention layers transfer KV state (92.0% identity / 98.3% linear).',
+          stat: '4 KV heads × 128 dim · state transfer ≠ weight sharing',
+        },
+      })
+      if (k === 2) anchor = aPlate
+      b.verticalBundle(host, aPlate, 22, {
+        alpha: 0.36,
+        from: violet,
+        to: pink,
+        t0: host.t,
+        t1: host.t,
+        overlay: true,
+        arcZ: 0.55,
+      })
+    })
+    if (anchor) {
+      b.label(anchor, 'LFM3-Audio-2B C2C KV', '6 Full-Attn · 98.3%', -1, { color: pink, length: 30, x: 0 })
+    }
+  }
+
+  b.label(start, 'Input', '', -1, { token: 'input', length: 40 })
+  b.label(embed, 'Embedding', '', 1, { length: 40 })
+  b.label(layers[11], 'Decoder', '× 24', 1, { length: 44, color: '#a999ff', id: 'stack', x: 0 })
+  b.label(output, 'LM head', '', 1, { length: 42 })
+  b.label(layers[4], 'ShortConv k=7', '× 13', -1, { length: 34, color: mint })
+  b.label(layers[18], 'Full attention', '× 6', -1, { length: 34, color: violet })
+  b.label(end, 'Next token', '', -1, { token: 'output', length: 40 })
+
+  const hasOverlay = cartridge >= 0 || showAudio
+  return {
+    nodes: b.nodes,
+    plates: b.plates,
+    cables: b.cables,
+    labels: b.labels,
+    dots: b.dots,
+    mode: 'model',
+    layer: 1,
+    layerCount: N,
+    hasCustomWeights: true,
+    fitScale: hasOverlay ? (w, h) => Math.max(8, Math.min((w - 60) / 23.0, (h - 56) / 11.8)) : null,
+  }
+}
+
+/**
+ * 2. Voltron-1.3-mini Layer Unfold — Exact docs/expanded.png luminous internal matrix graph
+ *    using REAL sub-matrix BF16 weight crops from model.safetensors!
+ */
+export function makeVoltronLayerGraph(fleetData, weights, layerNum = 1) {
+  const b = makeBuilder(8800 + layerNum)
+  const i = Math.max(0, Math.min(23, layerNum - 1))
+  const v = fleetData.meta.voltron
+  const kind = v.layerTypes[i]
+  const st = v.layerStats[i]
+  const isConv = kind === 'conv'
+
+  const inNorm = b.plate('mix', -10.3, 0, 0, 4.55, 1.7, mint, {
+    t: 0,
+    cols: 16,
+    rows: 24,
+    weights: weights?.layerMain(i),
+    explain: {
+      eyebrow: `Layer ${two(layerNum)} · Norm`,
+      meta: '2,048 dims',
+      title: 'Operator RMSNorm',
+      body: 'Normalizes the 2,048-dim residual stream before the hybrid sequence mixer.',
+      stat: 'hidden_size = 2,048 · eps = 1e-5',
+    },
+  })
+
+  const projs = []
+  if (isConv) {
+    // ShortConv: in_proj splits into B, C, X gates (3 stacked cyan luminous plates)
+    const names = ['in_proj · B gate', 'in_proj · C gate', 'in_proj · X value']
+    const ys = [2.1, 0, -2.1]
+    for (let k = 0; k < 3; k++) {
+      const p = b.plate('proj-' + k, -6.9, ys[k], 0, 1.6, 2.2, cyan, {
+        rows: 24,
+        cols: 16,
+        t: 0.18,
+        weights: weights?.layerSub(i, 0),
+        explain: {
+          eyebrow: `Layer ${two(layerNum)} · ShortConv`,
+          meta: short(st.subs[0].params) + ' weights',
+          title: names[k],
+          body: 'Real crop from conv.in_proj.weight [6,144 × 2,048]. Projects residual stream into gated B, C, and X channels.',
+          stat: `RMS ${st.subs[0].rms} · 3 × 2,048 channels`,
+          weights: st.subs[0].params,
+        },
+      })
+      projs.push(p)
+      b.bundle(inNorm, p, 52, { spread: 0.22, alpha: 0.26 })
+    }
+  } else {
+    // Sliding / Full Attention: Q, K, V, Gate (4 stacked luminous plates)
+    const metaSpec = [
+      {
+        title: 'Query projection (q_proj)',
+        sub: 0,
+        h: 1.7,
+        c: cyan,
+        note: '16 query heads × 128 dim + QK-norm + RoPE.',
+      },
+      {
+        title: 'Key projection (k_proj)',
+        sub: 1,
+        h: 1.05,
+        c: blue,
+        note: '4 grouped KV heads × 128 dim (4:1 GQA compression).',
+      },
+      {
+        title: 'Value projection (v_proj)',
+        sub: 2,
+        h: 1.05,
+        c: blue,
+        note: '4 grouped KV value heads cached across sequence.',
+      },
+      {
+        title: 'Output gate (gate_proj)',
+        sub: -1,
+        h: 0.85,
+        c: indigo,
+        note: '16-head sigmoid output gate scaling attention readout.',
+      },
+    ]
+    const ys = [2.35, 0.72, -0.72, -2.2]
+    metaSpec.forEach((ms, k) => {
+      const subSt = ms.sub >= 0 ? st.subs[ms.sub] : st.gateStats
+      const p = b.plate('proj-' + k, -6.9, ys[k], 0, ms.h, 2.2, ms.c, {
+        rows: ms.sub >= 0 ? 24 : 16,
+        cols: 16,
+        t: 0.18,
+        weights: ms.sub >= 0 ? weights?.layerSub(i, ms.sub) : weights?.layerGate(i),
+        explain: {
+          eyebrow: `Layer ${two(layerNum)} · ${kind === 'full_attention' ? 'Full Attn' : 'Sliding-256'}`,
+          meta: short(subSt.params) + ' weights',
+          title: ms.title,
+          body: ms.note,
+          stat: `Shape [${subSt.shape.join(' × ')}] · RMS ${subSt.rms}`,
+          weights: subSt.params,
+        },
+      })
+      projs.push(p)
+      b.bundle(inNorm, p, k === 0 ? 58 : 34, { spread: 0.22, alpha: 0.26 })
+    })
+  }
+
+  const mixer = b.plate(
+    'memory',
+    -3.35,
+    0,
+    0,
+    5.45,
+    2.15,
+    isConv ? mint : kind === 'full_attention' ? violet : blue,
+    {
+      t: 0.36,
+      rows: 24,
+      cols: 16,
+      weights: isConv ? weights?.layerSub(i, 1) : weights?.layerGate(i),
+      explain: {
+        eyebrow: `Layer ${two(layerNum)} · Sequence Mixer`,
+        meta: isConv ? '7-tap kernel' : kind === 'full_attention' ? 'Global KV' : 'w=256 window',
+        title: isConv
+          ? 'Causal ShortConv (k=7)'
+          : kind === 'full_attention'
+            ? 'Full GQA Attention'
+            : 'Sliding-256 GQA Attention',
+        body: isConv
+          ? 'Real 7-tap depthwise causal convolution kernel [2,048 × 1 × 7] gated by B and C. Constant cache state regardless of context length.'
+          : kind === 'full_attention'
+            ? 'Global 16Q/4KV attention with partial RoPE (0.5). One of 6 layers bridged for LFM3-Audio-2B C2C KV transfer.'
+            : 'Local 256-token sliding-window attention (16Q/4KV) keeping KV cache bounded while preserving local syntax precision.',
+        stat: isConv ? `RMS ${st.subs[1].rms} · O(1) cache` : '16 query heads · 4 KV heads · head_dim 128',
+      },
+    },
+  )
+
+  const outProjSt = isConv ? st.subs[2] : st.subs[3]
+  const outProj = b.plate('attnOut', -0.45, 0, 0, 4.85, 1.88, indigo, {
+    t: 0.48,
+    rows: 24,
+    cols: 16,
+    weights: weights?.layerSub(i, isConv ? 2 : 3),
+    explain: {
+      eyebrow: `Layer ${two(layerNum)} · Projection`,
+      meta: short(outProjSt.params) + ' weights',
+      title: isConv ? 'conv.out_proj' : 'self_attn.o_proj',
+      body: 'Projects mixed features back into the 2,048-dim residual stream.',
+      stat: `Shape [${outProjSt.shape.join(' × ')}] · RMS ${outProjSt.rms}`,
+      weights: outProjSt.params,
+    },
+  })
+
+  projs.forEach((p, k) => b.bundle(p, !isConv && k === 3 ? outProj : mixer, 44, { alpha: 0.25 }))
+  b.bundle(mixer, outProj, 118, { cross: 0.28, alpha: 0.22 })
+
+  const ffnNorm = b.plate('moeMix', 2.0, 0, 0, 4.75, 1.72, indigo, {
+    t: 0.58,
+    rows: 24,
+    cols: 16,
+    weights: weights?.layerMain(i),
+    explain: {
+      eyebrow: `Layer ${two(layerNum)} · FFN Norm`,
+      meta: '2,048 → 7,680',
+      title: 'SwiGLU FFN input',
+      body: 'RMSNorm after the first residual add, feeding Voltron’s dense 7,680-wide SwiGLU MLP.',
+      stat: '3.75× expansion ratio',
+    },
+  })
+  b.bundle(outProj, ffnNorm, 92, { alpha: 0.28, cross: 0.48 })
+
+  const w1St = isConv ? st.subs[3] : st.subs[4]
+  const w3St = isConv ? st.subs[4] : st.subs[4]
+  const w2St = st.subs[5]
+
+  const w1 = b.plate('ffn-w1', 4.95, 1.55, 0.22, 2.35, 2.15, violet, {
+    t: 0.72,
+    rows: 24,
+    cols: 16,
+    weights: weights?.layerSub(i, isConv ? 3 : 4),
+    explain: {
+      eyebrow: `Layer ${two(layerNum)} · SwiGLU`,
+      meta: short(w1St.params) + ' weights',
+      title: 'Gate projection (w1)',
+      body: 'Real crop from feed_forward.w1.weight [7,680 × 2,048] with SiLU activation.',
+      stat: `RMS ${w1St.rms} · SiLU(x · w1)`,
+      weights: w1St.params,
+    },
+  })
+  const w3 = b.plate('ffn-w3', 4.95, -1.55, -0.22, 2.35, 2.15, pink, {
+    t: 0.72,
+    rows: 24,
+    cols: 16,
+    weights: weights?.layerSub(i, isConv ? 4 : 4),
+    explain: {
+      eyebrow: `Layer ${two(layerNum)} · SwiGLU`,
+      meta: short(w3St.params) + ' weights',
+      title: 'Up projection (w3)',
+      body: 'Real crop from feed_forward.w3.weight [7,680 × 2,048], multiplied elementwise with SiLU(w1).',
+      stat: `RMS ${w3St.rms} · 7,680 hidden width`,
+      weights: w3St.params,
+    },
+  })
+  const w2 = b.plate('ffn-w2', 7.65, 0, 0, 4.75, 2.1, amber, {
+    t: 0.86,
+    rows: 24,
+    cols: 16,
+    weights: weights?.layerSub(i, 5),
+    explain: {
+      eyebrow: `Layer ${two(layerNum)} · SwiGLU`,
+      meta: short(w2St.params) + ' weights',
+      title: 'Down projection (w2)',
+      body: 'Real crop from feed_forward.w2.weight [2,048 × 7,680], contracting back to the residual stream.',
+      stat: `RMS ${w2St.rms} · 7,680 → 2,048`,
+      weights: w2St.params,
+    },
+  })
+  const collect = b.plate('collect', 10.3, 0, 0, 4.65, 1.85, gold, {
+    t: 1,
+    rows: 24,
+    cols: 16,
+    weights: weights?.layerMain(i),
+    explain: {
+      eyebrow: `Layer ${two(layerNum)} · Exit`,
+      meta: layerNum === 24 ? 'To LM head' : `To Layer ${two(layerNum + 1)}`,
+      title: 'Residual merge',
+      body: 'Adds the post-FFN update back onto the residual stream.',
+      stat: layerNum === 24 ? 'Next · Final readout' : `Next · Layer ${two(layerNum + 1)}`,
+    },
+  })
+
+  b.bundle(ffnNorm, w1, 64, { alpha: 0.25, spread: 0.2 })
+  b.bundle(ffnNorm, w3, 64, { alpha: 0.25, spread: 0.2 })
+  b.bundle(w1, w2, 64, { alpha: 0.25, spread: 0.2 })
+  b.bundle(w3, w2, 64, { alpha: 0.25, spread: 0.2 })
+  b.bundle(w2, collect, 108, { alpha: 0.26, cross: 0.45 })
+  b.bypass(inNorm, ffnNorm, -1, 4, cyan, 4.55)
+  b.bypass(ffnNorm, collect, 1, 4, violet, 4.7)
+
+  b.label(inNorm, 'RMSNorm', '', -1, { length: 40 })
+  b.label(projs[0], isConv ? 'B · C · X' : 'Q · K · V · Gate', '', 1, { length: 34 })
+  b.label(
+    mixer,
+    isConv ? 'ShortConv k=7' : kind === 'full_attention' ? 'Full attention' : 'Sliding-256',
+    '',
+    -1,
+    { length: 56 },
+  )
+  b.label(outProj, 'Out proj', '', 1, { length: 34 })
+  b.label(w1, 'SwiGLU', 'w1 · w3', 1, { length: 34 })
+  b.label(w2, 'Down proj', 'w2', -1, { length: 38 })
+  b.label(collect, 'Merge', '', -1, { length: 40 })
+
+  return {
+    nodes: b.nodes,
+    plates: b.plates,
+    cables: b.cables,
+    labels: b.labels,
+    dots: b.dots,
+    mode: 'layer',
+    layer: layerNum,
+    hasCustomWeights: true,
+  }
+}
+
+/**
+ * 3. Inkling-2-Mini (24 Unique Physical Blocks <-> 48 Unrolled Visits)
+ *    Luminous Neural Atlas plates + 3 sweeping golden/cyan fiber-optic loop-back bundles!
+ */
+export function makeInklingModelGraph(fleetData, weights, { unrolled = false } = {}) {
+  const b = makeBuilder(9102 + (unrolled ? 1 : 0))
+  const ink = fleetData.meta.inkling
+  const count = unrolled ? ink.visits : ink.uniqueBlocks
+
+  const start = b.token('token', -11.3, mint, -0.05)
+  const embed = b.plate('embed', -8.55, 0, 0, 4.45, 2.45, mint, {
+    w: 0.16,
+    cols: 24,
+    rows: 48,
+    t: 0.02,
+    cover: true,
+    weights: weights?.derivedCrop(1, 48, 24),
+    explain: {
+      eyebrow: 'Inkling-2-Mini · 3.2B',
+      meta: 'hidden = 2,304',
+      title: 'Embedding',
+      body: 'Maps input tokens into Inkling-2-Mini’s 2,304-dim residual stream before the 6-layer prelude.',
+      stat: '47.5 tok/s M5 MLX · 113–126 tok/s 3090/4090',
+    },
+  })
+  const output = b.plate('output', 8.55, 0, 0, 4.45, 2.45, gold, {
+    w: 0.16,
+    cols: 24,
+    rows: 48,
+    t: 0.98,
+    cover: true,
+    weights: weights?.derivedCrop(2, 48, 24),
+    explain: {
+      eyebrow: 'Inkling-2-Mini · 3.2B',
+      meta: '48 visits / 24 blocks',
+      title: 'LM head',
+      body: 'Produces next-token logits after 6 prelude + 12 core × 3 passes + 6 epilogue = 48 visits.',
+      stat: '2× effective depth per stored weight',
+    },
+  })
+  const end = b.token('next', 11.3, gold, 1.05)
+
+  const layers = []
+  for (let i = 0; i < count; i++) {
+    const x = -6.25 + (i / (count - 1)) * 12.5
+    let phaseLabel, color, isGlobal, isCore
+    if (!unrolled) {
+      isCore = i >= ink.coreStart && i < ink.coreEnd
+      isGlobal = i % 6 === 5
+      phaseLabel = i < ink.coreStart ? 'Prelude (1×)' : isCore ? 'Looped Core (3× passes)' : 'Epilogue (1×)'
+      color =
+        i < ink.coreStart
+          ? mint
+          : isCore
+            ? blend(cyan, blue, (i - 6) / 11)
+            : blend(violet, pink, (i - 18) / 5)
+    } else {
+      const isPrelude = i < 6
+      const isEpi = i >= 42
+      const passIdx = isPrelude ? -1 : isEpi ? 3 : Math.floor((i - 6) / 12)
+      isCore = !isPrelude && !isEpi
+      isGlobal = i % 6 === 5
+      phaseLabel = isPrelude ? 'Prelude' : isEpi ? 'Epilogue' : `Core Pass ${passIdx + 1} / 3`
+      color = isPrelude ? mint : isEpi ? pink : [cyan, blue, gold][passIdx]
+    }
+    const face = b.plate('layer-' + (i + 1), x, 0, 0, isCore ? 5.85 : 5.3, isGlobal ? 2.45 : 2.15, color, {
+      cols: unrolled ? 16 : 24,
+      rows: unrolled ? 32 : 48,
+      w: unrolled ? 0.025 : 0.048,
+      opacity: isGlobal ? 0.96 : isCore ? 0.8 : 0.65,
+      layer: i + 1,
+      t: 0.08 + (i / (count - 1)) * 0.84,
+      dense: isGlobal,
+      weights: weights?.derivedCrop(10 + (i % 24), unrolled ? 32 : 48, unrolled ? 16 : 24),
+      explain: {
+        eyebrow: unrolled ? `Visit ${two(i + 1)} / 48` : `Physical Block ${two(i + 1)} / 24`,
+        meta: isGlobal ? 'Global Attn' : 'Sliding w=1024',
+        title: `Inkling-2-Mini · ${phaseLabel}`,
+        body: isCore
+          ? 'Part of the 12-layer looped core executed 3× sequentially with ShortConv k=4, sink/window KV (8 KV heads × 128), and MoE.'
+          : 'Single-pass boundary block framing the 3× looped reasoning core.',
+        stat: 'kvnloo/engram#4 · 40 sliding + 8 global visits',
+      },
+    })
+    layers.push(face)
+  }
+
+  b.bundle(start, embed, 128, { alpha: 0.26, spread: 0.26, cross: 0.88 })
+  b.bundle(embed, layers[0], 190, { alpha: 0.21, from: mint, to: cyan, spread: 0.4, cross: 0.6 })
+  for (let i = 0; i < count - 1; i++) {
+    b.bundle(layers[i], layers[i + 1], unrolled ? 10 : 28, {
+      alpha: unrolled ? 0.14 : 0.18,
+      cross: 0.14,
+      direct: true,
+      spread: unrolled ? 0.03 : 0.08,
+      spark: unrolled ? 0.08 : 0.16,
+    })
+  }
+  b.bundle(layers[count - 1], output, 190, { alpha: 0.22, from: pink, to: gold, spread: 0.4, cross: 0.6 })
+  b.bundle(output, end, 128, { alpha: 0.26, spread: 0.26, cross: 0.88 })
+
+  // In 24 Physical mode, draw 3 luminous golden/cyan fiber-optic return-loop bundles arching over layers 7..18!
+  if (!unrolled) {
+    const coreStart = layers[ink.coreStart]
+    const coreEnd = layers[ink.coreEnd - 1]
+    b.loopArc(coreEnd, coreStart, 4.15, cyan, 12)
+    b.loopArc(coreEnd, coreStart, 4.75, gold, 14)
+    b.loopArc(coreEnd, coreStart, 5.35, amber, 12)
+    b.label(layers[11], 'Core Loop × 3 Passes', '12 physical → 36 visits', 1, {
+      color: gold,
+      length: 58,
+      x: 0,
+    })
+    b.label(layers[2], 'Prelude', '× 6', -1, { color: mint, length: 34 })
+    b.label(layers[21], 'Epilogue', '× 6', -1, { color: violet, length: 34 })
+  } else {
+    b.label(layers[11], 'Pass 1', '12 visits', 1, { color: cyan, length: 36 })
+    b.label(layers[23], 'Pass 2', '12 visits', 1, { color: blue, length: 36 })
+    b.label(layers[35], 'Pass 3', '12 visits', 1, { color: gold, length: 36 })
+  }
+
+  b.label(start, 'Input', '', -1, { token: 'input', length: 40 })
+  b.label(embed, 'Embedding', '', 1, { length: 36 })
+  b.label(output, 'LM head', '', 1, { length: 36 })
+  b.label(end, 'Next token', '', -1, { token: 'output', length: 40 })
+
+  return {
+    nodes: b.nodes,
+    plates: b.plates,
+    cables: b.cables,
+    labels: b.labels,
+    dots: b.dots,
+    mode: 'model',
+    layer: 1,
+    layerCount: unrolled ? 0 : count,
+    staticLayout: true,
+    hasCustomWeights: true,
+  }
+}
+
+/**
+ * 4. SLM Network (8 Active Models around functional-sr :8749)
+ *    EVERY model is rendered as a genuine luminous miniature Neural-Atlas weight-matrix stack
+ *    (ZERO matte cubes/cylinders/donuts!), connected ONLY by silky additive routing fibers!
+ */
+export function makeSLMNetworkGraph(fleetData, weights, selectedId = 'voltron-1.3') {
+  const b = makeBuilder(5510)
+
+  // Central functional-sr :8749 router luminous orb + crystalline routing plate
+  const hub = b.token('hub', 0, mint, 0.5, 0, 0)
+  hub.explain = {
+    eyebrow: 'Studio Loopback Router',
+    meta: '127.0.0.1:8749',
+    title: 'functional-sr · engram L1',
+    body: 'Routes live requests across independent SLMs via Known-State Shield, semantic retrieval, and disagreement escalation. Zero base-weight sharing across distinct model families.',
+    stat: 'Connect live bridge (npm run rt) for live p50/p99',
+  }
+  const hubPlate = b.plate('hub-plate', 0, 0, 0, 1.45, 1.25, mint, {
+    w: 0.04,
+    cols: 16,
+    rows: 16,
+    opacity: 0.72,
+    t: 0.5,
+    weights: weights?.layerGate(2),
+    explain: hub.explain,
+  })
+  b.label(hubPlate, 'functional-sr :8749', 'engram L1', -1, { color: mint, length: 28 })
+
+  const placements = [
+    {
+      id: 'voltron-1.3',
+      x: 0,
+      y: 3.35,
+      z: 0.2,
+      sheets: 7,
+      h: 1.95,
+      d: 1.35,
+      colA: mint,
+      colB: violet,
+      side: 1,
+    },
+    {
+      id: 'voltron-1.2',
+      x: -5.2,
+      y: 3.15,
+      z: -0.3,
+      sheets: 5,
+      h: 1.5,
+      d: 1.05,
+      colA: mint,
+      colB: cyan,
+      side: 1,
+    },
+    {
+      id: 'inkling-2',
+      x: 5.5,
+      y: 2.35,
+      z: 0.2,
+      sheets: 6,
+      h: 1.75,
+      d: 1.2,
+      colA: cyan,
+      colB: pink,
+      side: 1,
+      loop: true,
+    },
+    {
+      id: 'hobbylm-140m',
+      x: -7.5,
+      y: 0.2,
+      z: 0.1,
+      sheets: 4,
+      h: 1.2,
+      d: 0.9,
+      colA: mint,
+      colB: cyan,
+      side: -1,
+    },
+    {
+      id: 'zaya',
+      x: 7.4,
+      y: -0.5,
+      z: -0.2,
+      sheets: 4,
+      h: 1.35,
+      d: 1.0,
+      colA: gold,
+      colB: amber,
+      side: -1,
+      ghost: true,
+    },
+    {
+      id: 'qwen3.5-4b',
+      x: -5.4,
+      y: -3.1,
+      z: 0.2,
+      sheets: 5,
+      h: 1.55,
+      d: 1.15,
+      colA: blue,
+      colB: violet,
+      side: -1,
+    },
+    {
+      id: 'qwen3.8-27b',
+      x: 0,
+      y: -3.65,
+      z: 0.2,
+      sheets: 6,
+      h: 1.85,
+      d: 1.3,
+      colA: indigo,
+      colB: pink,
+      side: -1,
+    },
+    {
+      id: 'qwen4-35b',
+      x: 5.4,
+      y: -3.1,
+      z: 0.2,
+      sheets: 7,
+      h: 1.95,
+      d: 1.35,
+      colA: violet,
+      colB: pink,
+      side: -1,
+    },
+  ]
+
+  const anchors = new Map()
+  placements.forEach((pl, mIdx) => {
+    const m = fleetData.meta.models.find(x => x.id === pl.id)
+    if (!m) return
+    const selected = pl.id === selectedId
+    const stackPlates = []
+    const span = (pl.sheets - 1) * 0.24
+    for (let s = 0; s < pl.sheets; s++) {
+      const sx = pl.x - span / 2 + s * 0.24
+      const frac = s / Math.max(1, pl.sheets - 1)
+      const col = blend(pl.colA, pl.colB, frac)
+      const p = b.plate(
+        `model:${m.id}` + (s === Math.floor(pl.sheets / 2) ? '' : ':' + s),
+        sx,
+        pl.y,
+        pl.z,
+        pl.h,
+        pl.d,
+        col,
+        {
+          w: 0.032,
+          cols: 16,
+          rows: 24,
+          opacity: pl.ghost ? 0.34 : selected ? 0.98 : 0.82,
+          t: 0.2 + mIdx * 0.08,
+          weights:
+            m.id === 'voltron-1.3' ? weights?.layerSub(s * 3, 0) : weights?.derivedCrop(mIdx * 7 + s, 24, 16),
+          explain: {
+            eyebrow: `${m.status} · ${m.paramsB}B`,
+            meta: `${m.sizeGb} GB`,
+            title: m.name,
+            body: `${m.arch}. ${m.reuse}.`,
+            stat: m.speed,
+          },
+        },
+      )
+      stackPlates.push(p)
+    }
+    for (let s = 0; s < stackPlates.length - 1; s++) {
+      b.bundle(stackPlates[s], stackPlates[s + 1], 7, {
+        alpha: pl.ghost ? 0.1 : 0.22,
+        spread: 0.05,
+        cross: 0.25,
+        direct: true,
+        spark: 0.2,
+      })
+    }
+    if (pl.loop) {
+      b.loopArc(stackPlates[stackPlates.length - 1], stackPlates[0], pl.y + pl.h * 0.85, gold, 8)
+    }
+    const centerPlate = stackPlates[Math.floor(stackPlates.length / 2)]
+    anchors.set(m.id, centerPlate)
+    b.label(centerPlate, m.name, `${m.paramsB}B`, pl.side, {
+      color: selected ? mint : pl.colA,
+      length: 26,
+      id: `model:${m.id}`,
+    })
+
+    // Fine additive fiber-optic routing curve from functional-sr :8749 to this model stack
+    const strands = selected ? 10 : pl.ghost ? 3 : 6
+    for (let k = 0; k < strands; k++) {
+      const a = [0, 0, 0]
+      const d = [pl.x + (k - strands / 2) * 0.06, pl.y, pl.z]
+      const mx = pl.x * 0.5 + b.between(-0.4, 0.4)
+      const my = pl.y * 0.5 + b.between(-0.35, 0.35)
+      const mz = 0.75 + b.between(-0.25, 0.25)
+      b.wire(
+        hub,
+        centerPlate,
+        a,
+        [mx * 0.7, my * 0.7, mz],
+        [mx * 1.25, my * 1.25, mz * 0.8],
+        d,
+        mint,
+        pl.colA,
+        pl.ghost ? 0.1 : selected ? 0.36 : 0.2,
+        b.between(0.14, 0.3),
+        0.1,
+        0.9,
+        k % 2 === 0,
+      )
+    }
+  })
+
+  // Golden disagreement-escalation arc from Voltron-1.3-mini -> Inkling-2-Mini
+  const vAnchor = anchors.get('voltron-1.3')
+  const iAnchor = anchors.get('inkling-2')
+  if (vAnchor && iAnchor) {
+    for (let k = 0; k < 8; k++) {
+      const oz = (k - 3.5) * 0.1
+      b.wire(
+        vAnchor,
+        iAnchor,
+        [vAnchor.x + 0.8, vAnchor.y, oz],
+        [2.2, 4.35 + oz * 0.4, 0.9 + oz],
+        [4.1, 3.85 + oz * 0.4, 0.9 + oz],
+        [iAnchor.x - 0.6, iAnchor.y, oz],
+        gold,
+        amber,
+        0.34,
+        0.22 + k * 0.02,
+        0.2,
+        0.85,
+        true,
+      )
+    }
+  }
+
+  return {
+    nodes: b.nodes,
+    plates: b.plates,
+    cables: b.cables,
+    labels: b.labels,
+    dots: b.dots,
+    mode: 'model',
+    layer: 1,
+    layerCount: 0,
+    staticLayout: true,
+    hasCustomWeights: true,
+    fitScale: (w, h) => Math.max(8, Math.min((w - 70) / 18.8, (h - 60) / 10.6)),
+  }
+}
+
+const SLICE_FINISH = [690.1, 366.0, 333.0, 797.5, 796.3, 797.5]
+
+/**
+ * 5. GCP Spot TPU Swarm & 10,209-Item Dual Galaxies (inside the exact same 3-pass bloom Renderer!)
+ *    Luminous miniature Voltron weight-replica TPU slice banks + glowing Bend-2 KV fork + 10,209 real items!
+ */
+export function makeSwarmTraceGraph(
+  fleetData,
+  weights,
+  { frontierS = 797.5, benchFilter = -1, selectedItem = -1 } = {},
+) {
+  const b = makeBuilder(2026)
+  const { items, sectors, meta } = fleetData
+  const n = items.count
+  const pos = new Float32Array(n * 3)
+  const col = new Float32Array(n * 3)
+  const sz = new Float32Array(n)
+  const outAttr = new Float32Array(n)
+  const vis = new Float32Array(n)
+  const timeS = new Float32Array(n)
+
+  const seen = new Int32Array(meta.benches.length)
+  const totals = meta.benches.map(x => Math.max(1, x.n))
+  const tMax = meta.accounting.tMaxS
+  const pal = OUTCOME_META.map(o => new THREE.Color(o.color))
+
+  function halton2(k) {
+    let f = 0.5,
+      r = 0,
+      m = k + 1
+    while (m > 0) {
+      r += f * (m & 1)
+      m >>= 1
+      f *= 0.5
+    }
+    return r
+  }
+
+  const GALAXY_Y = -0.55
+  const GALAXY_X = 4.95
+  const GALAXY_R = 3.55
+
+  for (let i = 0; i < n; i++) {
+    const bi = items.bench[i]
+    const sl = items.slice[i]
+    const out = items.outcome[i]
+    const nt = items.tokens[i]
+    const sec = sectors[bi]
+    const rank = seen[bi]++
+    const u = (rank + 0.5) / totals[bi]
+    const theta = sec.start + (0.04 + 0.92 * halton2(rank)) * sec.span
+
+    const sliceEnd = SLICE_FINISH[sl] || tMax
+    const sliceStart = sl === 5 ? Math.max(0, sliceEnd - 70.5) : 0
+    const itemT = sliceStart + u * (sliceEnd - sliceStart)
+    timeS[i] = itemT
+
+    const tokNorm = Math.min(1, Math.max(0, Math.log2(1 + nt / 80) / Math.log2(1 + 16384 / 80)))
+    const q = Math.min(1, Math.max(0, 0.72 * tokNorm + 0.28 * (itemT / tMax)))
+    const rNorm = Math.sqrt(0.22 * 0.22 + q * (0.94 * 0.94 - 0.22 * 0.22))
+    const r = GALAXY_R * rNorm
+
+    const cx = sec.suite === 0 ? -GALAXY_X : GALAXY_X
+    pos[i * 3] = cx + Math.cos(theta) * r
+    pos[i * 3 + 1] = GALAXY_Y + Math.sin(theta) * r * 0.92
+    pos[i * 3 + 2] = out === 2 ? 0.35 : out === 1 ? 0.14 : -0.06
+
+    const c = pal[out] || pal[0]
+    col[i * 3] = c.r
+    col[i * 3 + 1] = c.g
+    col[i * 3 + 2] = c.b
+
+    const area = Math.log2(1 + nt / 120)
+    sz[i] = Math.max(2.6, Math.min(8.2, 2.2 * Math.sqrt(area)))
+    outAttr[i] = out
+    vis[i] = itemT <= frontierS + 0.001 && (benchFilter < 0 || bi === benchFilter) ? 1 : 0
+  }
+
+  const ptGeo = new THREE.BufferGeometry()
+  ptGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+  ptGeo.setAttribute('color', new THREE.BufferAttribute(col, 3))
+  ptGeo.setAttribute('aSize', new THREE.BufferAttribute(sz, 1))
+  ptGeo.setAttribute('aOutcome', new THREE.BufferAttribute(outAttr, 1))
+  ptGeo.setAttribute('aVis', new THREE.BufferAttribute(vis, 1))
+
+  const ptMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    vertexColors: true,
+    blending: THREE.NormalBlending,
+    uniforms: { uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) } },
+    vertexShader: /* glsl */ `
+      attribute float aSize;
+      attribute float aVis;
+      attribute float aOutcome;
+      varying vec3 vColor;
+      varying float vVis;
+      varying float vOutcome;
+      uniform float uPixelRatio;
+      void main() {
+        vColor = color;
+        vVis = aVis;
+        vOutcome = aOutcome;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = aVis > 0.01 ? max(2.2, aSize * uPixelRatio) : 0.0;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying vec3 vColor;
+      varying float vVis;
+      varying float vOutcome;
+      void main() {
+        if (vVis < 0.01) discard;
+        vec2 p = gl_PointCoord - 0.5;
+        float d = length(p) * 2.0;
+        if (d > 1.0) discard;
+        if (vOutcome < 0.5 || (vOutcome > 2.5 && vOutcome < 3.5)) {
+          float ring = exp(-14.0 * pow(d - 0.72, 2.0));
+          gl_FragColor = vec4(vColor, ring * 0.65 * vVis);
+        } else if (vOutcome > 3.5) {
+          float man = (abs(p.x) + abs(p.y)) * 2.0;
+          if (man > 1.0) discard;
+          float core = exp(-2.4 * man * man);
+          gl_FragColor = vec4(vColor * 1.15, core * 0.94 * vVis);
+        } else if (vOutcome > 1.5 && vOutcome < 2.5) {
+          float core = exp(-6.0 * d * d);
+          float rim = exp(-16.0 * pow(d - 0.74, 2.0));
+          vec3 c = mix(vColor, vec3(1.0), core * 0.85);
+          gl_FragColor = vec4(c, min(1.0, (core + rim * 0.85)) * vVis);
+        } else {
+          float core = exp(-3.5 * d * d);
+          float halo = 0.24 * exp(-0.85 * d * d);
+          gl_FragColor = vec4(vColor * (0.95 + core * 0.45), (core + halo) * vVis);
+        }
+      }
+    `,
+  })
+  const points = new THREE.Points(ptGeo, ptMat)
+  points.frustumCulled = false
+  points.renderOrder = 2
+
+  const extras = [points]
+
+  // Stationary coordinate rings for Left (Core 6-Bench) & Right (OE Medical 10)
+  for (const cx of [-GALAXY_X, GALAXY_X]) {
+    for (const r of [0.8, 3.36]) {
+      const pts = []
+      for (let a = 0; a <= 96; a++) {
+        const th = (a / 96) * Math.PI * 2
+        pts.push(new THREE.Vector3(cx + Math.cos(th) * r, GALAXY_Y + Math.sin(th) * r * 0.92, -0.25))
+      }
+      const ring = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints(pts),
+        new THREE.LineBasicMaterial({ color: 0x2e4361, transparent: true, opacity: 0.65 }),
+      )
+      extras.push(ring)
+    }
+  }
+
+  // Pick highlight ring
+  const pickRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.16, 0.24, 24),
+    new THREE.MeshBasicMaterial({ color: 0xffd580, side: THREE.DoubleSide }),
+  )
+  if (selectedItem >= 0 && vis[selectedItem] > 0) {
+    pickRing.position.set(pos[selectedItem * 3], pos[selectedItem * 3 + 1], pos[selectedItem * 3 + 2] + 0.15)
+    pickRing.userData.hidden = false
+    pickRing.visible = true
+  } else {
+    pickRing.userData.hidden = true
+    pickRing.visible = false
+  }
+  extras.push(pickRing)
+
+  // 6 Physical Spot TPU slices rendered as miniature LUMINOUS Voltron weight-replica banks (NOT matte cubes!)
+  const sliceX = [-6.8, -3.1, 1.35, 3.8, 6.25, 8.75]
+  const shortSlice = ['Core A', 'Core B', 'OE A Spot', 'OE B', 'OE C', 'OE Rec']
+  meta.slices.forEach((sl, idx) => {
+    const color = sl.status === 'preempted_checkpointed' ? amber : sl.status === 'recovered' ? blue : mint
+    const chips = sl.chips
+    let midPlate = null
+    for (let c = 0; c < chips; c++) {
+      const sx = sliceX[idx] + (c - (chips - 1) / 2) * 0.14
+      const p = b.plate(`slice-${idx}-${c}`, sx, 3.85, 0, 0.92, 0.68, color, {
+        w: 0.028,
+        cols: 12,
+        rows: 16,
+        opacity: sl.status === 'preempted_checkpointed' ? 0.82 : 0.94,
+        t: 0.1 + idx * 0.14,
+        weights: weights?.layerSub((idx * 3 + c) % 24, 0),
+        explain: {
+          eyebrow: `${sl.zone} · ${sl.acc}`,
+          meta: `$${sl.usd.toFixed(2)} Spot`,
+          title: sl.name,
+          body: `${sl.note}. Identical Voltron-1.3-mini BF16 replica (${sl.hash}).`,
+          stat: `${num(sl.items)} items · ${short(sl.tokens)} tok · peak ${num(sl.peakTokS)} tok/s`,
+        },
+      })
+      if (c === Math.floor(chips / 2)) midPlate = p
+    }
+    b.label(midPlate, shortSlice[idx], `${sl.chips}c`, 1, { color, length: 22 })
+
+    // Delicate additive fiber-optic trace beams down into the corresponding galaxy
+    const gx = sl.suite === 0 ? -GALAXY_X : GALAXY_X
+    for (let k = 0; k < 4; k++) {
+      const a = [sliceX[idx] + (k - 1.5) * 0.12, 3.35, 0]
+      const d = [gx + (k - 1.5) * 0.85, GALAXY_Y + 2.65, 0]
+      b.wire(
+        midPlate,
+        midPlate,
+        a,
+        [a[0], 2.5, 0.3],
+        [d[0], 2.3, 0.2],
+        d,
+        color,
+        color,
+        0.16,
+        0.2 + k * 0.04,
+        0,
+        1,
+        k === 1,
+      )
+    }
+  })
+
+  // Luminous Bend-2 Logical KV Prefix Fork centered between galaxies (cyan trunk -> 7 violet K branches + sparks)
+  const forkHub = b.token('bend2', -0.25, cyan, 0.5, GALAXY_Y, 0)
+  forkHub.explain = {
+    eyebrow: 'Logical KV Reuse',
+    meta: 'Bend-2 Prefix Fork',
+    title: 'Shared-Prefix KV Tree',
+    body: 'Reuses prompt KV blocks across K=16..128 parallel reasoning branches on-chip without duplicating prompt prefill.',
+    stat: 'Zero-copy prefix KV sharing inside Exact BF16 batch',
+  }
+  for (let k = 0; k < 9; k++) {
+    const yOff = (k - 4) * 0.24
+    b.wire(
+      forkHub,
+      forkHub,
+      [-0.25, GALAXY_Y, 0],
+      [0.15, GALAXY_Y + yOff * 0.45, 0.18],
+      [0.45, GALAXY_Y + yOff * 0.85, 0.12],
+      [0.85, GALAXY_Y + yOff, 0],
+      cyan,
+      violet,
+      0.42,
+      0.22 + (k % 3) * 0.05,
+      0.2,
+      0.8,
+      k % 2 === 0,
+    )
+  }
+  b.wire(
+    forkHub,
+    forkHub,
+    [-1.05, GALAXY_Y, 0],
+    [-0.75, GALAXY_Y, 0],
+    [-0.5, GALAXY_Y, 0],
+    [-0.25, GALAXY_Y, 0],
+    mint,
+    cyan,
+    0.65,
+    0.25,
+    0,
+    0.5,
+    true,
+  )
+  b.label(forkHub, 'Bend-2 KV Fork', 'K=16..128', -1, { color: violet, length: 34 })
+
+  // Galaxy anchor labels
+  const coreAnchor = {
+    id: 'core-anchor',
+    x: -GALAXY_X,
+    y: GALAXY_Y - GALAXY_R,
+    z: 0,
+    w: 0.1,
+    h: 0.1,
+    d: 0.1,
+    color: mint,
+  }
+  const oeAnchor = {
+    id: 'oe-anchor',
+    x: GALAXY_X,
+    y: GALAXY_Y - GALAXY_R,
+    z: 0,
+    w: 0.1,
+    h: 0.1,
+    d: 0.1,
+    color: cyan,
+  }
+  b.nodes.push(coreAnchor, oeAnchor)
+  b.label(coreAnchor, 'Core 6-Bench', '1,583 items · $0.88', -1, { color: mint, length: 18 })
+  b.label(oeAnchor, 'OpenEvidence Medical 10', '8,626 items · $1.89', -1, { color: cyan, length: 18 })
+
+  const graph = {
+    nodes: b.nodes,
+    plates: b.plates,
+    cables: b.cables,
+    labels: b.labels,
+    dots: b.dots,
+    extras,
+    mode: 'model',
+    layer: 1,
+    layerCount: 0,
+    staticLayout: true,
+    hasCustomWeights: true,
+    fitScale: (w, h) => Math.max(8, Math.min((w - 50) / 18.8, (h - 50) / 10.6)),
+    updateSwarm({ frontierS: nextF, benchFilter: nextB, selectedItem: nextSel }) {
+      let visible = 0
+      for (let i = 0; i < n; i++) {
+        const ok = timeS[i] <= nextF + 0.001 && (nextB < 0 || items.bench[i] === nextB)
+        vis[i] = ok ? 1 : 0
+        if (ok) visible++
+      }
+      ptGeo.attributes.aVis.needsUpdate = true
+      if (nextSel >= 0 && vis[nextSel] > 0) {
+        pickRing.position.set(pos[nextSel * 3], pos[nextSel * 3 + 1], pos[nextSel * 3 + 2] + 0.15)
+        pickRing.userData.hidden = false
+        pickRing.visible = true
+      } else {
+        pickRing.userData.hidden = true
+        pickRing.visible = false
+      }
+      return visible
+    },
+    pickPoint(mx, my, screenFn) {
+      let best = -1,
+        bestD = 16
+      for (let i = 0; i < n; i++) {
+        if (!vis[i]) continue
+        const p = screenFn(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2])
+        const d = Math.hypot(p.x - mx, p.y - my)
+        if (d < bestD) {
+          bestD = d
+          best = i
+        }
+      }
+      return best >= 0 ? `item:${best}` : null
+    },
+    draw2d(ctx, projectFn) {
+      const colors = OUTCOME_META.map(o => o.color)
+      ctx.globalCompositeOperation = 'source-over'
+      for (let i = 0; i < n; i++) {
+        if (!vis[i]) continue
+        const [x, y] = projectFn([pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]])
+        ctx.fillStyle = colors[items.outcome[i]] || colors[0]
+        const r = Math.max(1.2, sz[i] * 0.28)
+        ctx.fillRect(x - r, y - r, r * 2, r * 2)
+      }
+      ctx.globalCompositeOperation = 'lighter'
+    },
+  }
+  return graph
+}

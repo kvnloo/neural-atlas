@@ -86,6 +86,7 @@ export class CanvasRenderer {
     g.lineWidth = 0.78
     for (const graph of this.graphs) {
       if (!graph.visible) continue
+      if (graph.draw2d) graph.draw2d(g, point, this.w, this.h)
       for (const wire of graph.cables) {
         const { a, b, c, d, gain } = wire.pose
         const [x, y] = point(a),

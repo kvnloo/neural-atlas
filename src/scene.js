@@ -22,6 +22,9 @@ export class SceneView {
     this.camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 240)
     this.view = { ...home }
     this.aim = { ...home }
+    this.homePose = { ...home }
+    this.layerHomePose = { ...layerHome }
+    this.detailFactory = null
     this.points = new Map()
     this.variants = new Map()
     this.model = prepare(makeNetwork('model'))
@@ -68,12 +71,43 @@ export class SceneView {
     if (this.mode) this.updateCamera()
   }
   reset(jump = false) {
-    const end = this.mode === 'layer' ? layerHome : home
+    const end = this.mode === 'layer' ? this.layerHomePose : this.homePose
     if (this.motion) this.motion.to = { ...end }
     Object.assign(this.aim, end)
     if (jump || this.reduce) Object.assign(this.view, end)
     this.cameraDirty = this.dirty = true
     this.clearHover()
+  }
+  setGraph(modelGraph, { detailFactory = null, homePose = null, instant = true } = {}) {
+    this.variants.clear()
+    this.detailFactory = detailFactory
+    this.detail = null
+    this.motion = null
+    this.transfer = null
+    this.open = 0
+    this.solo = 0
+    this.isolated = false
+    this.focus = 1
+    this.clearHover()
+    this.model = prepare(modelGraph)
+    this.homePose = homePose ? { ...home, ...homePose } : { ...home }
+    this.renderer.load(this.model)
+    this.labels.mount(this.model)
+    if (this.model.hasCustomWeights) {
+      this.renderer.update(this.model, this.pass, 1)
+    } else if (this.pass) {
+      this.renderer.update(this.model, this.pass, this.layer || 1)
+    }
+    Object.assign(this.aim, this.homePose)
+    if (instant || this.reduce) Object.assign(this.view, this.homePose)
+    this.mode = 'model'
+    this.el.dataset.state = 'model'
+    this.invalidateLayout()
+  }
+  refreshWeights(subset = null) {
+    if (this.model?.hasCustomWeights) this.renderer.update(this.model, this.pass, this.focus, subset)
+    if (this.detail?.hasCustomWeights) this.renderer.update(this.detail, this.pass, this.focus)
+    this.dirty = true
   }
   setLabels(flag) {
     this.showLabels = flag
@@ -106,8 +140,13 @@ export class SceneView {
     this.el.dataset.state = end ? 'opening' : 'closing'
   }
   activate(layer) {
-    const key = layerKind(layer)
-    if (!this.variants.has(key)) this.variants.set(key, prepare(makeNetwork('layer', layer)))
+    if (this.model.staticLayout) return
+    const key = this.detailFactory ? 'custom-' + layer : layerKind(layer)
+    if (!this.variants.has(key))
+      this.variants.set(
+        key,
+        prepare(this.detailFactory ? this.detailFactory(layer) : makeNetwork('layer', layer)),
+      )
     const graph = this.variants.get(key)
     if (this.detail !== graph) {
       this.detail = graph
@@ -128,38 +167,46 @@ export class SceneView {
     this.pass = pass
     this.layer = layer
     const changed = []
-    for (const p of this.model.plates) {
-      if (!p.layer) continue
-      const selected = expertInput && p.layer === layer
-      if (p.expertInput !== selected) changed.push(p.layer)
-      p.expertInput = selected
+    if (!this.model.hasCustomWeights) {
+      for (const p of this.model.plates) {
+        if (!p.layer) continue
+        const selected = expertInput && p.layer === layer
+        if (p.expertInput !== selected) changed.push(p.layer)
+        p.expertInput = selected
+      }
+      if (nextToken || changed.length)
+        this.renderer.update(this.model, pass, layer, nextToken ? null : changed)
     }
-    if (nextToken || changed.length) this.renderer.update(this.model, pass, layer, nextToken ? null : changed)
-    if (nextToken) {
+    if (nextToken && !this.model.hasCustomWeights) {
       this.labels.token(pass)
       this.tip.refresh()
       this.cameraDirty = this.dirty = true
     }
     if (!previous) this.el.dataset.state = 'model'
+    if (this.model.staticLayout) {
+      this.mode = 'model'
+      this.dirty = true
+      return
+    }
     if (previous !== mode) {
       this.transfer = null
       if (mode === 'layer') {
         if (!this.motion) this.overview = { ...this.view }
         this.activate(layer)
-        this.travel(1, layerHome)
+        this.travel(1, this.layerHomePose)
       } else if (previous) {
-        this.travel(0, this.overview || home, 0.79)
+        this.travel(0, this.overview || this.homePose, 0.79)
       }
     } else if (mode === 'layer' && (nextToken || changedLayer)) {
       if (this.follow && this.open > 0.33 && !playing && !this.reduce) {
         // Selecting a neighboring sheet closes the previous block first.
         // The two pieces of motion meet in the exact same overview pose.
         this.transfer = { layer }
-        this.travel(0, home, 0.41)
+        this.travel(0, this.homePose, 0.41)
       } else {
         if (this.transfer) {
           this.transfer = null
-          this.travel(1, layerHome, 0.56)
+          this.travel(1, this.layerHomePose, 0.56)
         }
         this.activate(layer)
       }
@@ -218,11 +265,12 @@ export class SceneView {
   }
   updateCamera() {
     const { w, h, view: v, camera, open } = this
-    this.scale = fitScale(w, h, open, this.solo) * v.magnification
+    this.scale =
+      (this.model.fitScale ? this.model.fitScale(w, h) : fitScale(w, h, open, this.solo)) * v.magnification
     const width = w / this.scale,
       height = h / this.scale
     const focus = this.model.byId.get('layer-' + this.focus)
-    const track = focus.x * Math.sin(open * Math.PI) * 0.18
+    const track = focus && !this.model.staticLayout ? focus.x * Math.sin(open * Math.PI) * 0.18 : 0
     camera.left = -width / 2 - v.x / this.scale
     camera.right = width / 2 - v.x / this.scale
     camera.top = height / 2 + v.y / this.scale
@@ -275,6 +323,10 @@ export class SceneView {
   pick(x, y, touch = false) {
     if (!this.mode || !this.w || !this.h) return null
     const outer = this.model
+    if (outer.pickPoint) {
+      const pt = outer.pickPoint(x, y, (...p) => this.screen(...p))
+      if (pt) return pt
+    }
     if (outer.visible) {
       for (const node of outer.nodes) {
         if (node.layer || node.cover || node.pose.opacity < 0.1) continue
@@ -336,7 +388,7 @@ export class SceneView {
       }
       return
     }
-    if (forward && target && (this.mode === 'model' || target !== this.focus)) {
+    if (!this.model.staticLayout && forward && target && (this.mode === 'model' || target !== this.focus)) {
       if (amount >= 0.08) {
         if (gesture) gesture.latched = true
         this.inspect('layer-' + target)
@@ -505,8 +557,12 @@ export class SceneView {
       else if (e.key === 'Enter') {
         this.keyboardExploring = true
         this.inspect(this.hover || 'layer-' + current)
-      } else if (this.keyboardExploring && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
-        const next = clamp(current + (e.key === 'ArrowLeft' ? -1 : 1), 1, N)
+      } else if (
+        this.keyboardExploring &&
+        !this.model.staticLayout &&
+        (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+      ) {
+        const next = clamp(current + (e.key === 'ArrowLeft' ? -1 : 1), 1, this.model.layerCount || N)
         if (next !== this.layer && this.mode === 'layer' && this.isolated) this.inspect('layer-' + next)
         else this.showHover('layer-' + next, true)
       } else return

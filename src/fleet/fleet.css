@@ -1,0 +1,396 @@
+/* Native Neural Atlas extensions for Voltron-1.3-mini, Inkling-2-Mini, SLM Network & GCP Trace */
+.model-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 8px 2px 2px;
+  border-radius: 10px;
+  color: var(--white);
+}
+.model-picker:hover {
+  background: #141c2ab8;
+}
+.model-picker h1 {
+  margin: 0;
+}
+.model-picker svg.chev {
+  color: var(--muted);
+  margin-left: -2px;
+}
+.voltron-mark {
+  width: 1.05em;
+  height: 1.05em;
+  flex: none;
+  font-size: clamp(24px, 2.15vw, 36px);
+  filter: drop-shadow(0 0 10px #46f5de44);
+}
+.atlas-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 11px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: #101621d4;
+  color: var(--sub);
+  font: 500 12px var(--mono);
+  pointer-events: auto;
+}
+.atlas-chip:hover {
+  border-color: #465872;
+  color: var(--white);
+}
+.atlas-chip.active {
+  border-color: #2f756e;
+  background: #122a2e;
+  color: var(--teal);
+}
+.atlas-chip .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #64748b;
+}
+.atlas-chip[data-mode='telemetry'] {
+  border-color: #6b5324;
+  color: #f6cc7a;
+}
+.atlas-chip[data-mode='telemetry'] .dot {
+  background: #f59e0b;
+}
+.atlas-chip[data-mode='live'] {
+  border-color: #266c5c;
+  color: #6ff2cf;
+}
+.atlas-chip[data-mode='live'] .dot {
+  background: #34d399;
+}
+
+/* Native inspector cards matching upstream #inspector aesthetic */
+.atlas-kv {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 10px;
+  font-size: 12px;
+  margin-top: 6px;
+}
+.atlas-kv dt {
+  color: var(--muted);
+}
+.atlas-kv dd {
+  margin: 0;
+  text-align: right;
+  font-family: var(--mono);
+  color: var(--white);
+}
+.atlas-cart-list,
+.atlas-matrix-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 7px;
+}
+.atlas-row-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line-dim);
+  background: #0d131f;
+  color: var(--sub);
+  font:
+    500 12px Inter,
+    system-ui,
+    sans-serif;
+  text-align: left;
+}
+.atlas-row-btn:hover,
+.atlas-row-btn.active {
+  border-color: var(--teal);
+  color: var(--white);
+  background: #132830;
+}
+.atlas-row-btn .mono {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+.atlas-mat-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: #0b101b;
+  font-size: 11.5px;
+}
+.atlas-mat-row b {
+  color: var(--white);
+  margin-right: 6px;
+}
+.atlas-mat-row small {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 10.5px;
+}
+.inline-mini {
+  font:
+    500 11.5px Inter,
+    system-ui,
+    sans-serif;
+  color: var(--teal);
+  gap: 4px;
+}
+.atlas-prompt-form {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+.atlas-prompt-form input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: #090d15;
+  font: 400 12px var(--mono);
+}
+.atlas-ladder {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+}
+.atlas-ladder-row {
+  display: grid;
+  grid-template-columns: 74px 1fr 56px;
+  align-items: center;
+  gap: 6px;
+  font: 400 10.5px var(--mono);
+  color: var(--sub);
+}
+.atlas-ladder-track {
+  height: 6px;
+  border-radius: 999px;
+  background: #1a2334;
+  overflow: hidden;
+}
+.atlas-ladder-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--teal), var(--sky));
+}
+
+/* GCP Trace footer inside the exact upstream #player bar */
+#trace-player {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.trace-bar-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.trace-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 11px;
+  font: 400 11.5px var(--mono);
+  color: var(--sub);
+}
+.trace-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.trace-legend i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.trace-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.trace-scrubber {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: 500 11.5px var(--mono);
+  color: var(--sub);
+}
+.trace-scrubber input[type='range'] {
+  width: clamp(110px, 16vw, 220px);
+  accent-color: var(--teal);
+}
+.trace-bar-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.trace-eq {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--mono);
+  color: var(--sub);
+}
+.trace-eq-bar {
+  display: inline-flex;
+  width: 88px;
+  height: 7px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: #1c2434;
+}
+.trace-eq-item {
+  width: 94%;
+  background: var(--teal);
+}
+.trace-eq-closure {
+  width: 6%;
+  background: repeating-linear-gradient(-45deg, #ffd580, #ffd580 2px, #7a5a20 2px, #7a5a20 4px);
+}
+
+/* Parameters tab Voltron layer strip */
+.atlas-scale-layers {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 4px;
+  margin-top: 8px;
+}
+.atlas-lchip {
+  padding: 5px 0;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: #101723;
+  color: var(--sub);
+  font: 500 11px var(--mono);
+}
+.atlas-lchip[data-kind='conv'] {
+  border-color: #245c59;
+  color: #79f5e4;
+}
+.atlas-lchip[data-kind='sliding_attention'] {
+  border-color: #295280;
+  color: #84c5ff;
+}
+.atlas-lchip[data-kind='full_attention'] {
+  border-color: #5a438a;
+  color: #d6b6ff;
+}
+.atlas-lchip:hover {
+  border-color: var(--teal);
+  background: #172b36;
+}
+.atlas-group-row {
+  display: grid;
+  grid-template-columns: 10px 1fr auto auto;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: #0d131f;
+  font-size: 12.5px;
+}
+.atlas-group-row i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mass);
+}
+.atlas-group-row b {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.atlas-group-row small {
+  font-family: var(--mono);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+/* Optional Living Night liquid-glass treatment (toggleable inside Settings) */
+:root[data-theme='living-night'] {
+  --bg: #0c0c0a;
+  --panel: rgba(20, 19, 16, 0.78);
+  --line: rgba(215, 185, 134, 0.24);
+  --line-dim: rgba(215, 185, 134, 0.14);
+  --white: #ece8df;
+  --sub: #d3cbb9;
+  --muted: #9c9584;
+  --gold: #d7b986;
+}
+:root[data-theme='living-night'] #inspector,
+:root[data-theme='living-night'] #player {
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: inset 0 1px 0 rgba(236, 232, 223, 0.16);
+}
+
+/* Keep navbar and stage-top overflow-free down to 320px */
+@media (max-width: 780px) {
+  #app,
+  main,
+  #explorer,
+  .stage {
+    max-width: 100vw;
+    overflow-x: clip;
+  }
+  .stage-top {
+    flex-wrap: wrap;
+    gap: 8px;
+    max-width: 100%;
+  }
+  #model-title,
+  #layer-title {
+    max-width: 100%;
+  }
+  .top-actions {
+    flex-wrap: wrap;
+    max-width: 100%;
+    gap: 6px;
+  }
+  .model-stats {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+  }
+  .atlas-chip {
+    min-height: 29px;
+    padding: 0 8px;
+    font-size: 11px;
+  }
+}
+@media (max-width: 560px) {
+  .navbar nav {
+    gap: 2px;
+  }
+  .navbar nav button {
+    padding: 0 7px;
+    font-size: 12px;
+  }
+  .navbar nav button i,
+  .navbar nav button svg {
+    display: none;
+  }
+  .model-picker h1 {
+    font-size: 20px;
+  }
+  .atlas-scale-layers {
+    grid-template-columns: repeat(6, 1fr);
+  }
+}

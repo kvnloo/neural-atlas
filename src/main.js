@@ -1,6 +1,7 @@
 import { scaleView } from './scale.js'
 import { fillIcons, icon } from './icons.js'
 import { SceneView } from './scene.js'
+import { makeNetwork } from './network.js'
 import {
   clean,
   esc,
@@ -22,30 +23,388 @@ import {
   layerName,
 } from './model.js'
 import { wave, drawGrid, chanceRows } from './charts.js'
-
 import { attachMenus } from './menus.js'
 import { makeDialog } from './dialog.js'
 import { layerInspector } from './inspect.js'
+import { loadFleetData, OUTCOME_META } from './fleet/data.js'
+import { loadVoltronWeights } from './fleet/weights.js'
+import { createLiveBridge } from './fleet/live.js'
+import {
+  makeVoltronModelGraph,
+  makeVoltronLayerGraph,
+  makeInklingModelGraph,
+  makeSLMNetworkGraph,
+  makeSwarmTraceGraph,
+  voltronLayerLabel,
+} from './fleet/graphs.js'
+import {
+  MODEL_CATALOG,
+  voltronInspector,
+  inklingInspector,
+  networkInspector,
+  traceInspector,
+  renderVoltronScale,
+} from './fleet/panels.js'
 
 const $ = s => document.querySelector(s)
 const $$ = s => [...document.querySelectorAll(s)]
 fillIcons()
+
+const fleetData = loadFleetData()
+const voltronWeights = loadVoltronWeights()
+
 const state = {
+  activeModel: 'voltron', // 'voltron' | 'inkling' | 'network' | 'qwen4'
   example: 'fox',
-  view: 'model',
+  view: 'model', // 'model' | 'layer' | 'scale' | 'trace'
   playing: false,
   tick: (examples.fox.count - 1) * STAGES,
+  voltronTick: 3, // 0 = embed, 1..24 = layers, 25 = lm_head
+  voltronStage: 3,
   speed: 1,
   step: 'token',
   collapsed: false,
   plain: false,
   grid: false,
   cursor: 1,
+  cartridge: -1,
+  showAudio: false,
+  inklingUnrolled: false,
+  netModelId: 'voltron-1.3',
+  traceFrontier: 797.5,
+  traceBenchFilter: -1,
+  traceSelectedItem: -1,
 }
+
+let activeSwarmGraph = null
 const trace = () => examples[state.example]
 const scene = new SceneView($('#viewport'), selectPart)
 let pass, frame, stamp, lastInspectorLayer
 const read = () => ({ pass, frame, ex: trace(), layer: state.cursor, scene })
+const inspector = $('#inspector')
+
+const bridge = createLiveBridge(bs => {
+  updateLiveChip(bs)
+  if (state.activeModel === 'voltron' && bs.activeFrame >= 0 && bs.frames[bs.activeFrame]) {
+    applyLiveFrameToVoltron(bs.frames[bs.activeFrame])
+  }
+  if (state.activeModel !== 'qwen4' && state.view !== 'scale') renderCustomInspector()
+})
+
+function applyLiveFrameToVoltron(lf) {
+  if (!scene.model?.hasCustomWeights || state.activeModel !== 'voltron') return
+  if (lf.layers) {
+    for (const p of scene.model.plates) {
+      if (p.layer && lf.layers[p.layer - 1]?.sample) {
+        p.weights = Float32Array.from(lf.layers[p.layer - 1].sample)
+      }
+    }
+    scene.refreshWeights()
+  }
+  const topPred = lf.top?.[0]?.token || '…'
+  scene.labels.token(null, lf.token || 'token', topPred)
+}
+
+function updateLiveChip(bs) {
+  const chip = $('#live-connect')
+  const txt = $('#live-connect-text')
+  if (!chip || !txt) return
+  chip.dataset.mode = bs.mode
+  if (bs.mode === 'offline') txt.textContent = 'Offline · :8749'
+  else if (bs.mode === 'connecting') txt.textContent = 'Connecting…'
+  else if (bs.mode === 'live') txt.textContent = 'Live · Voltron RT'
+  else if (bs.mode === 'telemetry') {
+    txt.textContent = bs.status?.mlx_admitted ? 'Telemetry · MLX ready' : 'Telemetry · MLX shed'
+  }
+}
+
+function updateTitleChrome() {
+  const isTrace = state.view === 'trace'
+  const cat = MODEL_CATALOG.find(m => m.id === state.activeModel) || MODEL_CATALOG[0]
+  $('#active-model-name').textContent = isTrace ? 'GCP Spot TPU Swarm' : cat.name
+  $('#voltron-logo').hidden = !isTrace && state.activeModel === 'qwen4'
+  $('#qwen-logo').hidden = isTrace || state.activeModel !== 'qwen4'
+  $('#active-model-stats').innerHTML = isTrace
+    ? '<span><b>10,209</b> real items</span><i></i><span><b>18.76M</b> tokens</span><i></i><span><b>$2.76</b> Spot TPU</span><i></i><span><b>216k</b> tok/s peak<span class="optional"> (engine)</span></span>'
+    : cat.statsHtml
+
+  const isVoltronModel = state.view === 'model' && state.activeModel === 'voltron'
+  const isInklingModel = state.view === 'model' && state.activeModel === 'inkling'
+  const isLayer = state.view === 'layer'
+
+  $('#lora-btn').hidden = !isVoltronModel
+  $('#audio-btn').hidden = !isVoltronModel
+  $('#inkling-mode-btn').hidden = !isInklingModel
+  $('#live-connect').hidden = state.activeModel === 'qwen4' && !isTrace
+  $('#layers-menu').hidden = !isLayer
+
+  const cartName =
+    state.cartridge >= 0 && fleetData.meta.cartridges[state.cartridge]
+      ? fleetData.meta.cartridges[state.cartridge].name.split(' ')[0] + ' ΔW'
+      : 'LoRA'
+  $('#lora-btn-label').textContent = cartName
+  $('#audio-btn').classList.toggle('active', state.showAudio)
+  $('#audio-btn').setAttribute('aria-pressed', String(state.showAudio))
+  $('#inkling-mode-btn').textContent = state.inklingUnrolled ? '24 Physical' : '48 Unrolled'
+  $('#inkling-mode-btn').classList.toggle('active', state.inklingUnrolled)
+
+  // Show/hide trace player vs standard playback inside #player
+  const traceFooter = $('#trace-player')
+  traceFooter.hidden = !isTrace
+  for (const sel of ['.sequence', '.timeline', '.transport']) {
+    const el = $('#player ' + sel)
+    if (el) el.hidden = isTrace
+  }
+  if (isTrace) {
+    $('#trace-legend').innerHTML = OUTCOME_META.map(
+      o => `<span><i style="background:${o.color}"></i>${o.label}</span>`,
+    ).join('')
+  }
+}
+
+function mountActiveGraph({ keepLayer = false } = {}) {
+  activeSwarmGraph = null
+  if (state.view === 'trace') {
+    const g = makeSwarmTraceGraph(fleetData, voltronWeights, {
+      frontierS: state.traceFrontier,
+      benchFilter: state.traceBenchFilter,
+      selectedItem: state.traceSelectedItem,
+    })
+    activeSwarmGraph = g
+    scene.setGraph(g, { homePose: { yaw: 0, pitch: 0.02, magnification: 1, x: 0, y: 0 }, instant: true })
+    return
+  }
+
+  if (state.activeModel === 'voltron') {
+    const g = makeVoltronModelGraph(fleetData, voltronWeights, {
+      cartridge: state.cartridge,
+      showAudio: state.showAudio,
+    })
+    scene.setGraph(g, {
+      detailFactory: l => makeVoltronLayerGraph(fleetData, voltronWeights, l),
+      homePose: { yaw: 0.5, pitch: 0.265, magnification: 1, x: 0, y: 0 },
+      instant: true,
+    })
+    const lf = bridge.state.activeFrame >= 0 ? bridge.state.frames[bridge.state.activeFrame] : null
+    scene.labels.token(null, lf?.token || 'fox', lf?.top?.[0]?.token || 'jumps')
+    if (keepLayer && state.view === 'layer') {
+      const l = clamp(state.voltronStage, 1, 24)
+      scene.set('layer', pass, l, false, false, trace())
+    }
+    return
+  }
+
+  if (state.activeModel === 'inkling') {
+    const g = makeInklingModelGraph(fleetData, voltronWeights, { unrolled: state.inklingUnrolled })
+    scene.setGraph(g, {
+      homePose: { yaw: 0.44, pitch: 0.25, magnification: 1, x: 0, y: 0 },
+      instant: true,
+    })
+    scene.labels.token(null, 'prompt', 'pass ×3')
+    return
+  }
+
+  if (state.activeModel === 'network') {
+    const g = makeSLMNetworkGraph(fleetData, voltronWeights, state.netModelId)
+    scene.setGraph(g, {
+      homePose: { yaw: 0.1, pitch: 0.16, magnification: 1, x: 0, y: 0 },
+      instant: true,
+    })
+    return
+  }
+
+  // Qwen4-35B-A3B upstream 40-layer recorded reference
+  scene.setGraph(makeNetwork('model'), {
+    detailFactory: null,
+    homePose: { yaw: 0.5, pitch: 0.265, magnification: 1, x: 0, y: 0 },
+    instant: true,
+  })
+}
+
+function updateVoltronPlayer() {
+  const stage = clamp(Math.round(state.voltronTick), 0, 25)
+  state.voltronStage = stage
+  const v = fleetData.meta.voltron
+  const l = clamp(stage, 1, 24)
+  const scrub = $('#scrub')
+  scrub.max = 25
+  scrub.value = stage
+  $('.timeline').style.setProperty('--pct', (stage / 25) * 100 + '%')
+
+  const name =
+    stage === 0
+      ? 'Token embedding'
+      : stage === 25
+        ? 'LM head readout'
+        : `L${two(stage)} · ${voltronLayerLabel(v.layerTypes[stage - 1])}`
+  $('#now-text').textContent = name
+  const dotCol =
+    stage === 0
+      ? 'var(--teal)'
+      : stage === 25
+        ? 'var(--gold)'
+        : v.layerTypes[stage - 1] === 'full_attention'
+          ? 'var(--violet)'
+          : v.layerTypes[stage - 1] === 'sliding_attention'
+            ? 'var(--sky)'
+            : 'var(--teal)'
+  $('#now-dot').style.background = dotCol
+
+  // Sequence strip shows clickable Voltron layer chips (Embed, L01..L24, LM head)
+  const sentence = $('#sentence')
+  sentence.classList.remove('plain')
+  const chips = [
+    `<button class="token" data-vstage="0" ${stage === 0 ? 'aria-current="true"' : ''}>Embed</button>`,
+    ...v.layerTypes.map(
+      (k, i) =>
+        `<button class="token ${k === 'full_attention' ? 'gen' : ''}" data-vstage="${i + 1}" ${stage === i + 1 ? 'aria-current="true"' : ''}>L${two(i + 1)}</button>`,
+    ),
+    `<button class="token gen" data-vstage="25" ${stage === 25 ? 'aria-current="true"' : ''}>LM head</button>`,
+  ]
+  sentence.innerHTML = chips.join('')
+  revealToken()
+  $('#token-count').textContent = `${stage + 1} / 26`
+  const recBtn = $('.recording button span')
+  if (recBtn) {
+    recBtn.textContent =
+      bridge.state.mode === 'live'
+        ? 'Live Voltron MLX'
+        : bridge.state.mode === 'telemetry'
+          ? 'Live :8749 telemetry'
+          : 'Real BF16 checkpoint'
+  }
+  $('#marks').innerHTML = [0, 3, 7, 11, 15, 19, 23, 25]
+    .map(idx => `<i style="left:${(100 * idx) / 25}%" class="${idx <= stage ? 'before' : ''}"></i>`)
+    .join('')
+
+  scene.current = stage > 0 && stage < 25 ? stage : 0
+  if (state.view === 'model' && state.activeModel === 'voltron') scene.mark(scene.current)
+  scene.phase = stage === 0 ? 0.02 : stage === 25 ? 0.98 : 0.08 + ((stage - 1) / 23) * 0.84
+  scene.dirty = true
+
+  $('#layer-name').textContent = `Layer ${two(l)} · ${voltronLayerLabel(v.layerTypes[l - 1])}`
+  $('#layer-stats').innerHTML =
+    v.layerTypes[l - 1] === 'conv'
+      ? '<span><b>ShortConv</b> k=7</span><i></i><span><b>2,048</b> hidden · <b>7,680</b> SwiGLU</span><i></i><span>Real BF16 weights</span>'
+      : `<span><b>16Q / 4KV</b> GQA · head_dim 128</span><i></i><span>${v.layerTypes[l - 1] === 'full_attention' ? '<b>Full Attn</b> (C2C KV bridge)' : '<b>Sliding</b> w=256'}</span><i></i><span><b>7,680</b> SwiGLU</span>`
+
+  $('[data-action=back]').disabled = stage <= 0
+  $('[data-action=next]').disabled = stage >= 25
+}
+
+function renderCustomInspector() {
+  if (state.collapsed) return
+  if (state.view === 'trace') {
+    inspector.innerHTML = traceInspector({
+      fleetData,
+      selectedItem: state.traceSelectedItem,
+      benchFilter: state.traceBenchFilter,
+    })
+  } else if (state.activeModel === 'voltron') {
+    inspector.innerHTML = voltronInspector({
+      fleetData,
+      weights: voltronWeights,
+      stage: state.voltronStage,
+      cursor: clamp(state.voltronStage, 1, 24),
+      mode: state.view === 'layer' ? 'layer' : 'model',
+      cartridge: state.cartridge,
+      showAudio: state.showAudio,
+      live: bridge.state,
+    })
+  } else if (state.activeModel === 'inkling') {
+    inspector.innerHTML = inklingInspector({
+      fleetData,
+      unrolled: state.inklingUnrolled,
+    })
+  } else if (state.activeModel === 'network') {
+    inspector.innerHTML = networkInspector({
+      fleetData,
+      selectedModelId: state.netModelId,
+      live: bridge.state,
+    })
+  }
+  bindInspectorEvents()
+}
+
+function bindInspectorEvents() {
+  const form = inspector.querySelector('#voltron-rt-form')
+  if (form) {
+    form.addEventListener('submit', e => {
+      e.preventDefault()
+      const val = inspector.querySelector('#voltron-rt-prompt')?.value?.trim()
+      if (val) bridge.streamPrompt(val, 12)
+    })
+  }
+}
+
+function switchModel(modelId, { targetView = 'model' } = {}) {
+  if (!MODEL_CATALOG.some(m => m.id === modelId)) return
+  playing(false)
+  state.activeModel = modelId
+  if (targetView === 'layer' && (modelId === 'inkling' || modelId === 'network')) {
+    state.view = 'model'
+  } else {
+    state.view = targetView
+  }
+  syncNavCurrent()
+  updateTitleChrome()
+  if (state.view === 'scale') {
+    $('#explorer').hidden = true
+    $('#parameters').hidden = false
+    $('#player').hidden = true
+    $('#app').classList.add('scale-view')
+    renderActiveScale()
+    return
+  }
+  $('#explorer').hidden = false
+  $('#parameters').hidden = true
+  $('#player').hidden = false
+  $('#app').classList.remove('scale-view')
+  $('#explorer').classList.toggle('is-layer', state.view === 'layer')
+  $('#model-title').hidden = state.view === 'layer'
+  $('#layer-title').hidden = state.view !== 'layer'
+  $('#layer-alone').hidden = state.view !== 'layer'
+  mountActiveGraph({ keepLayer: state.view === 'layer' })
+  if (modelId === 'qwen4') {
+    update(true)
+  } else {
+    updateVoltronPlayer()
+    renderCustomInspector()
+  }
+  scene.resize()
+}
+
+function setVoltronStage(stage, openLayer = false) {
+  state.voltronTick = clamp(stage, 0, 25)
+  state.voltronStage = Math.round(state.voltronTick)
+  updateVoltronPlayer()
+  if (openLayer && state.voltronStage >= 1 && state.voltronStage <= 24) {
+    if (state.view !== 'layer') {
+      changeView('layer')
+      return
+    }
+    scene.set('layer', pass, state.voltronStage, false, false, trace())
+  } else if (state.view === 'layer' && state.voltronStage >= 1 && state.voltronStage <= 24) {
+    scene.set('layer', pass, state.voltronStage, false, false, trace())
+  }
+  renderCustomInspector()
+}
+
+function renderActiveScale() {
+  if (state.activeModel === 'qwen4') {
+    renderQwenScale()
+  } else {
+    renderVoltronScale($('#parameters'), fleetData, state.activeModel, {
+      onSelectLayer: l => {
+        state.activeModel = 'voltron'
+        state.voltronTick = l
+        state.voltronStage = l
+        switchModel('voltron', { targetView: 'layer' })
+      },
+    })
+  }
+}
+
 const menus = attachMenus({
   state,
   playing,
@@ -56,9 +415,18 @@ const menus = attachMenus({
   join: () => {
     if (!state.plain) act('format')
   },
+  fleetData,
+  onModel: id => switchModel(id, { targetView: 'model' }),
+  onLora: idx => {
+    state.cartridge = idx
+    updateTitleChrome()
+    mountActiveGraph()
+    renderCustomInspector()
+  },
+  onVoltronStage: st => setVoltronStage(st, state.view === 'layer' && st >= 1 && st <= 24),
 })
+
 const dialog = makeDialog({ scene, playing, seek, read, navigate: changeView, choose })
-const inspector = $('#inspector')
 
 function tokenInspector() {
   const context = frame.index < trace().count
@@ -103,6 +471,8 @@ function updateSentence() {
   sentence.innerHTML = content
   revealToken()
   $('#token-count').textContent = `${frame.index + 1} / ${ex.steps.length}`
+  const recBtn = $('.recording button span')
+  if (recBtn) recBtn.textContent = 'Recorded inference'
   $('#marks').innerHTML = ex.steps
     .map(
       (_, i) =>
@@ -135,7 +505,11 @@ function update(force = false) {
   if (changed) {
     pass = readPass(state.example, frame.index)
     stamp = state.example
-    updateSentence()
+    if (state.activeModel === 'qwen4') updateSentence()
+  }
+  if (state.activeModel !== 'qwen4') {
+    if (state.view !== 'scale' && state.view !== 'trace') updateVoltronPlayer()
+    return
   }
   const atLayer = frame.stage > 0 && frame.stage < FINAL
   state.cursor = frame.layer
@@ -154,7 +528,7 @@ function update(force = false) {
     $('#now-dot').style.background = ['var(--teal)', 'var(--sky)', 'var(--violet)', 'var(--gold)'][
       ['embed', 'attention', 'moe', 'output'].indexOf(frame.kind)
     ]
-    if (state.view !== 'scale') {
+    if (state.view !== 'scale' && state.view !== 'trace') {
       scene.set(state.view, pass, state.cursor, frame.kind === 'moe', state.playing, ex)
       if (!state.collapsed) {
         if (
@@ -210,31 +584,48 @@ function update(force = false) {
           ? 1
           : local
 }
+
 function reflectPlayback() {
-  const label = state.playing ? 'Pause' : state.tick >= maxTick(trace()) ? 'Replay' : 'Play'
+  const atEnd = state.activeModel === 'qwen4' ? state.tick >= maxTick(trace()) : state.voltronTick >= 25
+  const label = state.playing ? 'Pause' : atEnd ? 'Replay' : 'Play'
   const node = $('.play')
   if (node.getAttribute('aria-label') === label) return
   node.innerHTML = icon(label === 'Replay' ? 'RefreshCw' : label, 20)
   node.setAttribute('aria-label', label)
   node.title = label + ' (Space)'
 }
+
 function playing(flag) {
   state.playing = flag
   reflectPlayback()
   scene.dirty = true
 }
+
 function seek(tick) {
   playing(false)
+  if (state.activeModel !== 'qwen4') {
+    setVoltronStage(tick)
+    return
+  }
   state.tick = clamp(tick, 0, maxTick(trace()))
   update(true)
 }
+
 function choose(key) {
+  if (state.activeModel !== 'qwen4') {
+    switchModel('qwen4')
+  }
   if (key === 'custom') stamp = null
   state.example = key
   state.cursor = 1
   seek((trace().count - 1) * STAGES + (state.view === 'layer' ? 1 : 0))
 }
+
 function stepBy(dir, unit = state.step) {
+  if (state.activeModel !== 'qwen4') {
+    setVoltronStage(state.voltronStage + dir)
+    return
+  }
   const dest = advance(state.tick, trace(), unit, dir)
   if (
     ['token', 'word'].includes(unit) &&
@@ -245,8 +636,55 @@ function stepBy(dir, unit = state.step) {
     return seek(dest + frame.stage)
   seek(dest)
 }
+
 function selectPart(id) {
   playing(false)
+  if (state.view === 'trace') {
+    if (id.startsWith('item:')) {
+      state.traceSelectedItem = +id.slice(5)
+      activeSwarmGraph?.updateSwarm({
+        frontierS: state.traceFrontier,
+        benchFilter: state.traceBenchFilter,
+        selectedItem: state.traceSelectedItem,
+      })
+      scene.dirty = true
+      renderCustomInspector()
+    }
+    return
+  }
+  if (state.activeModel === 'network') {
+    if (id.startsWith('model:')) {
+      const mid = id.split(':')[1]
+      state.netModelId = mid
+      mountActiveGraph()
+      renderCustomInspector()
+    }
+    return
+  }
+  if (state.activeModel === 'voltron') {
+    if (id === 'overview') {
+      changeView('model')
+    } else if (id.startsWith('layer-')) {
+      const n = +id.slice(6)
+      state.voltronTick = n
+      state.voltronStage = n
+      if (state.view !== 'layer') changeView('layer')
+      else setVoltronStage(n, true)
+    } else if (id === 'stack') {
+      if (state.voltronStage < 1 || state.voltronStage > 24) state.voltronStage = 3
+      changeView('layer')
+    } else if (id === 'embed') {
+      setVoltronStage(0)
+    } else if (id === 'output') {
+      setVoltronStage(25)
+    }
+    return
+  }
+  if (state.activeModel === 'inkling') {
+    return
+  }
+
+  // Upstream Qwen4 picking
   if (id === 'overview') {
     changeView('model')
   } else if (id.startsWith('layer-')) {
@@ -280,46 +718,79 @@ function selectPart(id) {
     dialog.open(id)
   }
 }
-function changeView(view) {
-  const previous = state.view
-  state.view = view
-  playing(false)
+
+function syncNavCurrent() {
   for (const button of $$('[data-view]')) {
-    if (button.dataset.view === view) button.setAttribute('aria-current', 'page')
+    if (button.dataset.view === state.view) button.setAttribute('aria-current', 'page')
     else button.removeAttribute('aria-current')
   }
-  const scale = view === 'scale',
-    layer = view === 'layer'
+}
+
+function changeView(view) {
+  const previous = state.view
+  if (view === 'layer' && (state.activeModel === 'inkling' || state.activeModel === 'network')) {
+    state.activeModel = 'voltron'
+  }
+  state.view = view
+  playing(false)
+  syncNavCurrent()
+  updateTitleChrome()
+
+  const scale = view === 'scale'
+  const layer = view === 'layer'
+  const isTrace = view === 'trace'
+
   $('#explorer').hidden = scale
   $('#parameters').hidden = !scale
   $('#player').hidden = scale
   $('#app').classList.toggle('scale-view', scale)
   $('#explorer').classList.toggle('is-layer', layer)
-  if (scale) renderScale()
+
+  if (scale) {
+    renderActiveScale()
+    scene.clearHover()
+    return
+  }
+
   $('#model-title').hidden = layer
   $('#layer-title').hidden = !layer
   $('#layers-menu').hidden = !layer
   $('#layer-alone').hidden = !layer
   scene.clearHover()
-  if (state.view !== 'scale') revealToken()
-  if (layer && (frame.stage === 0 || frame.stage === FINAL))
-    state.tick = frame.index * STAGES + A(state.cursor)
-  update(true)
-  scene.resize()
-  if (!scene.reduce && previous !== view && previous !== 'scale' && !scale) {
-    for (const target of [layer ? $('#layer-title') : $('#model-title'), inspector]) {
-      target.animate(
-        [
-          { opacity: 0.48, transform: 'translateY(5px)' },
-          { opacity: 1, transform: 'translateY(0)' },
-        ],
-        { duration: 290, easing: 'cubic-bezier(.2,.75,.24,1)' },
-      )
-    }
+
+  if (isTrace) {
+    mountActiveGraph()
+    renderCustomInspector()
+    scene.resize()
+    return
   }
+
+  if (previous === 'trace') {
+    mountActiveGraph({ keepLayer: layer })
+  }
+
+  if (state.activeModel === 'qwen4') {
+    if (layer && (frame.stage === 0 || frame.stage === FINAL))
+      state.tick = frame.index * STAGES + A(state.cursor)
+    update(true)
+  } else if (state.activeModel === 'voltron') {
+    if (layer && (state.voltronStage < 1 || state.voltronStage > 24)) {
+      state.voltronTick = 3
+      state.voltronStage = 3
+    }
+    scene.set(layer ? 'layer' : 'model', pass, clamp(state.voltronStage, 1, 24), false, false, trace())
+    updateVoltronPlayer()
+    renderCustomInspector()
+  } else {
+    renderCustomInspector()
+  }
+
+  revealToken()
+  scene.resize()
 }
 
-const renderScale = scaleView($('#parameters'), { read, seek, navigate: changeView, open: dialog.open })
+const renderQwenScale = scaleView($('#parameters'), { read, seek, navigate: changeView, open: dialog.open })
+
 function fullscreenState() {
   const full = !!document.fullscreenElement || document.body.classList.contains('focus-mode')
   const btn = $('[data-action=fullscreen]')
@@ -339,6 +810,7 @@ async function fullscreen() {
   }
   fullscreenState()
 }
+
 function act(action) {
   switch (action) {
     case 'isolate':
@@ -355,13 +827,17 @@ function act(action) {
       scene.reset()
       break
     case 'play':
-      if (state.tick >= maxTick(trace())) seek(0)
+      if (state.activeModel === 'qwen4') {
+        if (state.tick >= maxTick(trace())) seek(0)
+      } else {
+        if (state.voltronTick >= 25) setVoltronStage(0)
+      }
       playing(!state.playing)
       break
     case 'grid': {
       state.grid = !state.grid
       update(true)
-      inspector.querySelector('[data-action=grid]').focus({ preventScroll: true })
+      inspector.querySelector('[data-action=grid]')?.focus({ preventScroll: true })
       break
     }
     case 'format': {
@@ -371,11 +847,12 @@ function act(action) {
       format.title = state.plain ? 'Show individual tokens' : 'Show joined text'
       format.setAttribute('aria-label', format.title)
       format.setAttribute('aria-pressed', state.plain)
-      updateSentence()
+      if (state.activeModel === 'qwen4') updateSentence()
       break
     }
     case 'restart':
-      seek(0)
+      if (state.activeModel === 'qwen4') seek(0)
+      else setVoltronStage(0)
       break
     case 'back':
     case 'next':
@@ -383,7 +860,11 @@ function act(action) {
       break
     case 'prevLayer':
     case 'nextLayer':
-      seek(frame.index * STAGES + A(state.cursor + (action === 'nextLayer' ? 1 : -1)))
+      if (state.activeModel === 'voltron') {
+        setVoltronStage(clamp(state.voltronStage + (action === 'nextLayer' ? 1 : -1), 1, 24), true)
+      } else {
+        seek(frame.index * STAGES + A(state.cursor + (action === 'nextLayer' ? 1 : -1)))
+      }
       break
     case 'fullscreen':
       fullscreen()
@@ -406,20 +887,103 @@ function act(action) {
       $('#show-panel').hidden = !state.collapsed
       inspector.hidden = state.collapsed
       $('#explorer').classList.toggle('wide', state.collapsed)
-      update(true)
+      if (state.activeModel === 'qwen4') update(true)
+      else renderCustomInspector()
+      scene.resize()
       break
   }
 }
+
 document.addEventListener('click', e => {
   const button = e.target.closest('button')
   if (!button) return
+  if (button.id === 'live-connect') {
+    if (bridge.state.mode === 'offline') bridge.connect()
+    else bridge.disconnect()
+    return
+  }
+  if (button.hasAttribute('data-toggle-audio')) {
+    state.showAudio = !state.showAudio
+    updateTitleChrome()
+    mountActiveGraph()
+    renderCustomInspector()
+    return
+  }
+  if (button.hasAttribute('data-toggle-inkling')) {
+    state.inklingUnrolled = !state.inklingUnrolled
+    updateTitleChrome()
+    mountActiveGraph()
+    renderCustomInspector()
+    return
+  }
+  if (button.dataset.inklingMode) {
+    state.inklingUnrolled = button.dataset.inklingMode === 'unrolled'
+    updateTitleChrome()
+    mountActiveGraph()
+    renderCustomInspector()
+    return
+  }
+  if (button.dataset.cart != null) {
+    const idx = +button.dataset.cart
+    state.cartridge = state.cartridge === idx ? -1 : idx
+    updateTitleChrome()
+    mountActiveGraph()
+    renderCustomInspector()
+    return
+  }
+  if (button.dataset.atlasUnfold != null) {
+    state.voltronStage = clamp(+button.dataset.atlasUnfold, 1, 24)
+    state.voltronTick = state.voltronStage
+    changeView('layer')
+    return
+  }
+  if (button.dataset.vstage != null) {
+    setVoltronStage(+button.dataset.vstage, state.view === 'layer')
+    return
+  }
+  if (button.dataset.netModel) {
+    state.netModelId = button.dataset.netModel
+    mountActiveGraph()
+    renderCustomInspector()
+    return
+  }
+  if (button.dataset.switchModel) {
+    switchModel(button.dataset.switchModel, { targetView: 'model' })
+    return
+  }
+  if (button.dataset.traceBf != null) {
+    state.traceBenchFilter = +button.dataset.traceBf
+    $$('#trace-player [data-trace-bf]').forEach(b =>
+      b.classList.toggle('active', +b.dataset.traceBf === state.traceBenchFilter),
+    )
+    activeSwarmGraph?.updateSwarm({
+      frontierS: state.traceFrontier,
+      benchFilter: state.traceBenchFilter,
+      selectedItem: state.traceSelectedItem,
+    })
+    scene.dirty = true
+    renderCustomInspector()
+    return
+  }
+
   const { action, view, token, popup } = button.dataset
   if (popup) return menus.open(button)
   if (action) act(action)
   if (view) changeView(view)
   if (token != null) seek(+token * STAGES + (state.view === 'layer' ? frame.stage : 0))
 })
+
 $('#scrub').addEventListener('input', e => seek(+e.target.value))
+$('#trace-scrub').addEventListener('input', e => {
+  state.traceFrontier = +e.target.value
+  $('#trace-t').textContent = state.traceFrontier.toFixed(1) + 's'
+  activeSwarmGraph?.updateSwarm({
+    frontierS: state.traceFrontier,
+    benchFilter: state.traceBenchFilter,
+    selectedItem: state.traceSelectedItem,
+  })
+  scene.dirty = true
+})
 
 document.addEventListener('keydown', e => {
   if (dialog.isOpen() || !$('#popover').hidden || e.metaKey || e.altKey || e.ctrlKey) return
@@ -461,23 +1025,57 @@ document.addEventListener('keydown', e => {
     changeView('model')
   else if (key === 'l') scene.setLabels(!scene.showLabels)
   else if (key === 'escape' && document.body.classList.contains('focus-mode')) fullscreen()
-  else if (key === 'end') seek(maxTick(trace()))
+  else if (key === 'end') seek(state.activeModel === 'qwen4' ? maxTick(trace()) : 25)
   else return
   e.preventDefault()
 })
+
 let prev = performance.now()
 function loop(now) {
   const dt = Math.min(0.12, (now - prev) / 1000)
   prev = now
   if (state.view !== 'scale' && !dialog.isOpen()) {
     if (state.playing) {
-      state.tick = Math.min(maxTick(trace()), state.tick + (dt * state.speed * STAGES) / 4.6)
-      if (state.tick >= maxTick(trace())) playing(false)
-      update()
+      if (state.activeModel === 'qwen4') {
+        state.tick = Math.min(maxTick(trace()), state.tick + (dt * state.speed * STAGES) / 4.6)
+        if (state.tick >= maxTick(trace())) playing(false)
+        update()
+      } else if (state.activeModel === 'voltron') {
+        const before = Math.round(state.voltronTick)
+        state.voltronTick = Math.min(25, state.voltronTick + dt * state.speed * 4.5)
+        if (state.voltronTick >= 25) playing(false)
+        if (Math.round(state.voltronTick) !== before) {
+          updateVoltronPlayer()
+          renderCustomInspector()
+        } else {
+          scene.phase = 0.02 + (state.voltronTick / 25) * 0.96
+          scene.dirty = true
+        }
+      }
     }
     scene.tick(dt, now, state.playing, state.speed)
   }
   requestAnimationFrame(loop)
 }
+
+function applyRouteHash() {
+  const hash = (location.hash || '').replace(/^#/, '')
+  if (hash === 'qwen4') {
+    switchModel('qwen4', { targetView: 'model' })
+  } else if (hash === 'inkling') {
+    switchModel('inkling', { targetView: 'model' })
+  } else if (hash === 'network') {
+    switchModel('network', { targetView: 'model' })
+  } else if (hash === 'trace' || hash === 'fleet/swarm') {
+    changeView('trace')
+  } else if (hash === 'layer' || hash === 'scale' || hash === 'model') {
+    changeView(hash)
+  } else {
+    switchModel('voltron', { targetView: 'model' })
+  }
+}
+
 update()
+applyRouteHash()
+window.addEventListener('hashchange', applyRouteHash)
 requestAnimationFrame(loop)
