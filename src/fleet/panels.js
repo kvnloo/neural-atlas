@@ -37,7 +37,59 @@ export const MODEL_CATALOG = [
   },
 ]
 
-export function voltronInspector({ fleetData, weights, stage, cursor, mode, cartridge, showAudio, live }) {
+export const EXAM_ORB_LABELS = {
+  ifeval: ['riddle', 'no commas ✓'],
+  pubmedqa: ['prostate', 'yes ✓'],
+  medqa: ['IgA dimer?', 'IgA ✓'],
+  dev_aime: ['17_b|97_b', '70 ✓'],
+  dev_lcb: ['repeat N', 'str(n)*n ✓'],
+  math500_rescue: ['(1+2i)6-3i', '6+9i ★'],
+  humaneval: ['strlen(s)', 'len(s) ✓'],
+  gpqa: ['no UV reg?', '(C) ✓'],
+  medxpertqa: ['64F itch', '(C) ✓'],
+}
+
+export function activeTraceContext(fleetData, frontierS = 420.0, sampleIndex = -1) {
+  const chapters = fleetData.meta.chapters || []
+  const samples = fleetData.meta.samples || []
+  let chapter = chapters[chapters.length - 1]
+  for (const ch of chapters) {
+    if (frontierS >= ch.t && frontierS <= ch.tEnd + 0.05) {
+      chapter = ch
+      break
+    }
+  }
+  const activePhases = (fleetData.meta.phases || []).filter(
+    p => frontierS >= p.t0 && frontierS <= p.t1 + 0.05 && p.kind !== 'preempted',
+  )
+  let activeTokS = 0
+  for (const p of activePhases) if (p.tokS > 0) activeTokS += p.tokS
+
+  // Pick closest real sample at or before frontierS (or chapter default)
+  let autoIdx = samples.findIndex(s => s.key === chapter?.sampleKey)
+  for (let i = 0; i < samples.length; i++) {
+    if (samples[i].t <= frontierS + 0.5) autoIdx = i
+  }
+  if (autoIdx < 0) autoIdx = 0
+  const sIdx = sampleIndex >= 0 && sampleIndex < samples.length ? sampleIndex : autoIdx
+  const sample = samples[sIdx] || samples[0]
+  const orbs = (sample && EXAM_ORB_LABELS[sample.key]) || ['prompt', 'output']
+  return { chapter, activePhases, activeTokS, sample, sIdx, samples, chapters, orbs }
+}
+
+export function voltronInspector({
+  fleetData,
+  weights,
+  stage,
+  cursor,
+  mode,
+  cartridge,
+  showAudio,
+  live,
+  frontierS = 420.0,
+  sampleIndex = -1,
+  liveMetrics = null,
+}) {
   const v = fleetData.meta.voltron
   const lIdx = Math.max(0, Math.min(23, cursor - 1))
   const st = v.layerStats[lIdx]
@@ -117,14 +169,55 @@ export function voltronInspector({ fleetData, weights, stage, cursor, mode, cart
       </div>`
   }
 
+  const ctx = activeTraceContext(fleetData, frontierS, sampleIndex)
+  const sample = ctx.sample
+  const sampleCard = sample
+    ? `<div class="trace-sample">
+        <div class="trace-sample-meta">
+          <span class="trace-tag">${esc(sample.bench)}</span>
+          <span class="mono">${esc(sample.slice)} · ${fmt(sample.tokens)} tok</span>
+          <span class="trace-out-pill" data-code="${sample.outcomeCode}">${esc(sample.outcome)}</span>
+        </div>
+        <div class="trace-io-box"><span class="trace-io-lbl">INPUT</span><p>${esc(sample.prompt)}</p></div>
+        ${
+          sample.rawTail
+            ? `<div class="trace-io-box warn"><span class="trace-io-lbl">RAW PASS (NO &lt;/think&gt; → 0%)</span><p>${esc(sample.rawTail)}</p></div>`
+            : ''
+        }
+        <div class="trace-io-box out"><span class="trace-io-lbl">${sample.rawTail ? 'CLOSURE REPAIR (RESCUED)' : 'VOLTRON OUTPUT'}</span><p>${esc(sample.output)}</p></div>
+      </div>`
+    : ''
+
   return `<div class="ins-head"><h2>${icon('ScanSearch', 18)}Voltron inspector</h2>
     <button data-action="panel" class="square" aria-label="Hide inspector" title="Hide inspector">${icon('PanelRightClose', 17)}</button></div>
     <div class="ins-block">
-      <div class="ins-line"><span class="eyebrow">Real checkpoint weights</span><span class="note">${metaTag}</span></div>
-      <div class="current-row"><strong class="focus-token long">${esc(title)}</strong></div>
+      <div class="ins-line"><span class="eyebrow">GCP · ${frontierS.toFixed(1)}s</span><span class="note">${fmt(ctx.activeTokS)} tok/s · ${liveMetrics ? fmt(liveMetrics.doneItems) : '10,209'} items</span></div>
+      <div class="trace-beat-title">${esc(ctx.chapter?.title || '')}</div>
+      <p class="trace-beat-body">${esc(ctx.chapter?.decision || '')}</p>
+      <div class="trace-chapters">
+        ${ctx.chapters
+          .map(
+            (ch, idx) =>
+              `<button type="button" class="trace-chap-btn ${ch.id === ctx.chapter?.id ? 'active' : ''}" data-trace-chap="${ch.t}">${idx + 1}. ${esc(ch.id === 'load' ? 'Load' : ch.id === 'burst' ? 'Burst' : ch.id === 'math_spot' ? 'Spot Cut' : ch.id === 'closure' ? 'Rescue' : ch.id === 'code_rare' ? 'Code/Med' : 'Failover')}</button>`,
+          )
+          .join('')}
+      </div>
+    </div>
+    <div class="ins-block">
+      <div class="ins-line">
+        <span class="eyebrow">Real exam I/O (${ctx.sIdx + 1}/${ctx.samples.length})</span>
+        <span class="trace-sample-nav">
+          <button type="button" class="inline-mini" data-trace-sample="${(ctx.sIdx - 1 + ctx.samples.length) % Math.max(1, ctx.samples.length)}">‹ Prev</button>
+          <button type="button" class="inline-mini" data-trace-sample="${(ctx.sIdx + 1) % Math.max(1, ctx.samples.length)}">Next ›</button>
+        </span>
+      </div>
+      ${sampleCard}
+    </div>
+    <div class="ins-block">
+      <div class="ins-line"><span class="eyebrow">${esc(title)}</span><span class="note">${metaTag}</span></div>
       <div class="vector-preview">
-        <span class="ins-line"><span class="ins-title">${liveLayer ? 'Live activation' : 'Weight profile'}</span><span class="mini-link">2,048 dims</span></span>
-        <span class="wave">${wave(waveArr, 112)}</span>
+        <span class="ins-line"><span class="ins-title">${liveLayer ? 'Live activation' : 'Real BF16 weights'}</span><span class="mini-link">2,048 dims</span></span>
+        <span class="wave">${wave(waveArr, 104)}</span>
       </div>
       <div class="vec-legend">
         <span><i class="key"></i>Positive</span><span><i class="key negative"></i>Negative</span>
