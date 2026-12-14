@@ -656,6 +656,94 @@ try {
   assert.equal(await touchPage.evaluate(() => document.body.classList.contains('has-model-focus')), false)
   await touchCtx.close()
 
+  // 9c. iPad (1024x768) long-press loupe scrub across model layers: zero text selection & WebKit callout suppression
+  const ipadCtx = await browser.newContext({
+    viewport: { width: 1024, height: 768 },
+    hasTouch: true,
+    isMobile: true,
+  })
+  const ipadPage = await ipadCtx.newPage()
+  ipadPage.on('pageerror', e => errors.push(String(e)))
+  await ipadPage.goto(fileUrl, { timeout: 25000 })
+  await ipadPage.locator('#network[data-backend]').waitFor()
+  await ipadPage.waitForTimeout(400)
+  const guardAudit = await ipadPage.evaluate(() => {
+    const net = document.querySelector('#network')
+    const vp = document.querySelector('#viewport')
+    const stage = document.querySelector('#explorer .stage')
+    const labels = document.querySelector('.labels')
+    const touchEvt = new Event('touchstart', { bubbles: true, cancelable: true })
+    const selEvt = new Event('selectstart', { bubbles: true, cancelable: true })
+    net.dispatchEvent(touchEvt)
+    net.dispatchEvent(selEvt)
+    const activeDuring = document.body.classList.contains('is-canvas-touch')
+    net.dispatchEvent(new Event('touchend', { bubbles: true }))
+    const activeAfter = document.body.classList.contains('is-canvas-touch')
+    return {
+      touchPrevented: touchEvt.defaultPrevented,
+      selectPrevented: selEvt.defaultPrevented,
+      activeDuring,
+      activeAfter,
+      netSel: getComputedStyle(net).webkitUserSelect || getComputedStyle(net).userSelect,
+      vpSel: getComputedStyle(vp).webkitUserSelect || getComputedStyle(vp).userSelect,
+      stageSel: getComputedStyle(stage).webkitUserSelect || getComputedStyle(stage).userSelect,
+      labelsSel: getComputedStyle(labels).webkitUserSelect || getComputedStyle(labels).userSelect,
+    }
+  })
+  assert.equal(
+    guardAudit.touchPrevented,
+    true,
+    'touchstart on #network must call preventDefault() for iPadOS Safari',
+  )
+  assert.equal(guardAudit.selectPrevented, true, 'selectstart on #network must call preventDefault()')
+  assert.equal(guardAudit.activeDuring, true, 'body.is-canvas-touch must activate on canvas touchstart')
+  assert.equal(guardAudit.activeAfter, false, 'body.is-canvas-touch must clear on canvas touchend')
+  assert.equal(guardAudit.netSel, 'none')
+  assert.equal(guardAudit.vpSel, 'none')
+  assert.equal(guardAudit.stageSel, 'none')
+  assert.equal(guardAudit.labelsSel, 'none')
+
+  const ipadCdp = await ipadCtx.newCDPSession(ipadPage)
+  const netBox = await ipadPage.locator('#network').boundingBox()
+  const yMid = netBox.y + netBox.height * 0.48
+  const xStart = netBox.x + netBox.width * 0.34
+  const xEnd = netBox.x + netBox.width * 0.68
+  await ipadCdp.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: [{ x: xStart, y: yMid, id: 1 }],
+  })
+  await ipadPage.waitForTimeout(520) // > HOLD_MS (420ms) to activate held-finger loupe
+  assert.equal(
+    await ipadPage.evaluate(() => document.body.classList.contains('is-canvas-touch')),
+    true,
+    'body.is-canvas-touch must stay active during long-press loupe hold',
+  )
+  const seenLoupeParts = new Set()
+  for (let s = 0; s <= 12; s++) {
+    const x = xStart + ((xEnd - xStart) * s) / 12
+    await ipadCdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [{ x, y: yMid, id: 1 }],
+    })
+    await ipadPage.waitForTimeout(28)
+    const part = await ipadPage.evaluate(() => document.querySelector('#network-hint')?.dataset?.part || '')
+    if (part) seenLoupeParts.add(part)
+  }
+  const selDuringScrub = await ipadPage.evaluate(() => String(window.getSelection?.() || ''))
+  await ipadCdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await ipadPage.waitForTimeout(160)
+  assert.equal(selDuringScrub, '', 'Long-press loupe scrub on iPad must never activate text selection')
+  assert.ok(
+    seenLoupeParts.size >= 3,
+    `Expected iPad long-press scrub to glide across >=3 distinct layers, saw ${seenLoupeParts.size}: ${[...seenLoupeParts].join(', ')}`,
+  )
+  assert.equal(
+    await ipadPage.evaluate(() => document.body.classList.contains('is-canvas-touch')),
+    false,
+    'body.is-canvas-touch must clear after releasing iPad long-press scrub',
+  )
+  await ipadCtx.close()
+
   // 10. Live loopback bridge E2E (same-origin http://127.0.0.1:4185/)
   const venvPy = join(homedir(), '.local/share/z0int/venvs/voltron-mlx/bin/python')
   const pyBin = process.env.VOLTRON_PYTHON || (existsSync(venvPy) ? venvPy : 'python3')

@@ -2208,12 +2208,17 @@ function act(action) {
     }
   }
 
+  reel?.addEventListener('contextmenu', e => e.preventDefault())
+  reel?.addEventListener('selectstart', e => e.preventDefault())
+  reel?.addEventListener('touchstart', e => e.preventDefault(), { passive: false })
   reel?.addEventListener('pointerdown', e => {
     if (e.button > 0) return
     dragId = e.pointerId
     reelDragActive = true
     lastReelLayer = null
     lastReelKind = null
+    document.body.classList.add('is-canvas-touch')
+    window.getSelection?.()?.removeAllRanges?.()
     reel.setPointerCapture?.(e.pointerId)
     previewBar(barAt(e.clientX))
   })
@@ -2225,6 +2230,7 @@ function act(action) {
     if (dragId !== e.pointerId) return
     dragId = null
     reelDragActive = false
+    document.body.classList.remove('is-canvas-touch')
     const bar = barAt(e.clientX)
     scene.clearSpotlight()
     if (!bar) return
@@ -2253,6 +2259,7 @@ function act(action) {
   reel?.addEventListener('pointercancel', () => {
     dragId = null
     reelDragActive = false
+    document.body.classList.remove('is-canvas-touch')
     scene.clearSpotlight()
     syncDeckChrome()
   })
@@ -2716,6 +2723,9 @@ function bindTimelineRail() {
   let didDrag = false
   let downTickId = null
 
+  rail.addEventListener('contextmenu', e => e.preventDefault())
+  rail.addEventListener('selectstart', e => e.preventDefault())
+  rail.addEventListener('touchstart', e => e.preventDefault(), { passive: false })
   rail.addEventListener('pointerdown', e => {
     if (e.button > 0) return
     tlDragId = e.pointerId
@@ -2723,6 +2733,8 @@ function bindTimelineRail() {
     dragStartDisp = authoredToDisplay(state.timelineRawPos)
     didDrag = false
     downTickId = e.target.closest('[data-tl-tick]')?.dataset?.tlTick || null
+    document.body.classList.add('is-canvas-touch')
+    window.getSelection?.()?.removeAllRanges?.()
     rail.setPointerCapture?.(e.pointerId)
     if (!downTickId && !isTlMobile()) {
       rail.classList.add('is-dragging')
@@ -2749,6 +2761,7 @@ function bindTimelineRail() {
     if (tlDragId !== e.pointerId) return
     tlDragId = null
     rail.classList.remove('is-dragging')
+    document.body.classList.remove('is-canvas-touch')
     if (!didDrag && downTickId) {
       setTimelineNode(downTickId, { sound: true, syncHash: true, ensureVisible: true })
       downTickId = null

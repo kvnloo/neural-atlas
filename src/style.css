@@ -387,6 +387,8 @@ h1 {
   min-width: 0;
   min-height: 0;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 #viewport:before {
   content: '';
@@ -405,6 +407,9 @@ h1 {
   height: 100%;
   cursor: grab;
   touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   mix-blend-mode: screen;
   display: block;
 }
@@ -412,6 +417,9 @@ h1 {
   position: absolute;
   inset: 0;
   pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 .annotation {
   pointer-events: auto;
@@ -430,6 +438,9 @@ h1 {
   color: #dfe7f5;
   text-shadow: 0 1px 6px #080a10;
   transition: background 0.15s;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 .annotation:hover {
   background: #151d2bd9;
