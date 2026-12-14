@@ -377,17 +377,17 @@ test('share payload builder and privacy-first visitor counter enforce offline ze
       origin: 'null',
       pathname: '/index.html',
     }),
-    'https://voltron-atlas.vercel.app/#voltron/layer/3',
+    'https://tensor-atlas.vercel.app/#voltron/layer/3',
   )
   assert.equal(resolveViewsEndpoint({ protocol: 'file:', hostname: '' }), null)
   assert.equal(resolveViewsEndpoint({ protocol: 'http:', hostname: '127.0.0.1' }), null)
   assert.equal(
-    resolveViewsEndpoint({ protocol: 'https:', hostname: 'voltron-atlas.vercel.app' }),
+    resolveViewsEndpoint({ protocol: 'https:', hostname: 'tensor-atlas.vercel.app' }),
     '/api/views',
   )
   assert.equal(
     resolveViewsEndpoint({ protocol: 'https:', hostname: 'kvnloo.github.io' }),
-    'https://voltron-atlas.vercel.app/api/views',
+    'https://tensor-atlas.vercel.app/api/views',
   )
 
   const payload = buildSharePayload(
@@ -404,12 +404,12 @@ test('share payload builder and privacy-first visitor counter enforce offline ze
     { meta },
     {
       protocol: 'https:',
-      hostname: 'voltron-atlas.vercel.app',
-      origin: 'https://voltron-atlas.vercel.app',
+      hostname: 'tensor-atlas.vercel.app',
+      origin: 'https://tensor-atlas.vercel.app',
       pathname: '/',
     },
   )
-  assert.equal(payload.url, 'https://voltron-atlas.vercel.app/#voltron/layer/3/proj-0?lora=stoa&audio=1')
+  assert.equal(payload.url, 'https://tensor-atlas.vercel.app/#voltron/layer/3/proj-0?lora=stoa&audio=1')
   assert.match(payload.xIntentUrl, /^https:\/\/x\.com\/intent\/tweet\?/)
   assert.ok(payload.markdown.includes(payload.url))
   assert.equal(formatVisitorCount(1248), '1,248')
@@ -433,7 +433,7 @@ test('share payload builder and privacy-first visitor counter enforce offline ze
     calls.push([url, opts.method])
     return { ok: true, json: async () => ({ views: opts.method === 'POST' ? 42 : 42 }) }
   }
-  const loc = { protocol: 'https:', hostname: 'voltron-atlas.vercel.app' }
+  const loc = { protocol: 'https:', hostname: 'tensor-atlas.vercel.app' }
   const v1 = await initVisitorCounter({ pillEl, countEl, loc, storage: fakeStorage, fetchImpl: fakeFetch })
   assert.equal(v1, 42)
   assert.equal(pillEl.hidden, false)

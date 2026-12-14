@@ -5,7 +5,7 @@ import { breakthroughBySlug, RAM_TIERS } from './community.js'
 import { serializeRoute } from './routes.js'
 import { two } from '../model.js'
 
-export const PUBLIC_ATLAS_ORIGIN = 'https://voltron-atlas.vercel.app'
+export const PUBLIC_ATLAS_ORIGIN = 'https://tensor-atlas.vercel.app'
 
 export function resolvePublicUrl(hash, loc = typeof location !== 'undefined' ? location : null) {
   const cleanHash = String(hash || '').startsWith('#') ? String(hash) : '#' + String(hash || '')
