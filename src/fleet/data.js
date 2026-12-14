@@ -4,21 +4,26 @@ let cached = null
 
 export function decodeFleetBinary(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  const count = bytes.byteLength / 8
+  const stride = 12
+  const count = bytes.byteLength / stride
   const bench = new Uint8Array(count)
   const slice = new Uint8Array(count)
   const outcome = new Uint8Array(count)
   const flags = new Uint8Array(count)
   const tokens = new Uint32Array(count)
+  const initT = new Float32Array(count)
+  const finalT = new Float32Array(count)
   for (let i = 0; i < count; i++) {
-    const o = i * 8
+    const o = i * stride
     bench[i] = view.getUint8(o)
     slice[i] = view.getUint8(o + 1)
     outcome[i] = view.getUint8(o + 2)
     flags[i] = view.getUint8(o + 3)
     tokens[i] = view.getUint32(o + 4, true)
+    initT[i] = view.getUint16(o + 8, true) / 10
+    finalT[i] = view.getUint16(o + 10, true) / 10
   }
-  return { count, bench, slice, outcome, flags, tokens }
+  return { count, bench, slice, outcome, flags, tokens, initT, finalT }
 }
 
 export function decodeBase64Deflate(b64) {

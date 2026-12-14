@@ -10,7 +10,7 @@ const voltronBin = readFileSync('data/voltron_weights.bin')
 test('fleet trace reconciles all 10,209 items, item+closure tokens, solves and closures', () => {
   const items = decodeFleetBinary(new Uint8Array(rawBin))
   assert.equal(items.count, 10209)
-  assert.equal(rawBin.byteLength, 10209 * 8)
+  assert.equal(rawBin.byteLength, 10209 * 12)
 
   let itemTok = 0
   let coreSolves = 0

@@ -1148,10 +1148,9 @@ export function makeSwarmTraceGraph(
   const sz = new Float32Array(n)
   const outAttr = new Float32Array(n)
   const vis = new Float32Array(n)
-  const timeS = new Float32Array(n)
+  const flash = new Float32Array(n)
 
   const seen = new Int32Array(meta.benches.length)
-  const totals = meta.benches.map(x => Math.max(1, x.n))
   const tMax = meta.accounting.tMaxS
   const pal = OUTCOME_META.map(o => new THREE.Color(o.color))
 
@@ -1173,18 +1172,12 @@ export function makeSwarmTraceGraph(
 
   for (let i = 0; i < n; i++) {
     const bi = items.bench[i]
-    const sl = items.slice[i]
     const out = items.outcome[i]
     const nt = items.tokens[i]
     const sec = sectors[bi]
     const rank = seen[bi]++
-    const u = (rank + 0.5) / totals[bi]
     const theta = sec.start + (0.04 + 0.92 * halton2(rank)) * sec.span
-
-    const sliceEnd = SLICE_FINISH[sl] || tMax
-    const sliceStart = sl === 5 ? Math.max(0, sliceEnd - 70.5) : 0
-    const itemT = sliceStart + u * (sliceEnd - sliceStart)
-    timeS[i] = itemT
+    const itemT = items.initT ? items.initT[i] : 0
 
     const tokNorm = Math.min(1, Math.max(0, Math.log2(1 + nt / 80) / Math.log2(1 + 16384 / 80)))
     const q = Math.min(1, Math.max(0, 0.72 * tokNorm + 0.28 * (itemT / tMax)))
@@ -1213,6 +1206,7 @@ export function makeSwarmTraceGraph(
   ptGeo.setAttribute('aSize', new THREE.BufferAttribute(sz, 1))
   ptGeo.setAttribute('aOutcome', new THREE.BufferAttribute(outAttr, 1))
   ptGeo.setAttribute('aVis', new THREE.BufferAttribute(vis, 1))
+  ptGeo.setAttribute('aFlash', new THREE.BufferAttribute(flash, 1))
 
   const ptMat = new THREE.ShaderMaterial({
     transparent: true,
@@ -1224,44 +1218,50 @@ export function makeSwarmTraceGraph(
       attribute float aSize;
       attribute float aVis;
       attribute float aOutcome;
+      attribute float aFlash;
       varying vec3 vColor;
       varying float vVis;
       varying float vOutcome;
+      varying float vFlash;
       uniform float uPixelRatio;
       void main() {
         vColor = color;
         vVis = aVis;
         vOutcome = aOutcome;
+        vFlash = aFlash;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = aVis > 0.01 ? max(2.2, aSize * uPixelRatio) : 0.0;
+        gl_PointSize = aVis > 0.01 ? max(2.2, (aSize + aFlash * 5.2) * uPixelRatio) : 0.0;
       }
     `,
     fragmentShader: /* glsl */ `
       varying vec3 vColor;
       varying float vVis;
       varying float vOutcome;
+      varying float vFlash;
       void main() {
         if (vVis < 0.01) discard;
         vec2 p = gl_PointCoord - 0.5;
         float d = length(p) * 2.0;
         if (d > 1.0) discard;
+        vec3 baseCol = mix(vColor, vec3(1.0, 0.98, 0.92), vFlash * 0.72);
         if (vOutcome < 0.5 || (vOutcome > 2.5 && vOutcome < 3.5)) {
           float ring = exp(-14.0 * pow(d - 0.72, 2.0));
-          gl_FragColor = vec4(vColor, ring * 0.65 * vVis);
+          float pulse = vFlash * exp(-4.5 * d * d);
+          gl_FragColor = vec4(baseCol, min(1.0, ring * 0.65 + pulse * 0.85) * vVis);
         } else if (vOutcome > 3.5) {
           float man = (abs(p.x) + abs(p.y)) * 2.0;
           if (man > 1.0) discard;
           float core = exp(-2.4 * man * man);
-          gl_FragColor = vec4(vColor * 1.15, core * 0.94 * vVis);
+          gl_FragColor = vec4(baseCol * 1.15, core * 0.94 * vVis);
         } else if (vOutcome > 1.5 && vOutcome < 2.5) {
-          float core = exp(-6.0 * d * d);
-          float rim = exp(-16.0 * pow(d - 0.74, 2.0));
-          vec3 c = mix(vColor, vec3(1.0), core * 0.85);
-          gl_FragColor = vec4(c, min(1.0, (core + rim * 0.85)) * vVis);
+          float core = exp(-5.0 * d * d);
+          float rim = exp(-14.0 * pow(d - 0.74, 2.0));
+          vec3 c = mix(baseCol, vec3(1.0), core * 0.88);
+          gl_FragColor = vec4(c, min(1.0, (core + rim * 0.9 + vFlash * 0.45)) * vVis);
         } else {
           float core = exp(-3.5 * d * d);
-          float halo = 0.24 * exp(-0.85 * d * d);
-          gl_FragColor = vec4(vColor * (0.95 + core * 0.45), (core + halo) * vVis);
+          float halo = (0.24 + vFlash * 0.55) * exp(-0.85 * d * d);
+          gl_FragColor = vec4(baseCol * (0.95 + core * 0.45), min(1.0, (core + halo)) * vVis);
         }
       }
     `,
@@ -1306,6 +1306,8 @@ export function makeSwarmTraceGraph(
   // 6 Physical Spot TPU slices rendered as miniature LUMINOUS Voltron weight-replica banks (NOT matte cubes!)
   const sliceX = [-6.8, -3.1, 1.35, 3.8, 6.25, 8.75]
   const shortSlice = ['Core A', 'Core B', 'OE A Spot', 'OE B', 'OE C', 'OE Rec']
+  const slicePlates = [[], [], [], [], [], []]
+  const sliceCables = [[], [], [], [], [], []]
   meta.slices.forEach((sl, idx) => {
     const color = sl.status === 'preempted_checkpointed' ? amber : sl.status === 'recovered' ? blue : mint
     const chips = sl.chips
@@ -1327,30 +1329,33 @@ export function makeSwarmTraceGraph(
           stat: `${num(sl.items)} items · ${short(sl.tokens)} tok · peak ${num(sl.peakTokS)} tok/s`,
         },
       })
+      slicePlates[idx].push(p)
       if (c === Math.floor(chips / 2)) midPlate = p
     }
     b.label(midPlate, shortSlice[idx], `${sl.chips}c`, 1, { color, length: 22 })
 
-    // Delicate additive fiber-optic trace beams down into the corresponding galaxy
+    // Additive fiber-optic data-flow beams down into the corresponding galaxy
     const gx = sl.suite === 0 ? -GALAXY_X : GALAXY_X
-    for (let k = 0; k < 4; k++) {
-      const a = [sliceX[idx] + (k - 1.5) * 0.12, 3.35, 0]
-      const d = [gx + (k - 1.5) * 0.85, GALAXY_Y + 2.65, 0]
+    for (let k = 0; k < 6; k++) {
+      const a = [sliceX[idx] + (k - 2.5) * 0.1, 3.35, 0]
+      const d = [gx + (k - 2.5) * 0.65, GALAXY_Y + 2.75, 0]
+      const beforeLen = b.cables.length
       b.wire(
         midPlate,
         midPlate,
         a,
-        [a[0], 2.5, 0.3],
-        [d[0], 2.3, 0.2],
+        [a[0], 2.45, 0.3],
+        [d[0], 2.25, 0.2],
         d,
         color,
         color,
-        0.16,
-        0.2 + k * 0.04,
+        0.24,
+        0.22 + (k % 3) * 0.06,
         0,
         1,
-        k === 1,
+        k % 2 === 0,
       )
+      sliceCables[idx].push(b.cables[beforeLen])
     }
   })
 
@@ -1436,14 +1441,83 @@ export function makeSwarmTraceGraph(
     staticLayout: true,
     hasCustomWeights: true,
     fitScale: (w, h) => Math.max(8, Math.min((w - 50) / 18.8, (h - 50) / 10.6)),
-    updateSwarm({ frontierS: nextF, benchFilter: nextB, selectedItem: nextSel }) {
-      let visible = 0
+    updateSwarm({ frontierS: nextF, benchFilter: nextB, selectedItem: nextSel, speed = 1 }) {
+      const flashWin = Math.max(0.75, Math.min(18, speed * 1.6))
+      const livePlay = nextF < tMax - 0.15
+      let doneItems = 0
+      let doneTokens = 0
+      let liveSolves = 0
+      let liveRescues = 0
+
       for (let i = 0; i < n; i++) {
-        const ok = timeS[i] <= nextF + 0.001 && (nextB < 0 || items.bench[i] === nextB)
-        vis[i] = ok ? 1 : 0
-        if (ok) visible++
+        const it = items.initT[i]
+        const ft = items.finalT[i]
+        const rawOut = items.outcome[i]
+        const okBench = nextB < 0 || items.bench[i] === nextB
+        const arrived = it <= nextF + 0.001
+
+        if (arrived) {
+          doneItems++
+          doneTokens += items.tokens[i]
+          // Live closure transformation: before finalT, closure items appear as hollow misses (0)!
+          const effOut = rawOut === 2 || rawOut === 3 ? (ft <= nextF + 0.001 ? rawOut : 0) : rawOut
+          outAttr[i] = effOut
+          const c = pal[effOut] || pal[0]
+          col[i * 3] = c.r
+          col[i * 3 + 1] = c.g
+          col[i * 3 + 2] = c.b
+          if (effOut === 1 || effOut === 2) liveSolves++
+          if (effOut === 2) liveRescues++
+
+          // Arrival / closure-flip glow pulse
+          let fl = 0
+          if (livePlay) {
+            const ageInit = nextF - it
+            if (ageInit >= 0 && ageInit < flashWin) fl = Math.max(fl, 1 - ageInit / flashWin)
+            if (ft > it + 0.05) {
+              const ageFin = nextF - ft
+              if (ageFin >= 0 && ageFin < flashWin * 1.4) fl = Math.max(fl, 1 - ageFin / (flashWin * 1.4))
+            }
+          }
+          flash[i] = fl
+          vis[i] = okBench ? 1 : 0
+        } else {
+          vis[i] = 0
+          flash[i] = 0
+        }
       }
+
+      // Compute active phases & update TPU slice glows + data-flow beam intensities
+      const activePhases = []
+      let activeTokS = 0
+      const sliceActive = new Array(6).fill(null)
+      for (const ph of meta.phases || []) {
+        if (nextF >= ph.t0 && nextF <= ph.t1 + 0.05) {
+          sliceActive[ph.slice] = ph
+          if (ph.tokS > 0) activeTokS += ph.tokS
+          activePhases.push(ph)
+        }
+      }
+      // At t = tMax (settled view), show all slices clearly at baseline
+      const settled = nextF >= tMax - 0.1
+      for (let s = 0; s < 6; s++) {
+        const ph = sliceActive[s]
+        const isHot =
+          settled || (ph && (ph.kind === 'eval' || ph.kind === 'closure' || ph.kind === 'recovery'))
+        const isLoad = ph && ph.kind === 'load'
+        const isPreempt = ph && ph.kind === 'preempted'
+        const pOp = isHot ? 1.0 : isLoad ? 0.72 : isPreempt ? 0.55 : 0.28
+        const cGain = settled ? 0.85 : isHot ? 1.45 : isLoad ? 0.35 : 0.06
+        for (const p of slicePlates[s]) if (p.pose) p.pose.opacity = pOp
+        for (const c of sliceCables[s]) if (c.pose) c.pose.gain = cGain
+      }
+      graph.revision++
+
       ptGeo.attributes.aVis.needsUpdate = true
+      ptGeo.attributes.aOutcome.needsUpdate = true
+      ptGeo.attributes.color.needsUpdate = true
+      ptGeo.attributes.aFlash.needsUpdate = true
+
       if (nextSel >= 0 && vis[nextSel] > 0) {
         pickRing.position.set(pos[nextSel * 3], pos[nextSel * 3 + 1], pos[nextSel * 3 + 2] + 0.15)
         pickRing.userData.hidden = false
@@ -1452,7 +1526,7 @@ export function makeSwarmTraceGraph(
         pickRing.userData.hidden = true
         pickRing.visible = false
       }
-      return visible
+      return { doneItems, doneTokens, activeTokS, liveSolves, liveRescues, activePhases }
     },
     pickPoint(mx, my, screenFn) {
       let best = -1,
