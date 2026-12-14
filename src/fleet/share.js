@@ -35,6 +35,12 @@ export function buildSharePayload(
     text = node
       ? `Trace ${node.yearLabel} ${node.title} → modern SLMs & Voltron on the interactive Neural Atlas timeline`
       : 'Scrub from 1900 Tensor Calculus & 2017 Transformer to Voltron & Inkling on Neural Atlas'
+  } else if (state.view === 'concept' && state.conceptId) {
+    const node = timelineNodeById(state.conceptId)
+    title = node ? `Neural Atlas · ${node.yearLabel} ${node.title}` : 'Neural Atlas · Component Specimen'
+    text = node
+      ? `Inspect ${node.yearLabel} ${node.title} (${node.equation}) as a standalone 3D component on Neural Atlas`
+      : 'Inspect foundational neural network primitives in standalone 3D on Neural Atlas'
   } else if (state.view === 'trace') {
     title = 'Neural Atlas · GCP Spot TPU Swarm Trace'
     text =

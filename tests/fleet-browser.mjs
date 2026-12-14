@@ -264,9 +264,44 @@ try {
   assert.ok((await page.locator('.crown-spotlight').innerText()).includes('LookAtMyQuant'))
   await page.screenshot({ path: `${outDir}/04e-leaderboard-1gb-crown-1440.png` })
 
-  // Test RAM-tier Pareto Crown, Sort/Tag Organizer, and Maximize Sticky Timeline inside #model-picker!
+  // Test RAM-tier Pareto Crown, Sort/Tag Organizer, Focus-Blur Modal & Bottom Dock inside #model-picker!
   await page.locator('#model-picker').click()
-  await page.waitForTimeout(160)
+  await page.waitForTimeout(200)
+  assert.equal(await page.locator('#popover-backdrop').isVisible(), true, 'Focus blur backdrop must appear')
+  assert.equal(
+    await page.evaluate(
+      () =>
+        document.body.classList.contains('has-model-focus') &&
+        document.querySelector('#app').inert === true &&
+        document.querySelector('#popover').getAttribute('aria-modal') === 'true',
+    ),
+    true,
+    'Model picker must engage modal focus isolation',
+  )
+  const desktopDockCheck = await page.evaluate(() => {
+    const list = document.querySelector('#popover .pop-list').getBoundingClientRect()
+    const dock = document.querySelector('#popover .pop-dock').getBoundingClientRect()
+    const cta = document.querySelector('#popover .pop-timeline-cta')
+    return {
+      listBottom: list.bottom,
+      dockTop: dock.top,
+      topCloseVis: getComputedStyle(document.querySelector('#popover .pop-close-top')).display !== 'none',
+      dockCloseVis: getComputedStyle(document.querySelector('#popover .pop-close-dock')).display !== 'none',
+      grabVis: getComputedStyle(document.querySelector('#popover .pop-grab')).display !== 'none',
+      ctaOverflow: cta.scrollWidth - cta.clientWidth,
+    }
+  })
+  assert.ok(
+    desktopDockCheck.dockTop >= desktopDockCheck.listBottom - 2,
+    `Expected bottom-docked controls below list, got dockTop=${desktopDockCheck.dockTop} listBottom=${desktopDockCheck.listBottom}`,
+  )
+  assert.equal(desktopDockCheck.topCloseVis, true, 'Desktop modal must show top close button')
+  assert.equal(desktopDockCheck.dockCloseVis, false, 'Desktop modal must hide mobile dock close button')
+  assert.equal(desktopDockCheck.grabVis, false, 'Desktop modal must hide mobile drag grabber')
+  assert.ok(
+    desktopDockCheck.ctaOverflow <= 1,
+    `Desktop timeline CTA overflowed by ${desktopDockCheck.ctaOverflow}px`,
+  )
   assert.equal(await page.locator('#popover .pop-tier-btn[data-ram-tier="1gb"].active').count(), 1)
   assert.ok(
     (await page.locator('#popover button[data-val="inkling"]').innerText()).includes('◆'),
@@ -291,13 +326,30 @@ try {
   // Click Maximize Timeline button -> verify interactive sticky X-axis timeline (1900 -> Dec 2026)
   await page.locator('#popover [data-open-timeline]').click()
   await page.waitForTimeout(260)
+  assert.equal(await page.locator('#popover-backdrop').isHidden(), true)
+  assert.equal(await page.evaluate(() => document.querySelector('#app').inert), false)
   assert.equal(await page.locator('#timeline-overlay').isVisible(), true)
-  assert.equal(await page.locator('.tl-tick').count(), 22)
+  assert.equal(await page.locator('.tl-tick').count(), 29)
   // Click 2017 Transformer major landmark & verify SVG parent/child arcs + hard stick state
   await page.locator('.tl-tick[data-tl-tick="transformer-2017"]').click()
   await page.waitForTimeout(220)
   assert.ok((await page.locator('.tl-title').innerText()).includes('The Transformer'))
-  assert.ok((await page.locator('#tl-stick-state').innerText()).includes('Hard stick'))
+  // hard stick is behavioural: the active major node owns the cursor, aria value and tick position
+  const stuck = await page.evaluate(() => {
+    const rail = document.querySelector('#tl-rail')
+    const tick = document.querySelector('.tl-tick.is-active')
+    return {
+      id: tick?.dataset.tlTick,
+      now: rail.getAttribute('aria-valuenow'),
+      railPos: parseFloat(rail.style.getPropertyValue('--tl-pos')),
+      tickLeft: parseFloat(tick.style.left),
+    }
+  })
+  assert.equal(stuck.id, 'transformer-2017')
+  assert.equal(stuck.now, '2017')
+  assert.ok(Math.abs(stuck.railPos - stuck.tickLeft) < 0.05, 'cursor sits on the major tick')
+  assert.equal(await page.locator('.tl-year-badge').count(), 1, 'year is shown once on the card')
+  assert.equal(await page.locator('.tl-cursor-yr').count(), 0, 'no duplicate year on the cursor')
   assert.ok((await page.locator('.tl-arc.is-parent').count()) >= 3)
   assert.ok((await page.locator('.tl-arc.is-child').count()) >= 4)
   await page.screenshot({ path: `${outDir}/04h-timeline-desktop-1440.png` })
@@ -313,11 +365,13 @@ try {
   await page.locator('[data-tl-explore]').click()
   await page.waitForTimeout(450)
   assert.equal(await page.locator('#timeline-overlay').isHidden(), true)
+  assert.ok((await page.locator('#active-model-name').innerText()).includes('Hopfield'))
+  assert.ok((await page.locator('#first-time-hint').innerText()).includes('See this technology in'))
 
   await page.evaluate(() => {
     location.hash = '#cua-s1/layer/2/memory'
   })
-  await page.waitForTimeout(950)
+  await page.locator('#viewport[data-state="layer"]').waitFor({ timeout: 5000 })
   assert.equal((await page.locator('#active-model-name').innerText()).trim(), 'CUA-S1 (Nano & 4B)')
   assert.equal(await page.locator('#viewport').getAttribute('data-state'), 'layer')
   assert.match(await page.locator('#deck-title').innerText(), /Option-Attention/i)
@@ -326,7 +380,8 @@ try {
   await page.evaluate(() => {
     location.hash = '#hobbylm-embed/layer/7'
   })
-  await page.waitForTimeout(950)
+  await page.locator('#viewport[data-state="layer"]').waitFor({ timeout: 5000 })
+  await page.waitForTimeout(200)
   assert.equal((await page.locator('#active-model-name').innerText()).trim(), 'HobbyLM-Embed-140M')
   assert.equal(await page.locator('#viewport').getAttribute('data-state'), 'layer')
   assert.match(await page.locator('#deck-title').innerText(), /Layer 07/)
@@ -528,7 +583,166 @@ try {
     'peek',
     'Mobile touch swipe DOWN inside #sheet-body must fold half -> peek',
   )
+  // Verify mobile brand stays single-line even with live visitor pill shown
+  await touchPage.evaluate(() => {
+    const vp = document.querySelector('#visitor-pill')
+    const vc = document.querySelector('#visitor-count')
+    if (vp && vc) {
+      vc.textContent = '98'
+      vp.hidden = false
+    }
+  })
+  await touchPage.waitForTimeout(120)
+  const brandBox = await touchPage.locator('.brand span').boundingBox()
+  assert.ok(
+    brandBox.height <= 30,
+    `Expected single-line Neural Atlas brand on 390px phone, got height=${brandBox.height}px`,
+  )
+  await touchPage.screenshot({ path: `${outDir}/09b-mobile-nav-single-line-390.png` })
+
+  // Verify mobile focus-blur model picker anchors to bottom thumb zone & dismisses on backdrop tap
+  await touchPage.locator('#model-picker').click()
+  await touchPage.waitForTimeout(260)
+  const mobilePickerGeom = await touchPage.evaluate(() => {
+    const pop = document.querySelector('#popover').getBoundingClientRect()
+    const list = document.querySelector('#popover .pop-list').getBoundingClientRect()
+    const dock = document.querySelector('#popover .pop-dock').getBoundingClientRect()
+    const closeDock = document.querySelector('#popover .pop-close-dock').getBoundingClientRect()
+    const cta = document.querySelector('#popover .pop-timeline-cta')
+    return {
+      popTop: pop.top,
+      popBottom: pop.bottom,
+      listBottom: list.bottom,
+      dockTop: dock.top,
+      dockBottom: dock.bottom,
+      closeH: closeDock.height,
+      topCloseVis: getComputedStyle(document.querySelector('#popover .pop-close-top')).display !== 'none',
+      ctaOverflow: cta.scrollWidth - cta.clientWidth,
+      backdropVisible: !document.querySelector('#popover-backdrop').hidden,
+      hasFocus: document.body.classList.contains('has-model-focus'),
+    }
+  })
+  assert.equal(mobilePickerGeom.backdropVisible, true, 'Mobile backdrop must be visible')
+  assert.equal(mobilePickerGeom.hasFocus, true, 'Mobile focus class must be active')
+  assert.equal(mobilePickerGeom.topCloseVis, false, 'Mobile sheet must hide top-corner close button')
+  assert.ok(
+    mobilePickerGeom.popTop >= 90,
+    `Expected blurred backdrop headroom at top, got top=${mobilePickerGeom.popTop}`,
+  )
+  assert.ok(
+    mobilePickerGeom.popBottom >= 825,
+    `Expected bottom-anchored sheet, got bottom=${mobilePickerGeom.popBottom}`,
+  )
+  assert.ok(
+    mobilePickerGeom.dockTop >= mobilePickerGeom.listBottom - 2,
+    'Controls dock must sit below model list',
+  )
+  assert.ok(
+    mobilePickerGeom.closeH >= 44,
+    `Expected >=44px mobile close button, got ${mobilePickerGeom.closeH}`,
+  )
+  assert.ok(
+    mobilePickerGeom.ctaOverflow <= 1,
+    `Mobile timeline CTA overflowed by ${mobilePickerGeom.ctaOverflow}px`,
+  )
+  await touchPage.screenshot({ path: `${outDir}/09c-mobile-picker-focus-390.png` })
+  await touchPage.mouse.click(195, 22)
+  await touchPage.waitForTimeout(220)
+  assert.equal(
+    await touchPage.locator('#popover').isHidden(),
+    true,
+    'Tapping blurred backdrop must close picker',
+  )
+  assert.equal(await touchPage.evaluate(() => document.body.classList.contains('has-model-focus')), false)
   await touchCtx.close()
+
+  // 9c. iPad (1024x768) long-press loupe scrub across model layers: zero text selection & WebKit callout suppression
+  const ipadCtx = await browser.newContext({
+    viewport: { width: 1024, height: 768 },
+    hasTouch: true,
+    isMobile: true,
+  })
+  const ipadPage = await ipadCtx.newPage()
+  ipadPage.on('pageerror', e => errors.push(String(e)))
+  await ipadPage.goto(fileUrl, { timeout: 25000 })
+  await ipadPage.locator('#network[data-backend]').waitFor()
+  await ipadPage.waitForTimeout(400)
+  const guardAudit = await ipadPage.evaluate(() => {
+    const net = document.querySelector('#network')
+    const vp = document.querySelector('#viewport')
+    const stage = document.querySelector('#explorer .stage')
+    const labels = document.querySelector('.labels')
+    const touchEvt = new Event('touchstart', { bubbles: true, cancelable: true })
+    const selEvt = new Event('selectstart', { bubbles: true, cancelable: true })
+    net.dispatchEvent(touchEvt)
+    net.dispatchEvent(selEvt)
+    const activeDuring = document.body.classList.contains('is-canvas-touch')
+    net.dispatchEvent(new Event('touchend', { bubbles: true }))
+    const activeAfter = document.body.classList.contains('is-canvas-touch')
+    return {
+      touchPrevented: touchEvt.defaultPrevented,
+      selectPrevented: selEvt.defaultPrevented,
+      activeDuring,
+      activeAfter,
+      netSel: getComputedStyle(net).webkitUserSelect || getComputedStyle(net).userSelect,
+      vpSel: getComputedStyle(vp).webkitUserSelect || getComputedStyle(vp).userSelect,
+      stageSel: getComputedStyle(stage).webkitUserSelect || getComputedStyle(stage).userSelect,
+      labelsSel: getComputedStyle(labels).webkitUserSelect || getComputedStyle(labels).userSelect,
+    }
+  })
+  assert.equal(
+    guardAudit.touchPrevented,
+    true,
+    'touchstart on #network must call preventDefault() for iPadOS Safari',
+  )
+  assert.equal(guardAudit.selectPrevented, true, 'selectstart on #network must call preventDefault()')
+  assert.equal(guardAudit.activeDuring, true, 'body.is-canvas-touch must activate on canvas touchstart')
+  assert.equal(guardAudit.activeAfter, false, 'body.is-canvas-touch must clear on canvas touchend')
+  assert.equal(guardAudit.netSel, 'none')
+  assert.equal(guardAudit.vpSel, 'none')
+  assert.equal(guardAudit.stageSel, 'none')
+  assert.equal(guardAudit.labelsSel, 'none')
+
+  const ipadCdp = await ipadCtx.newCDPSession(ipadPage)
+  const netBox = await ipadPage.locator('#network').boundingBox()
+  const yMid = netBox.y + netBox.height * 0.48
+  const xStart = netBox.x + netBox.width * 0.34
+  const xEnd = netBox.x + netBox.width * 0.68
+  await ipadCdp.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: [{ x: xStart, y: yMid, id: 1 }],
+  })
+  await ipadPage.waitForTimeout(520) // > HOLD_MS (420ms) to activate held-finger loupe
+  assert.equal(
+    await ipadPage.evaluate(() => document.body.classList.contains('is-canvas-touch')),
+    true,
+    'body.is-canvas-touch must stay active during long-press loupe hold',
+  )
+  const seenLoupeParts = new Set()
+  for (let s = 0; s <= 12; s++) {
+    const x = xStart + ((xEnd - xStart) * s) / 12
+    await ipadCdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [{ x, y: yMid, id: 1 }],
+    })
+    await ipadPage.waitForTimeout(28)
+    const part = await ipadPage.evaluate(() => document.querySelector('#network-hint')?.dataset?.part || '')
+    if (part) seenLoupeParts.add(part)
+  }
+  const selDuringScrub = await ipadPage.evaluate(() => String(window.getSelection?.() || ''))
+  await ipadCdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await ipadPage.waitForTimeout(160)
+  assert.equal(selDuringScrub, '', 'Long-press loupe scrub on iPad must never activate text selection')
+  assert.ok(
+    seenLoupeParts.size >= 3,
+    `Expected iPad long-press scrub to glide across >=3 distinct layers, saw ${seenLoupeParts.size}: ${[...seenLoupeParts].join(', ')}`,
+  )
+  assert.equal(
+    await ipadPage.evaluate(() => document.body.classList.contains('is-canvas-touch')),
+    false,
+    'body.is-canvas-touch must clear after releasing iPad long-press scrub',
+  )
+  await ipadCtx.close()
 
   // 10. Live loopback bridge E2E (same-origin http://127.0.0.1:4185/)
   const venvPy = join(homedir(), '.local/share/z0int/venvs/voltron-mlx/bin/python')

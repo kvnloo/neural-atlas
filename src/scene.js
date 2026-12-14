@@ -682,7 +682,42 @@ export class SceneView {
       },
       { passive: false },
     )
-    canvas.addEventListener('contextmenu', e => e.preventDefault())
+    const setCanvasTouch = active => {
+      document.body.classList.toggle('is-canvas-touch', active)
+      if (active) window.getSelection?.()?.removeAllRanges?.()
+    }
+    el.addEventListener('contextmenu', e => e.preventDefault())
+    el.addEventListener('selectstart', e => e.preventDefault())
+    canvas.addEventListener('dragstart', e => e.preventDefault())
+    // iPadOS / iOS WebKit schedules its native long-press text-selection & callout
+    // recognizer on touchstart even when touch-action:none is set. Non-passive
+    // preventDefault() suppresses native selection while keeping Pointer Events intact.
+    canvas.addEventListener(
+      'touchstart',
+      e => {
+        e.preventDefault()
+        setCanvasTouch(true)
+      },
+      { passive: false },
+    )
+    canvas.addEventListener(
+      'touchmove',
+      e => {
+        e.preventDefault()
+      },
+      { passive: false },
+    )
+    const endTouch = e => {
+      if (!e.touches || e.touches.length === 0) setCanvasTouch(false)
+    }
+    canvas.addEventListener('touchend', endTouch, { passive: true })
+    canvas.addEventListener('touchcancel', endTouch, { passive: true })
+    document.addEventListener('selectstart', e => {
+      if (this.loupeActive || this.points.size > 0 || document.body.classList.contains('is-canvas-touch')) {
+        e.preventDefault()
+      }
+    })
+    window.addEventListener('blur', () => setCanvasTouch(false))
     const clearHoldTimers = () => {
       clearTimeout(this.armTimer)
       clearTimeout(this.pressTimer)
@@ -693,6 +728,7 @@ export class SceneView {
       clearHoldTimers()
       this.start.moved = true
       this.loupeActive = true
+      setCanvasTouch(true)
       const origin = this.local({ x: clientX, y: clientY })
       const hitId = this.pick(origin.x, origin.y, true)
       const part = hitId ? this.model.byId.get(hitId) || this.detail?.byId.get(hitId) : null
@@ -703,6 +739,8 @@ export class SceneView {
       if (hitId) this.showHover(hitId, true)
     }
     canvas.addEventListener('pointerdown', e => {
+      const isTouchLike = e.pointerType === 'touch' || e.pointerType === 'pen'
+      if (isTouchLike) setCanvasTouch(true)
       clearHoldTimers()
       pressRing.hide()
       this.loupeActive = false
@@ -726,7 +764,7 @@ export class SceneView {
         const [one, two] = [...this.points.values()]
         const center = this.local({ x: (one.x + two.x) / 2, y: (one.y + two.y) / 2 })
         this.pinch = { id: this.pick(center.x, center.y, true), amount: 0 }
-      } else if (e.pointerType === 'touch') {
+      } else if (isTouchLike) {
         const origin = this.local(this.start)
         const peekId = this.pick(origin.x, origin.y, true)
         const peekColor = peekId
@@ -772,7 +810,7 @@ export class SceneView {
 
         // Force-touch / growing finger pressure accelerates hold-to-peek loupe
         if (
-          e.pointerType === 'touch' &&
+          (e.pointerType === 'touch' || e.pointerType === 'pen') &&
           this.points.size === 1 &&
           !this.start.moved &&
           this.start.p0 > 0 &&
@@ -782,7 +820,10 @@ export class SceneView {
           return
         }
 
-        if (distance(point, this.start) > (e.pointerType === 'touch' ? TOUCH_SLOP_PX : 4)) {
+        if (
+          distance(point, this.start) >
+          (e.pointerType === 'touch' || e.pointerType === 'pen' ? TOUCH_SLOP_PX : 4)
+        ) {
           this.start.moved = true
           clearHoldTimers()
           pressRing.hide()
@@ -848,7 +889,10 @@ export class SceneView {
         this.vel.yaw = this.vel.pitch = this.vel.x = this.vel.y = 0
       }
       this.points.delete(e.pointerId)
-      if (!this.points.size) this.pinch = null
+      if (!this.points.size) {
+        this.pinch = null
+        setCanvasTouch(false)
+      }
       if (!this.sticky) this.clearHover()
       if (id) {
         haptic('touch')

@@ -200,6 +200,8 @@ h4 {
   gap: 11px;
   font: 650 21px var(--head);
   letter-spacing: -0.047em;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .brand svg {
   filter: drop-shadow(0 0 11px #51eee222);
@@ -385,6 +387,8 @@ h1 {
   min-width: 0;
   min-height: 0;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 #viewport:before {
   content: '';
@@ -403,6 +407,9 @@ h1 {
   height: 100%;
   cursor: grab;
   touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   mix-blend-mode: screen;
   display: block;
 }
@@ -410,6 +417,9 @@ h1 {
   position: absolute;
   inset: 0;
   pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 .annotation {
   pointer-events: auto;
@@ -428,6 +438,9 @@ h1 {
   color: #dfe7f5;
   text-shadow: 0 1px 6px #080a10;
   transition: background 0.15s;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 .annotation:hover {
   background: #151d2bd9;
@@ -1062,7 +1075,7 @@ h1 {
   border: 1px solid #344052;
   background: #121925;
   box-shadow: 0 16px 45px #0009;
-  z-index: 12;
+  z-index: 32;
 }
 .popover .eyebrow {
   display: block;

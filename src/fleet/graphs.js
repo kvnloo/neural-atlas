@@ -280,10 +280,10 @@ export function makeVoltronModelGraph(fleetData, weights, { cartridge = -1, show
 
   const start = b.token('token', -11.3, mint, -0.05)
   start.explain = {
-    eyebrow: 'Voltron-1.3-mini',
+    eyebrow: 'Input',
     meta: '128,000 vocab',
     title: 'Input token',
-    body: 'Tokenized into Voltron-1.3-mini’s 128k LFM3 vocabulary shared with LFM3-Audio-2B.',
+    body: 'Each token ID is looked up as a 2,048-dim vector.',
     stat: '1 token ID → 2,048-dim stream',
   }
 
@@ -298,7 +298,7 @@ export function makeVoltronModelGraph(fleetData, weights, { cartridge = -1, show
       eyebrow: 'Model view',
       meta: short(v.embedStats.params) + ' weights',
       title: 'Token embedding',
-      body: 'Real strided BF16 crop from model.embed_tokens.weight [128,000 × 2,048] in voltron-1.3-mini-v3-bf16.',
+      body: 'Real strided BF16 crop from model.embed_tokens.weight [128,000 × 2,048].',
       stat: `RMS ${v.embedStats.rms} · max |w| ${v.embedStats.maxAbs}`,
       weights: v.embedStats.params,
     },
@@ -316,18 +316,18 @@ export function makeVoltronModelGraph(fleetData, weights, { cartridge = -1, show
       meta: short(v.headStats.params) + ' weights',
       title: 'LM head',
       body: 'Real strided BF16 crop from lm_head.weight [128,000 × 2,048]. Scores every next token.',
-      stat: `RMS ${v.headStats.rms} · 216,014 tok/s (v6e-4 B=2048)`,
+      stat: `RMS ${v.headStats.rms} · max |w| ${v.headStats.maxAbs}`,
       weights: v.headStats.params,
     },
   })
 
   const end = b.token('next', 11.3, gold, 1.05)
   end.explain = {
-    eyebrow: 'Voltron-1.3-mini',
-    meta: 'Exact BF16 · e764b6c2',
+    eyebrow: 'Readout',
+    meta: 'After layer 24',
     title: 'Next token readout',
-    body: 'Greedy / sampled next token emitted after all 24 hybrid layers (mean KL 0.000375 across TPU/MLX).',
-    stat: '317.7 tok/s B=1 · 6,146 tok/s B=64 (M5 MLX)',
+    body: 'The next token is sampled from the LM head scores.',
+    stat: 'Greedy or sampled · 2,048-dim in',
   }
 
   const layers = []
@@ -839,7 +839,7 @@ export function makeInklingModelGraph(
               ? '@abhibuilds · Halo H200 LoRA (3.20×)'
               : isRco
                 ? 'ISTA-DASLab · GSQ-RCO (BF16 Embed)'
-                : 'Inkling-2-Mini · 26.4B MoE (5.4B active)',
+                : 'Input embedding',
         meta: isHalo
           ? '240 LoRA params · 1× B200'
           : isHaloH200
@@ -862,14 +862,14 @@ export function makeInklingModelGraph(
               ? 'Hopper Split-FA3 (_SplitFA3FarAndMerge), Selective GC (84% cap), Static CUDA Graphs, Fused SwiGLU, and MoEWeightedUnpermute inv_map.contiguous() push 1× H200 LoRA SFT from 2,427 to 7,772 tok/s (3.203× geomean; 32K×1 fits at 7,282 tok/s in 123.2 GiB).'
               : isRco
                 ? 'Kept at exact 16-bit BF16 on disk (0.93 GB) because llama.cpp keeps embeddings off GPU VRAM.'
-                : 'Maps input tokens into Inkling-2-Mini’s 2,304-dim residual stream before the 6-layer prelude.',
+                : 'Maps input tokens into the 2,304-dim residual stream before the 6-layer prelude.',
         stat: isTrellis
           ? `${tierRamLabel} GPU RAM · 95.7% macro BF16`
           : isHalo
             ? '5.09× BF16 on 1× B200 · 7/7 Halo checks'
             : isHaloH200
               ? '3.20× on 1× H200 · 241/241 Gate-1 tests'
-              : '26.4B total / 5.4B active across 48 visits',
+              : 'Shared 2,304-dim stream · 48 visits',
       },
     },
   )
@@ -895,7 +895,7 @@ export function makeInklingModelGraph(
             ? '@pranavkarra · Halo opt-inkling'
             : isHaloH200
               ? '@abhibuilds · Halo H200 opt-inkling'
-              : 'Inkling-2-Mini · 26.4B MoE',
+              : 'Output head',
         meta: isHalo ? '3,139 → 15,990 tok/s' : isHaloH200 ? '2,427 → 7,772 tok/s' : '48 visits / 24 blocks',
         title: isHalo
           ? 'BF16 Loss & Gradient Parity'
@@ -1042,7 +1042,7 @@ export function makeInklingModelGraph(
                 : isGlobal
                   ? 'Global Attn'
                   : 'Sliding w=1024',
-        title: `Inkling-2-Mini · ${phaseLabel}`,
+        title: phaseLabel,
         body: isTrellis
           ? 'Conditional expansion adds a 2-bit residual onto high-weight active experts (router weight > 0.8836, ~4 of 8), while cache presets (0.6gb → all) trade GPU RAM for NVMe/RAM streaming with identical logits.'
           : isHalo
@@ -1062,7 +1062,7 @@ export function makeInklingModelGraph(
               ? '@abhibuilds · 3.2030× H200 · 7,772 tok/s · 32K fit'
               : isRco
                 ? 'ISTA-DASLab · 98.33% AIME25 · 86.20% GPQA-D'
-                : '26.4B MoE / 5.4B active · 40 sliding + 8 global visits',
+                : '40 sliding + 8 global visits',
       },
     })
     layers.push(face)
@@ -1297,7 +1297,7 @@ export function makeInklingLayerGraph(fleetData, weights, layerNum = 1, { unroll
       body: isGlobal
         ? 'Full-sequence 24Q/8KV global attention checkpoint (with attention sinks & log-scaling) syncing long-range reasoning across loop passes.'
         : 'Bounded 1,024-token sliding window (24Q/8KV) plus learned attention sinks keeping KV RAM tight across 48 unrolled visits.',
-      stat: '40 sliding + 8 global visits · 24Q / 8KV × 128',
+      stat: '24Q / 8KV × 128 heads',
     },
   })
 
@@ -1330,7 +1330,7 @@ export function makeInklingLayerGraph(fleetData, weights, layerNum = 1, { unroll
       meta: isCore ? '128 exp · top-8 · ×3 passes' : '128 exp · top-8 · boundary',
       title: 'MLP Norm + ShortConv + 128-Expert Router',
       body: 'Applies mlp_norm and mlp_sconv (k=4), then routes each token to top-8 of 128 experts (route_scale=8.0) — reused 3× in the looped core.',
-      stat: '26.4B total / 5.4B active across 48 visits',
+      stat: 'Top-8 of 128 experts per visit',
     },
   })
   b.bundle(outProj, moeRouter, 88, { alpha: 0.28, cross: 0.48 })
@@ -1438,13 +1438,13 @@ export function makeFamilyModelGraph(spec, weights, { breakthrough = null } = {}
 
   const start = b.token('token', startX, isMuseHalo ? amber : a.colA, -0.05)
   start.explain = {
-    eyebrow: isMuseHalo ? '@clasher11102 · Halo BF16 (2.034×)' : spec.familyLabel,
-    meta: isMuseHalo ? '1× B200 · Pure BF16' : spec.badge,
-    title: isMuseHalo ? '11-Point SFT Sweep (1K–16K · 3 Repeats)' : `${spec.name} · ${a.inLabel || 'Input'}`,
+    eyebrow: isMuseHalo ? '@clasher11102 · Halo BF16 (2.034×)' : 'Input',
+    meta: isMuseHalo ? '1× B200 · Pure BF16' : `d = ${a.dim}`,
+    title: isMuseHalo ? '11-Point SFT Sweep (1K–16K · 3 Repeats)' : a.inLabel || 'Input',
     body: isMuseHalo
       ? 'Pure BF16 LoRA SFT across all 52 layers (zero quantization, 2 files + 4-line hook): 3,781 → 7,689 tok/s/GPU (2.034× geomean, 1.64×–3.54×).'
-      : spec.whySpecial,
-    stat: isMuseHalo ? '550 → 155 ms at 1K×1 (+6.8 GiB) · 7/7 checks' : spec.headline,
+      : `Each input unit becomes a ${a.dim.toLocaleString('en-US')}-dim vector.`,
+    stat: isMuseHalo ? '550 → 155 ms at 1K×1 (+6.8 GiB) · 7/7 checks' : `d = ${a.dim}`,
   }
 
   const embed = b.plate(
@@ -1463,13 +1463,13 @@ export function makeFamilyModelGraph(spec, weights, { breakthrough = null } = {}
       cover: true,
       weights: weights?.derivedCrop((a.seed % 17) + 1, 48, 24),
       explain: {
-        eyebrow: isMuseHalo ? '@clasher11102 · Triton Philox + CUDA Graph' : `${spec.familyLabel} · Entry`,
-        meta: isMuseHalo ? '−168 KiB/tok/layer' : `d = ${a.dim}`,
+        eyebrow: isMuseHalo ? '@clasher11102 · Triton Philox + CUDA Graph' : 'Model view',
+        meta: isMuseHalo ? '−168 KiB/tok/layer' : 'Config schematic',
         title: isMuseHalo ? 'Fused Norms + QK-RoPE + Philox LoRA' : a.embedTitle || 'Embedding',
         body: isMuseHalo
           ? 'Regenerates rank-64 LoRA dropout masks in backward with 7-round Triton Philox instead of saving 168 KiB/tok/layer of dropped inputs & byte masks, unlocking dynamic 52-layer live residency.'
-          : spec.howItWorks,
-        stat: isMuseHalo ? '2.034× geomean on 1× B200 · 7 LoRA projs/L' : `${N} layers · ${spec.name}`,
+          : 'Looks up the vector for each input unit before layer 01.',
+        stat: isMuseHalo ? '2.034× geomean on 1× B200 · 7 LoRA projs/L' : `Derived crop · d = ${a.dim}`,
       },
     },
   )
@@ -1490,24 +1490,24 @@ export function makeFamilyModelGraph(spec, weights, { breakthrough = null } = {}
       cover: true,
       weights: weights?.derivedCrop((a.seed % 19) + 2, 48, 24),
       explain: {
-        eyebrow: isMuseHalo ? '@clasher11102 · 202k Vocab Head Compaction' : `${spec.familyLabel} · Readout`,
-        meta: isMuseHalo ? '3,781 → 7,689 tok/s' : spec.status,
+        eyebrow: isMuseHalo ? '@clasher11102 · 202k Vocab Head Compaction' : 'Model view',
+        meta: isMuseHalo ? '3,781 → 7,689 tok/s' : 'Config schematic',
         title: isMuseHalo ? 'Compacted 202k LM Head (Masked Prompt Skip)' : a.outTitle || 'LM head',
         body: isMuseHalo
           ? 'Compacts masked prompt rows before the 202,048-token output head while keeping exact BF16 parity across all 7 Halo correctness checks on all 11 sweep points.'
-          : spec.whySpecial,
-        stat: isMuseHalo ? '550 → 155 ms (1k×1) · ~36 vs 73 B200-hrs/1B tok' : `Try locally: ${spec.tryCmd}`,
+          : 'Scores every candidate output from the final hidden state.',
+        stat: isMuseHalo ? '550 → 155 ms (1k×1) · ~36 vs 73 B200-hrs/1B tok' : `Derived crop · d = ${a.dim}`,
       },
     },
   )
 
   const end = b.token('next', endX, isMuseHalo ? '#46f5de' : gold, 1.05)
   end.explain = {
-    eyebrow: spec.familyLabel,
-    meta: spec.name,
+    eyebrow: 'Readout',
+    meta: `d = ${a.dim}`,
     title: a.outLabel || 'Next token',
-    body: spec.howItWorks,
-    stat: spec.badge,
+    body: 'The chosen output feeds back in for the next step.',
+    stat: 'After final layer',
   }
 
   const layers = []
@@ -1542,14 +1542,18 @@ export function makeFamilyModelGraph(spec, weights, { breakthrough = null } = {}
       explain: {
         eyebrow: isMuseHalo
           ? `Halo BF16 Knapsack (2.03×) · Layer ${two(i + 1)} / ${N}`
-          : `${spec.familyLabel} · Layer ${two(i + 1)} / ${N}`,
+          : `Layer ${two(i + 1)} / ${N}`,
         meta: isMuseHalo
           ? accent
             ? 'NoPE + Fused Norm'
             : isOffloadBand
               ? 'Async Pinned MLP'
               : 'Live HBM + Philox'
-          : spec.name,
+          : kind === 'moe'
+            ? 'Sparse MoE'
+            : kind === 'full' || kind === 'option'
+              ? 'Key layer'
+              : 'Dense block',
         title: a.labelAt(i),
         body: isMuseHalo
           ? 'Dynamic 52-layer knapsack keeps activations live in B200 HBM (or async-offloads up to 28 MLP gate/up pairs at short max-batch) while 7-round Triton Philox regenerates LoRA dropout masks in backward and fused Triton kernels cover 4× (1+w) RMSNorms, QK-RoPE, and sigmoid gate.'
@@ -1596,7 +1600,7 @@ export function makeFamilyModelGraph(spec, weights, { breakthrough = null } = {}
   b.label(embed, a.embedTitle || 'Embedding', '', 1, { length: 38 })
   b.label(
     layers[Math.floor(N / 2)],
-    isMuseHalo ? '52L Knapsack · 2.034× B200' : spec.familyLabel,
+    isMuseHalo ? '52L Knapsack · 2.034× B200' : 'Layer stack',
     isMuseHalo ? '3,781 → 7,689 tok/s · BF16' : `× ${N}`,
     1,
     {
@@ -1647,7 +1651,7 @@ export function makeFamilyLayerGraph(spec, weights, layerNum = 1) {
   const kind = a.kindAt(i)
   const b = makeBuilder((a.seed || 6400) + layerNum * 31)
   const crop = k => weights?.derivedCrop(((a.seed || 7) + i * 5 + k) % 24, 24, 16)
-  const eyebrow = `${spec.name} · Layer ${two(layerNum)} / ${total}`
+  const eyebrow = `Layer ${two(layerNum)} / ${total}`
   const isCua = spec.id === 'cua-s1'
   const isZaya = spec.id === 'zaya'
   const isMoe = kind === 'moe' || isZaya
@@ -1763,7 +1767,7 @@ export function makeFamilyLayerGraph(spec, weights, layerNum = 1) {
         meta: 'Config schematic · exact shapes',
         title: ms.title,
         body: ms.note,
-        stat: `d = ${a.dim} · ${spec.familyLabel}`,
+        stat: `d = ${a.dim} · exact shapes`,
       },
     })
     b.bundle(inNorm, p, 48, { spread: 0.22, alpha: 0.26 })
@@ -1806,7 +1810,7 @@ export function makeFamilyLayerGraph(spec, weights, layerNum = 1) {
       body: isZaya
         ? 'Lifts CCA attention readout back to d=2,048 with learnable residual scaling.'
         : `Combines attention heads back into the ${a.dim.toLocaleString('en-US')}-dim residual stream.`,
-      stat: spec.badge,
+      stat: `[${a.dim} × ${a.dim}] · residual add`,
     },
   })
   b.bundle(mixer, outProj, 108, { cross: 0.28, alpha: 0.22 })
@@ -1846,7 +1850,7 @@ export function makeFamilyLayerGraph(spec, weights, layerNum = 1) {
       body: isMoe
         ? 'Active routed SwiGLU experts selected for this token.'
         : 'SiLU-gated expansion layer inside the feed-forward block.',
-      stat: spec.headline,
+      stat: `SiLU gate · d = ${a.dim}`,
     },
   })
   const w3 = b.plate('ffn-w3', 4.95, -1.55, -0.22, 2.35, 2.1, pink, {
@@ -1861,7 +1865,7 @@ export function makeFamilyLayerGraph(spec, weights, layerNum = 1) {
       body: isMoe
         ? 'Parallel up-projection inside the active sparse experts.'
         : 'Elementwise multiplier paired with SiLU(w1).',
-      stat: `Config schematic · d = ${a.dim}`,
+      stat: `Elementwise product · d = ${a.dim}`,
     },
   })
   const w2 = b.plate('ffn-w2', 7.65, 0, 0, 4.7, 2.05, amber, {
@@ -1874,7 +1878,7 @@ export function makeFamilyLayerGraph(spec, weights, layerNum = 1) {
       meta: isMoe ? 'Weighted Expert Sum' : 'SwiGLU Down (w2)',
       title: isMoe ? 'Expert Down & Merge (w2)' : 'FFN Down projection (w2)',
       body: `Contracts expanded hidden features back to ${a.dim.toLocaleString('en-US')} dimensions.`,
-      stat: `Try locally: ${spec.tryCmd}`,
+      stat: `Projects back to d = ${a.dim}`,
     },
   })
   const collect = b.plate('collect', 10.3, 0, 0, 4.65, 1.85, gold, {
@@ -1942,10 +1946,10 @@ export function makeSLMNetworkGraph(fleetData, weights, selectedId = 'voltron-1.
   // Central functional-sr :8749 router luminous orb + crystalline routing plate
   const hub = b.token('hub', 0, mint, 0.5, 0, 0)
   hub.explain = {
-    eyebrow: 'Studio Loopback Router · 6 LM Families',
-    meta: '127.0.0.1:8749',
+    eyebrow: 'Local SLM Router · 7 LM Families',
+    meta: 'opt-in local bridge',
     title: 'functional-sr · engram L1',
-    body: 'Routes live requests across 11 independent models from 6 LM families via Known-State Shield, HobbyLM semantic retrieval, CUA-S1 GUI gating, and disagreement escalation. Zero cross-family weight sharing.',
+    body: 'Routes live requests across 11 independent models from 7 LM families via Known-State Shield, HobbyLM semantic retrieval, CUA-S1 GUI gating, and disagreement escalation. Zero cross-family weight sharing.',
     stat: 'Tap any glowing model stack to inspect or open its 3D architecture',
   }
   const hubPlate = b.plate('hub-plate', 0, 0, 0, 1.45, 1.25, mint, {
@@ -2698,4 +2702,338 @@ export function makeSwarmTraceGraph(
     },
   }
   return graph
+}
+
+/**
+ * 6. Standalone Isolated Single-Component Specimen Graph (#concept/<timeline-node-id>)
+ *    Renders a historical math/physics/NN breakthrough floating cleanly alone in 3D space
+ *    (like "Only this layer" mode, zero surrounding SLM clutter) with real BF16 texture crops
+ *    and additive fiber flow.
+ */
+export function makeConceptSpecimenGraph(node, weights) {
+  const c = node?.concept || {}
+  const seed = c.seed || 2017
+  const b = makeBuilder(seed)
+  const accent = c.accent || cyan
+  const structure = c.structure || 'single'
+  const baseExplain = (title, meta, body, stat) => ({
+    eyebrow: `${node.yearLabel} · ${node.paperVenue || 'Foundational Primitive'}`,
+    meta,
+    title,
+    body,
+    stat,
+  })
+
+  const start = b.token('in', -8.4, accent, -0.05)
+  start.explain = baseExplain(c.inLabel || 'Input', node.yearLabel, node.summary, node.equation)
+  const end = b.token('out', 8.4, gold, 1.05)
+  end.explain = baseExplain(
+    c.outLabel || 'Output',
+    c.dims || node.yearLabel,
+    c.role || node.summary,
+    node.equation,
+  )
+
+  if (structure === 'single') {
+    const main = b.plate('concept-main', 0, 0, 0, 5.8, 3.2, accent, {
+      w: 0.24,
+      cols: 28,
+      rows: 56,
+      t: 0.5,
+      cover: true,
+      dense: true,
+      weights: weights?.derivedCrop((seed % 23) + 1, 56, 28),
+      explain: baseExplain(
+        c.plateTitle || node.title,
+        c.dims || node.yearLabel,
+        c.role || node.summary,
+        node.equation,
+      ),
+    })
+    b.bundle(start, main, 160, { alpha: 0.28, from: accent, to: accent, spread: 0.34, cross: 0.72 })
+    b.bundle(main, end, 160, { alpha: 0.28, from: accent, to: gold, spread: 0.34, cross: 0.72 })
+    b.label(main, c.plateTitle || node.title, c.plateSub || c.dims || '', 1, {
+      color: accent,
+      length: 46,
+      x: 0,
+    })
+  } else if (structure === 'skip') {
+    const main = b.plate('concept-main', 0, -0.1, 0, 4.6, 2.55, accent, {
+      w: 0.22,
+      cols: 24,
+      rows: 48,
+      t: 0.48,
+      cover: true,
+      dense: true,
+      weights: weights?.derivedCrop((seed % 19) + 3, 48, 24),
+      explain: baseExplain(c.plateTitle || node.title, c.dims || '', c.role || node.summary, node.equation),
+    })
+    const merge = b.plate('concept-aux', 4.6, 0, 0, 3.8, 2.0, gold, {
+      w: 0.16,
+      cols: 20,
+      rows: 40,
+      t: 0.84,
+      weights: weights?.derivedCrop((seed % 19) + 7, 40, 20),
+      explain: baseExplain(c.skipTitle || 'Residual Merge', 'Identity + F(x)', node.summary, node.equation),
+    })
+    const entry = b.plate('concept-entry', -4.6, 0, 0, 3.6, 1.9, cyan, {
+      w: 0.15,
+      cols: 18,
+      rows: 36,
+      t: 0.16,
+      weights: weights?.derivedCrop((seed % 19) + 1, 36, 18),
+      explain: baseExplain(
+        'Input Stream xₗ',
+        'Residual highway entry',
+        c.role || node.summary,
+        node.equation,
+      ),
+    })
+    b.bundle(start, entry, 110, { alpha: 0.24, from: cyan, to: cyan, spread: 0.26, cross: 0.6 })
+    b.bundle(entry, main, 120, { alpha: 0.22, from: cyan, to: accent, spread: 0.3, cross: 0.55 })
+    b.bundle(main, merge, 120, { alpha: 0.22, from: accent, to: gold, spread: 0.3, cross: 0.55 })
+    b.bundle(merge, end, 110, { alpha: 0.26, from: gold, to: gold, spread: 0.26, cross: 0.6 })
+    b.bypass(entry, merge, 1, 8, gold, 4.6)
+    b.label(main, c.plateTitle || 'Transform F(x)', c.dims || '', -1, { color: accent, length: 22 })
+    b.label(merge, c.skipTitle || 'Skip Highway', 'x + F(x)', 1, { color: gold, length: 44 })
+  } else if (structure === 'lora') {
+    const base = b.plate('concept-main', 0, -0.75, 0, 5.1, 2.8, blue, {
+      w: 0.24,
+      cols: 24,
+      rows: 48,
+      t: 0.5,
+      cover: true,
+      opacity: 0.82,
+      weights: weights?.derivedCrop((seed % 17) + 2, 48, 24),
+      explain: baseExplain(
+        c.plateTitle || 'Frozen Base W₀',
+        'Stationary weights',
+        c.role || node.summary,
+        node.equation,
+      ),
+    })
+    const loraA = b.plate('concept-lora-a', -2.1, 3.05, 0.35, 1.95, 1.25, gold, {
+      w: 0.08,
+      cols: 12,
+      rows: 32,
+      t: 0.38,
+      dense: true,
+      weights: weights?.derivedCrop((seed % 17) + 9, 32, 12),
+      explain: baseExplain(
+        'Low-Rank Down A',
+        'r × d_in',
+        'Projects input down into a compact rank-r bottleneck.',
+        node.equation,
+      ),
+    })
+    const loraB = b.plate('concept-aux', 2.1, 3.05, 0.35, 1.95, 1.25, amber, {
+      w: 0.08,
+      cols: 12,
+      rows: 32,
+      t: 0.64,
+      dense: true,
+      weights: weights?.derivedCrop((seed % 17) + 11, 32, 12),
+      explain: baseExplain(
+        c.auxTitle || 'Low-Rank Up B',
+        'd_out × r',
+        'Projects rank-r delta back into output space and adds to W₀x.',
+        node.equation,
+      ),
+    })
+    b.bundle(start, base, 130, { alpha: 0.2, from: blue, to: blue, spread: 0.3, cross: 0.65 })
+    b.bundle(base, end, 130, { alpha: 0.2, from: blue, to: cyan, spread: 0.3, cross: 0.65 })
+    b.bundle(start, loraA, 72, { alpha: 0.3, from: gold, to: gold, spread: 0.22, cross: 0.45 })
+    b.bundle(loraA, loraB, 84, { alpha: 0.34, from: gold, to: amber, spread: 0.16, cross: 0.4 })
+    b.bundle(loraB, end, 72, { alpha: 0.3, from: amber, to: gold, spread: 0.22, cross: 0.45 })
+    b.label(base, c.plateTitle || 'Frozen Base W₀', 'unchanged', -1, { color: blue, length: 42 })
+    b.label(loraB, c.auxTitle || 'LoRA ΔW = B·A', c.dims || 'rank r ≪ d', 1, { color: gold, length: 44 })
+  } else if (structure === 'gated') {
+    const gate = b.plate('concept-main', -1.8, 1.75, 0.2, 3.3, 2.1, accent, {
+      w: 0.18,
+      cols: 20,
+      rows: 40,
+      t: 0.36,
+      dense: true,
+      weights: weights?.derivedCrop((seed % 17) + 4, 40, 20),
+      explain: baseExplain(
+        c.plateTitle || 'Multiplicative Gate',
+        c.dims || '',
+        c.role || node.summary,
+        node.equation,
+      ),
+    })
+    const val = b.plate('concept-val', -1.8, -1.75, -0.2, 3.3, 2.1, cyan, {
+      w: 0.18,
+      cols: 20,
+      rows: 40,
+      t: 0.36,
+      weights: weights?.derivedCrop((seed % 17) + 8, 40, 20),
+      explain: baseExplain('Value / Linear Branch', 'Parallel signal', node.summary, node.equation),
+    })
+    const out = b.plate('concept-aux', 2.8, 0, 0, 4.4, 2.4, gold, {
+      w: 0.19,
+      cols: 22,
+      rows: 44,
+      t: 0.74,
+      dense: true,
+      weights: weights?.derivedCrop((seed % 17) + 12, 44, 22),
+      explain: baseExplain(
+        c.auxTitle || 'Gated Output ⊙',
+        c.plateSub || '',
+        c.role || node.summary,
+        node.equation,
+      ),
+    })
+    b.bundle(start, gate, 90, { alpha: 0.26, from: accent, to: accent, spread: 0.25, cross: 0.55 })
+    b.bundle(start, val, 90, { alpha: 0.24, from: cyan, to: cyan, spread: 0.25, cross: 0.55 })
+    b.bundle(gate, out, 100, { alpha: 0.28, from: accent, to: gold, spread: 0.25, cross: 0.5 })
+    b.bundle(val, out, 100, { alpha: 0.24, from: cyan, to: gold, spread: 0.25, cross: 0.5 })
+    b.bundle(out, end, 120, { alpha: 0.28, from: gold, to: gold, spread: 0.26, cross: 0.6 })
+    b.label(gate, c.plateTitle || 'Gate Branch', '⊙ modulate', 1, { color: accent, length: 40 })
+    b.label(out, c.auxTitle || 'Merged Out', c.dims || '', -1, { color: gold, length: 42 })
+  } else if (structure === 'pyramid') {
+    const stages = c.stages || ['Conv 1', 'Conv 2', 'Conv 3', 'FC 1', 'Head']
+    const plates = stages.map((st, idx) => {
+      const f = idx / Math.max(1, stages.length - 1)
+      const x = -4.8 + f * 9.6
+      const h = 5.4 - f * 1.9
+      const d = 2.7 - f * 0.9
+      const col = blend(accent, gold, f)
+      const p = b.plate(idx === 0 ? 'concept-main' : `concept-stage-${idx}`, x, 0, 0, h, d, col, {
+        w: 0.14 + f * 0.08,
+        cols: 20,
+        rows: 40,
+        t: 0.15 + f * 0.7,
+        dense: idx === 0 || idx === stages.length - 1,
+        weights: weights?.derivedCrop((seed % 13) + idx + 2, 40, 20),
+        explain: baseExplain(
+          st,
+          `${node.yearLabel} · Stage ${idx + 1}/${stages.length}`,
+          c.role || node.summary,
+          node.equation,
+        ),
+      })
+      b.label(
+        p,
+        st,
+        idx === 0 ? 'spatial filters' : idx === stages.length - 1 ? 'logits' : '',
+        idx % 2 === 0 ? 1 : -1,
+        {
+          color: col,
+          length: 34,
+        },
+      )
+      return p
+    })
+    b.bundle(start, plates[0], 110, { alpha: 0.26, from: accent, to: accent, spread: 0.26, cross: 0.65 })
+    for (let i = 0; i < plates.length - 1; i++) {
+      b.bundle(plates[i], plates[i + 1], 92, { alpha: 0.24, spread: 0.2, cross: 0.5 })
+    }
+    b.bundle(plates[plates.length - 1], end, 110, {
+      alpha: 0.26,
+      from: gold,
+      to: gold,
+      spread: 0.26,
+      cross: 0.65,
+    })
+  } else if (structure === 'moe') {
+    const router = b.plate('concept-main', -4.2, 0, 0, 3.8, 2.0, accent, {
+      w: 0.16,
+      cols: 18,
+      rows: 36,
+      t: 0.2,
+      dense: true,
+      weights: weights?.derivedCrop((seed % 17) + 1, 36, 18),
+      explain: baseExplain(
+        c.plateTitle || 'Top-K Router',
+        c.dims || '',
+        c.role || node.summary,
+        node.equation,
+      ),
+    })
+    const merge = b.plate('concept-aux', 4.4, 0, 0, 3.8, 2.0, gold, {
+      w: 0.16,
+      cols: 18,
+      rows: 36,
+      t: 0.82,
+      dense: true,
+      weights: weights?.derivedCrop((seed % 17) + 9, 36, 18),
+      explain: baseExplain('Weighted Expert Sum', 'Σ pₑ FFNₑ(x)', node.summary, node.equation),
+    })
+    b.bundle(start, router, 110, { alpha: 0.26, from: accent, to: accent, spread: 0.24, cross: 0.6 })
+    const expertYs = [-2.6, -1.3, 0, 1.3, 2.6]
+    expertYs.forEach((ey, idx) => {
+      const active = idx === 1 || idx === 3
+      const col = active ? (idx === 1 ? gold : cyan) : '#3b4e6b'
+      const exp = b.plate(`concept-exp-${idx}`, 0.1, ey, active ? 0.35 : -0.25, 1.05, 1.65, col, {
+        w: active ? 0.14 : 0.08,
+        cols: 14,
+        rows: 24,
+        t: 0.5,
+        opacity: active ? 0.98 : 0.32,
+        dense: active,
+        weights: weights?.derivedCrop((seed % 13) + idx + 4, 24, 14),
+        explain: baseExplain(
+          active ? `Active Expert #${idx + 1}` : `Dormant Expert #${idx + 1}`,
+          active ? 'Selected by Top-K gate' : 'Zero FLOPs this token',
+          c.role || node.summary,
+          node.equation,
+        ),
+      })
+      b.bundle(router, exp, active ? 68 : 16, {
+        alpha: active ? 0.32 : 0.06,
+        from: accent,
+        to: col,
+        spread: 0.14,
+        cross: 0.35,
+      })
+      if (active) {
+        b.bundle(exp, merge, 68, { alpha: 0.32, from: col, to: gold, spread: 0.14, cross: 0.35 })
+      }
+    })
+    b.bundle(merge, end, 110, { alpha: 0.26, from: gold, to: gold, spread: 0.24, cross: 0.6 })
+    b.label(router, c.plateTitle || 'Top-K Router', 'sparse gate', -1, { color: accent, length: 40 })
+    b.label(merge, 'Active Experts', 'only K wake up', 1, { color: gold, length: 42 })
+  } else {
+    const left = b.plate('concept-main', -2.55, 0, 0, 5.1, 2.75, accent, {
+      w: 0.2,
+      cols: 24,
+      rows: 48,
+      t: 0.34,
+      cover: true,
+      dense: true,
+      weights: weights?.derivedCrop((seed % 19) + 2, 48, 24),
+      explain: baseExplain(c.plateTitle || node.title, c.dims || '', c.role || node.summary, node.equation),
+    })
+    const right = b.plate('concept-aux', 2.55, 0, 0, 5.1, 2.75, blend(accent, gold, 0.55), {
+      w: 0.2,
+      cols: 24,
+      rows: 48,
+      t: 0.68,
+      cover: true,
+      dense: true,
+      weights: weights?.derivedCrop((seed % 19) + 6, 48, 24),
+      explain: baseExplain(c.auxTitle || 'Stage 2', c.plateSub || '', node.summary, node.equation),
+    })
+    b.bundle(start, left, 130, { alpha: 0.26, from: accent, to: accent, spread: 0.28, cross: 0.65 })
+    b.bundle(left, right, 140, { alpha: 0.28, from: accent, to: gold, spread: 0.26, cross: 0.6 })
+    b.bundle(right, end, 130, { alpha: 0.26, from: gold, to: gold, spread: 0.28, cross: 0.65 })
+    b.label(left, c.plateTitle || node.title, c.plateSub || '', 1, { color: accent, length: 44 })
+    b.label(right, c.auxTitle || 'Output Stage', c.dims || '', -1, { color: gold, length: 42 })
+  }
+
+  b.label(start, 'Input', '', -1, { token: 'input', length: 38 })
+  b.label(end, 'Output', '', -1, { token: 'output', length: 38 })
+
+  return {
+    nodes: b.nodes,
+    plates: b.plates,
+    cables: b.cables,
+    labels: b.labels,
+    dots: b.dots,
+    mode: 'model',
+    hasCustomWeights: true,
+    staticLayout: true,
+    conceptId: node.id,
+  }
 }
