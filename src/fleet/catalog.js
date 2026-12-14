@@ -175,6 +175,7 @@ export const MODEL_CATALOG = Object.freeze([
       ],
       links: [
         { label: '@shinboson 617.6 MB Lens', hash: '#c/inkling-lookatmyquant' },
+        { label: '@pranavkarra 5.09× Halo BF16', hash: '#c/inkling-halo-bf16' },
         { label: 'ISTA-DASLab GSQ-RCO', hash: '#c/inkling-gsq-rco' },
         { label: '48 Unrolled Visits View', hash: '#exp/inkling-48' },
         { label: 'Looped Core Exit (Block 18)', hash: '#inkling/layer/18' },
@@ -185,6 +186,10 @@ export const MODEL_CATALOG = Object.freeze([
       {
         label: '@shinboson LAMQ (617 MB)',
         url: 'https://huggingface.co/shinmegamiboson/Inkling-2-Mini-LookAtMyQuant-0.6-8.7GB',
+      },
+      {
+        label: '@pranavkarra Halo 5.09×',
+        url: 'https://huggingface.co/spaces/pranavkarra/halo-opt-inkling-writeup',
       },
       {
         label: 'ISTA-DASLab GSQ-RCO',
