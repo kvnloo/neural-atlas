@@ -507,6 +507,18 @@
     padding: 0 8px;
     font-size: 11px;
   }
+  .recording {
+    display: none;
+  }
+  #now {
+    max-width: 100%;
+    min-width: 0;
+  }
+  #now-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 @media (max-width: 560px) {
   .navbar nav {
