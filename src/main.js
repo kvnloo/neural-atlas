@@ -33,19 +33,23 @@ import {
   makeVoltronModelGraph,
   makeVoltronLayerGraph,
   makeInklingModelGraph,
+  makeFamilyModelGraph,
   makeSLMNetworkGraph,
   makeSwarmTraceGraph,
   voltronLayerLabel,
 } from './fleet/graphs.js'
 import {
   MODEL_CATALOG,
+  catalogById,
   activeTraceContext,
   voltronInspector,
   inklingInspector,
+  familyModelInspector,
   networkInspector,
   traceInspector,
   renderVoltronScale,
 } from './fleet/panels.js'
+import { haptic, stickySnap } from './fleet/haptics.js'
 
 const $ = s => document.querySelector(s)
 const $$ = s => [...document.querySelectorAll(s)]
@@ -84,10 +88,14 @@ const state = {
 }
 
 let activeSwarmGraph = null
+let hasMountedOnce = false
+let voltronStripReady = false
+let lastChapHighlight = ''
+let lastMarkMask = -1
 const trace = () => examples[state.example]
 const scene = new SceneView($('#viewport'), selectPart)
 let pass, frame, stamp, lastInspectorLayer
-const read = () => ({ pass, frame, ex: trace(), layer: state.cursor, scene })
+const read = () => ({ pass, frame, ex: trace(), layer: state.cursor, scene, activeModel: state.activeModel })
 const inspector = $('#inspector')
 
 const bridge = createLiveBridge(bs => {
@@ -127,8 +135,23 @@ function updateLiveChip(bs) {
 
 function updateTitleChrome() {
   const isTrace = state.view === 'trace'
-  const cat = MODEL_CATALOG.find(m => m.id === state.activeModel) || MODEL_CATALOG[0]
+  const cat = catalogById(state.activeModel)
   $('#active-model-name').textContent = isTrace ? 'GCP Spot TPU Swarm' : cat.name
+  const famPill = $('#active-family-pill')
+  if (famPill) {
+    famPill.textContent = isTrace ? 'GCP Spot TPU' : cat.familyLabel
+    famPill.style.setProperty('--fc', isTrace ? '#46f5de' : cat.familyColor)
+  }
+  const repoLink = $('#repo-link')
+  const repoLabel = $('#repo-link-label')
+  if (repoLink) {
+    const primaryRepo = isTrace
+      ? { label: 'lfm3-mlx', url: 'https://github.com/kvnloo/lfm3-mlx' }
+      : cat.repos?.[0] || { label: 'GitHub', url: 'https://github.com/kvnloo/qwen-atlas' }
+    repoLink.href = primaryRepo.url
+    repoLink.title = `Open ${primaryRepo.label}`
+    if (repoLabel) repoLabel.textContent = 'Repo'
+  }
   $('#voltron-logo').hidden = !isTrace && state.activeModel === 'qwen4'
   $('#qwen-logo').hidden = isTrace || state.activeModel !== 'qwen4'
   $('#active-model-stats').innerHTML = isTrace ? traceStatsHtml() : cat.statsHtml
@@ -258,8 +281,10 @@ function syncTraceState(renderPanel = false) {
   }
 }
 
-function mountActiveGraph({ keepLayer = false } = {}) {
+function mountActiveGraph({ keepLayer = false, preserveView = false } = {}) {
   activeSwarmGraph = null
+  const instant = !hasMountedOnce || keepLayer
+  hasMountedOnce = true
   if (state.view === 'trace') {
     const g = makeSwarmTraceGraph(fleetData, voltronWeights, {
       frontierS: state.traceFrontier,
@@ -267,7 +292,11 @@ function mountActiveGraph({ keepLayer = false } = {}) {
       selectedItem: state.traceSelectedItem,
     })
     activeSwarmGraph = g
-    scene.setGraph(g, { homePose: { yaw: 0, pitch: 0.02, magnification: 1, x: 0, y: 0 }, instant: true })
+    scene.setGraph(g, {
+      homePose: { yaw: 0, pitch: 0.02, magnification: 1, x: 0, y: 0 },
+      instant,
+      preserveView,
+    })
     syncTraceState(true)
     reflectTracePlay()
     return
@@ -281,7 +310,8 @@ function mountActiveGraph({ keepLayer = false } = {}) {
     scene.setGraph(g, {
       detailFactory: l => makeVoltronLayerGraph(fleetData, voltronWeights, l),
       homePose: { yaw: 0.5, pitch: 0.265, magnification: 1, x: 0, y: 0 },
-      instant: true,
+      instant,
+      preserveView,
     })
     const lf = bridge.state.activeFrame >= 0 ? bridge.state.frames[bridge.state.activeFrame] : null
     const ctx = activeTraceContext(fleetData, state.traceFrontier, state.traceSampleIndex)
@@ -297,7 +327,8 @@ function mountActiveGraph({ keepLayer = false } = {}) {
     const g = makeInklingModelGraph(fleetData, voltronWeights, { unrolled: state.inklingUnrolled })
     scene.setGraph(g, {
       homePose: { yaw: 0.44, pitch: 0.25, magnification: 1, x: 0, y: 0 },
-      instant: true,
+      instant,
+      preserveView,
     })
     scene.labels.token(null, 'prompt', 'pass ×3')
     return
@@ -306,9 +337,22 @@ function mountActiveGraph({ keepLayer = false } = {}) {
   if (state.activeModel === 'network') {
     const g = makeSLMNetworkGraph(fleetData, voltronWeights, state.netModelId)
     scene.setGraph(g, {
-      homePose: { yaw: 0.1, pitch: 0.16, magnification: 1, x: 0, y: 0 },
-      instant: true,
+      homePose: { yaw: 0.08, pitch: 0.14, magnification: 1, x: 0, y: 0 },
+      instant,
+      preserveView,
     })
+    return
+  }
+
+  const cat = catalogById(state.activeModel)
+  if (cat?.archSpec) {
+    const g = makeFamilyModelGraph(cat, voltronWeights)
+    scene.setGraph(g, {
+      homePose: { yaw: 0.48, pitch: 0.25, magnification: 1, x: 0, y: 0 },
+      instant,
+      preserveView,
+    })
+    if (cat.orbs) scene.labels.token(null, cat.orbs[0], cat.orbs[1])
     return
   }
 
@@ -316,7 +360,8 @@ function mountActiveGraph({ keepLayer = false } = {}) {
   scene.setGraph(makeNetwork('model'), {
     detailFactory: null,
     homePose: { yaw: 0.5, pitch: 0.265, magnification: 1, x: 0, y: 0 },
-    instant: true,
+    instant,
+    preserveView,
   })
 }
 
@@ -342,24 +387,54 @@ function updateVoltronPlayer() {
         ? 'var(--sky)'
         : 'var(--teal)'
 
-  // Sequence strip shows the 6 clickable GCP Trace chapters directly on the main Model page!
+  // Build chapter buttons & timeline markers ONCE; on playback frames only toggle classes (zero 60fps reflow!)
   const sentence = $('#sentence')
-  sentence.classList.remove('plain')
-  const chapNames = [
-    '1. Cold Load',
-    '2. Fast Burst',
-    '3. Spot Cut',
-    '4. MATH Rescue',
-    '5. Code & Med',
-    '6. Failover',
-  ]
-  sentence.innerHTML = ctx.chapters
-    .map(
-      (ch, idx) =>
-        `<button class="token ${ch.id === 'closure' ? 'gen' : ''}" data-trace-chap="${ch.t}" ${ch.id === ctx.chapter?.id ? 'aria-current="true"' : ''}>${chapNames[idx] || ch.id}</button>`,
-    )
-    .join('')
-  revealToken()
+  const marks = $('#marks')
+  const curChapId = ctx.chapter?.id || ''
+  if (!voltronStripReady) {
+    sentence.classList.remove('plain')
+    const chapNames = [
+      '1. Cold Load',
+      '2. Fast Burst',
+      '3. Spot Cut',
+      '4. MATH Rescue',
+      '5. Code & Med',
+      '6. Failover',
+    ]
+    sentence.innerHTML = ctx.chapters
+      .map(
+        (ch, idx) =>
+          `<button class="token ${ch.id === 'closure' ? 'gen' : ''}" data-trace-chap="${ch.t}" data-chap-id="${ch.id}" ${ch.id === curChapId ? 'aria-current="true"' : ''}>${chapNames[idx] || ch.id}</button>`,
+      )
+      .join('')
+    marks.innerHTML = ctx.chapters
+      .map(ch => `<i style="left:${(100 * ch.t) / 797.5}%" class="${ch.t <= t ? 'before' : ''}"></i>`)
+      .join('')
+    voltronStripReady = true
+    lastChapHighlight = curChapId
+    lastMarkMask = -1
+    revealToken()
+  } else if (curChapId !== lastChapHighlight) {
+    lastChapHighlight = curChapId
+    for (const btn of sentence.querySelectorAll('button[data-chap-id]')) {
+      if (btn.dataset.chapId === curChapId) btn.setAttribute('aria-current', 'true')
+      else btn.removeAttribute('aria-current')
+    }
+    revealToken()
+  }
+
+  let markMask = 0
+  ctx.chapters.forEach((ch, idx) => {
+    if (ch.t <= t) markMask |= 1 << idx
+  })
+  if (markMask !== lastMarkMask) {
+    lastMarkMask = markMask
+    const nodes = marks.children
+    for (let idx = 0; idx < nodes.length; idx++) {
+      nodes[idx].classList.toggle('before', !!(markMask & (1 << idx)))
+    }
+  }
+
   $('#token-count').textContent = `${m.doneItems.toLocaleString('en-US')} / 10,209`
   const unitEl = $('#token-unit')
   if (unitEl) unitEl.textContent = 'items'
@@ -376,15 +451,18 @@ function updateVoltronPlayer() {
           ? 'Live :8749 telemetry'
           : `${(m.doneTokens / 1e6).toFixed(2)}M / 18.76M tok`
   }
-  $('#marks').innerHTML = ctx.chapters
-    .map(ch => `<i style="left:${(100 * ch.t) / 797.5}%" class="${ch.t <= t ? 'before' : ''}"></i>`)
-    .join('')
 
-  // Sweep active layer smoothly across Voltron's 24 glowing sheets as GCP replay plays!
+  // Sweep active layer smoothly across glowing sheets as GCP replay plays!
+  const layerTotal = scene.model?.layerCount || 24
   const waveCycle = (t * 0.45) % 1
-  const activeL = state.view === 'layer' ? l : 1 + Math.floor(waveCycle * 24)
+  const activeL = state.view === 'layer' ? l : 1 + Math.floor(waveCycle * layerTotal)
   scene.current = state.view === 'layer' ? l : activeL
-  if (state.view === 'model' && state.activeModel === 'voltron') scene.mark(activeL)
+  if (
+    state.view === 'model' &&
+    (state.activeModel === 'voltron' || catalogById(state.activeModel)?.archSpec)
+  ) {
+    scene.mark(activeL)
+  }
   scene.phase = state.view === 'layer' ? 0.5 : 0.04 + waveCycle * 0.92
   scene.dirty = true
 
@@ -434,6 +512,11 @@ function renderCustomInspector() {
       selectedModelId: state.netModelId,
       live: bridge.state,
     })
+  } else {
+    const cat = catalogById(state.activeModel)
+    if (cat?.archSpec) {
+      inspector.innerHTML = familyModelInspector({ spec: cat, weights: voltronWeights })
+    }
   }
   bindInspectorEvents()
 }
@@ -453,11 +536,13 @@ function switchModel(modelId, { targetView = 'model' } = {}) {
   if (!MODEL_CATALOG.some(m => m.id === modelId)) return
   playing(false)
   state.activeModel = modelId
-  if (targetView === 'layer' && (modelId === 'inkling' || modelId === 'network')) {
+  if (targetView === 'layer' && modelId !== 'voltron' && modelId !== 'qwen4') {
     state.view = 'model'
   } else {
     state.view = targetView
   }
+  const cat = catalogById(modelId)
+  $('#announce').textContent = `Switched to ${cat.name} (${cat.familyLabel})`
   syncNavCurrent()
   updateTitleChrome()
   if (state.view === 'scale') {
@@ -487,6 +572,7 @@ function switchModel(modelId, { targetView = 'model' } = {}) {
 }
 
 function setVoltronStage(stage, openLayer = false) {
+  const prevStage = state.voltronStage
   state.voltronTick = clamp(stage, 0, 25)
   state.voltronStage = Math.round(state.voltronTick)
   updateVoltronPlayer()
@@ -495,8 +581,11 @@ function setVoltronStage(stage, openLayer = false) {
       changeView('layer')
       return
     }
+    // Smooth fold -> glide -> unfold choreography when moving between layers!
+    if (state.voltronStage !== prevStage) scene.follow = true
     scene.set('layer', pass, state.voltronStage, false, false, trace())
   } else if (state.view === 'layer' && state.voltronStage >= 1 && state.voltronStage <= 24) {
+    if (state.voltronStage !== prevStage) scene.follow = true
     scene.set('layer', pass, state.voltronStage, false, false, trace())
   }
   renderCustomInspector()
@@ -532,7 +621,7 @@ const menus = attachMenus({
   onLora: idx => {
     state.cartridge = idx
     updateTitleChrome()
-    mountActiveGraph()
+    mountActiveGraph({ preserveView: true })
     renderCustomInspector()
   },
   onVoltronStage: st => setVoltronStage(st, state.view === 'layer' && st >= 1 && st <= 24),
@@ -573,6 +662,7 @@ function tokenInspector() {
 }
 
 function updateSentence() {
+  voltronStripReady = false
   const ex = trace()
   const n = Math.max(ex.count, frame.index + 1)
   let content = ''
@@ -797,7 +887,8 @@ function selectPart(id) {
     if (id.startsWith('model:')) {
       const mid = id.split(':')[1]
       state.netModelId = mid
-      mountActiveGraph()
+      mountActiveGraph({ preserveView: true })
+      scene.focusPart('model:' + mid, { zoom: 1.12 })
       renderCustomInspector()
     }
     return
@@ -821,7 +912,16 @@ function selectPart(id) {
     }
     return
   }
-  if (state.activeModel === 'inkling') {
+  if (state.activeModel !== 'qwen4') {
+    if (id) {
+      if (id.startsWith('layer-')) {
+        const n = +id.slice(6)
+        scene.current = n
+        scene.mark(n)
+      }
+      scene.focusPart(id, { zoom: 1.14 })
+      scene.showHover(id, true)
+    }
     return
   }
 
@@ -869,10 +969,11 @@ function syncNavCurrent() {
 
 function changeView(view) {
   const previous = state.view
-  if (view === 'layer' && (state.activeModel === 'inkling' || state.activeModel === 'network')) {
+  if (view === 'layer' && state.activeModel !== 'voltron' && state.activeModel !== 'qwen4') {
     state.activeModel = 'voltron'
   }
   state.view = view
+  haptic(view === 'layer' ? 'drillIn' : previous === 'layer' ? 'drillOut' : 'touch')
   playing(false)
   syncNavCurrent()
   updateTitleChrome()
@@ -1012,6 +1113,7 @@ function act(action) {
       if (state.activeModel === 'voltron') {
         setVoltronStage(clamp(state.voltronStage + (action === 'nextLayer' ? 1 : -1), 1, 24), true)
       } else {
+        scene.follow = true
         seek(frame.index * STAGES + A(state.cursor + (action === 'nextLayer' ? 1 : -1)))
       }
       break
@@ -1044,39 +1146,63 @@ function act(action) {
 }
 
 document.addEventListener('click', e => {
+  const insHead = e.target.closest('.ins-head')
+  if (insHead && window.innerWidth <= 850 && !e.target.closest('button')) {
+    inspector.classList.toggle('ins-compact')
+    haptic('detent')
+    return
+  }
   const button = e.target.closest('button')
   if (!button) return
+  if (button.dataset.copyCmd) {
+    const cmd = button.dataset.copyCmd
+    haptic('keep')
+    navigator.clipboard?.writeText(cmd).catch(() => {})
+    const tag = button.querySelector('.copy-tag')
+    if (tag) {
+      tag.textContent = 'Copied ✓'
+      setTimeout(() => {
+        if (tag.isConnected) tag.textContent = 'Copy'
+      }, 1600)
+    }
+    return
+  }
   if (button.id === 'live-connect') {
+    haptic(bridge.state.mode === 'offline' ? 'keep' : 'release')
     if (bridge.state.mode === 'offline') bridge.connect()
     else bridge.disconnect()
     return
   }
   if (button.hasAttribute('data-toggle-audio')) {
     state.showAudio = !state.showAudio
+    haptic(state.showAudio ? 'keep' : 'release')
     updateTitleChrome()
-    mountActiveGraph()
+    mountActiveGraph({ preserveView: true })
     renderCustomInspector()
     return
   }
   if (button.hasAttribute('data-toggle-inkling')) {
     state.inklingUnrolled = !state.inklingUnrolled
+    haptic(state.inklingUnrolled ? 'drillIn' : 'drillOut')
     updateTitleChrome()
-    mountActiveGraph()
+    mountActiveGraph({ preserveView: true })
     renderCustomInspector()
     return
   }
   if (button.dataset.inklingMode) {
     state.inklingUnrolled = button.dataset.inklingMode === 'unrolled'
+    haptic(state.inklingUnrolled ? 'drillIn' : 'drillOut')
     updateTitleChrome()
-    mountActiveGraph()
+    mountActiveGraph({ preserveView: true })
     renderCustomInspector()
     return
   }
   if (button.dataset.cart != null) {
     const idx = +button.dataset.cart
     state.cartridge = state.cartridge === idx ? -1 : idx
+    haptic(state.cartridge >= 0 ? 'keep' : 'release')
     updateTitleChrome()
-    mountActiveGraph()
+    mountActiveGraph({ preserveView: true })
     renderCustomInspector()
     return
   }
@@ -1087,24 +1213,30 @@ document.addEventListener('click', e => {
     return
   }
   if (button.dataset.vstage != null) {
+    haptic('detent')
     setVoltronStage(+button.dataset.vstage, state.view === 'layer')
     return
   }
   if (button.dataset.netModel) {
+    haptic('touch')
     state.netModelId = button.dataset.netModel
-    mountActiveGraph()
+    mountActiveGraph({ preserveView: true })
+    scene.focusPart('model:' + state.netModelId, { zoom: 1.12 })
     renderCustomInspector()
     return
   }
   if (button.dataset.switchModel) {
+    haptic('keep')
     switchModel(button.dataset.switchModel, { targetView: 'model' })
     return
   }
   if (button.id === 'trace-play') {
+    haptic(state.tracePlaying ? 'release' : 'keep')
     act('play')
     return
   }
   if (button.id === 'trace-restart') {
+    haptic('land')
     state.tracePlaying = false
     state.traceFrontier = 0
     reflectTracePlay()
@@ -1112,6 +1244,7 @@ document.addEventListener('click', e => {
     return
   }
   if (button.dataset.traceSpd != null) {
+    haptic('detent')
     state.traceSpeed = +button.dataset.traceSpd
     $$('[data-trace-spd]').forEach(b =>
       b.classList.toggle('active', +b.dataset.traceSpd === state.traceSpeed),
@@ -1120,6 +1253,7 @@ document.addEventListener('click', e => {
     return
   }
   if (button.dataset.traceChap != null) {
+    haptic('detent')
     state.traceFrontier = +button.dataset.traceChap
     state.traceSampleIndex = -1
     reflectTracePlay()
@@ -1127,11 +1261,13 @@ document.addEventListener('click', e => {
     return
   }
   if (button.dataset.traceSample != null) {
+    haptic('micro')
     state.traceSampleIndex = +button.dataset.traceSample
     syncTraceState(true)
     return
   }
   if (button.dataset.traceBf != null) {
+    haptic('touch')
     state.traceBenchFilter = +button.dataset.traceBf
     $$('#trace-player [data-trace-bf]').forEach(b =>
       b.classList.toggle('active', +b.dataset.traceBf === state.traceBenchFilter),
@@ -1141,19 +1277,109 @@ document.addEventListener('click', e => {
   }
 
   const { action, view, token, popup } = button.dataset
-  if (popup) return menus.open(button)
-  if (action) act(action)
+  if (popup) {
+    haptic('touch')
+    return menus.open(button)
+  }
+  if (action) {
+    if (action === 'play') haptic(state.tracePlaying || state.playing ? 'release' : 'keep')
+    else if (action === 'back' || action === 'next') haptic('detent')
+    else if (action === 'restart' || action === 'resetView') haptic('land')
+    else haptic('touch')
+    act(action)
+  }
   if (view) changeView(view)
-  if (token != null) seek(+token * STAGES + (state.view === 'layer' ? frame.stage : 0))
+  if (token != null) {
+    haptic('detent')
+    seek(+token * STAGES + (state.view === 'layer' ? frame.stage : 0))
+  }
 })
 
-$('#scrub').addEventListener('input', e => seek(+e.target.value))
-$('#trace-scrub').addEventListener('input', e => {
+// Magnetic sticky-notch scrubbers (pointer drag only — keyboard ArrowLeft/Right stays unconstrained!)
+const chapterNotches = (fleetData.meta.chapters || []).map(c => c.t)
+function bindMagneticScrub(el, onValue) {
+  if (!el) return
+  let pointerDragging = false
+  let lastNotch = null
+  let lastBucket = -1
+  el.addEventListener('pointerdown', () => {
+    pointerDragging = true
+    lastNotch = null
+  })
+  const doneDrag = () => {
+    if (!pointerDragging) return
+    pointerDragging = false
+    haptic('land')
+  }
+  el.addEventListener('pointerup', doneDrag)
+  el.addEventListener('pointercancel', doneDrag)
+  el.addEventListener('input', e => {
+    let val = +e.target.value
+    if (pointerDragging && state.activeModel !== 'qwen4') {
+      const snap = stickySnap(val, chapterNotches, 8.5)
+      if (snap.snapped) {
+        val = snap.value
+        el.value = String(val)
+        if (lastNotch !== snap.notch) {
+          lastNotch = snap.notch
+          haptic('detent')
+        }
+      } else {
+        lastNotch = null
+        const bucket = Math.floor((val / 797.5) * 20)
+        if (bucket !== lastBucket) {
+          lastBucket = bucket
+          haptic('micro')
+        }
+      }
+    }
+    onValue(val)
+  })
+}
+bindMagneticScrub($('#scrub'), val => seek(val))
+bindMagneticScrub($('#trace-scrub'), val => {
   state.tracePlaying = false
-  state.traceFrontier = +e.target.value
+  state.traceFrontier = val
   reflectTracePlay()
   syncTraceState(true)
 })
+
+// Sound Atlas horizontal swipe on bottom #player bar -> Next / Prev chapter (or token)
+{
+  let swipe = null
+  const playerEl = $('#player')
+  playerEl.addEventListener(
+    'pointerdown',
+    e => {
+      if (e.pointerType !== 'touch' || e.target.closest('input, #sentence')) return
+      swipe = { id: e.pointerId, x: e.clientX, y: e.clientY }
+    },
+    { passive: true },
+  )
+  playerEl.addEventListener(
+    'pointerup',
+    e => {
+      if (!swipe || e.pointerId !== swipe.id) return
+      const dx = e.clientX - swipe.x
+      const dy = e.clientY - swipe.y
+      swipe = null
+      if (Math.abs(dx) < 46 || Math.abs(dx) < Math.abs(dy) * 1.4) return
+      const dir = dx < 0 ? 1 : -1
+      haptic('detent')
+      stepBy(dir)
+      const nowText = $('#now-text')
+      if (nowText) {
+        nowText.classList.remove('sw-l', 'sw-r')
+        void nowText.offsetWidth
+        nowText.classList.add(dir > 0 ? 'sw-l' : 'sw-r')
+      }
+    },
+    { passive: true },
+  )
+  playerEl.addEventListener('pointercancel', () => {
+    swipe = null
+  })
+}
 
 document.addEventListener('keydown', e => {
   if (dialog.isOpen() || !$('#popover').hidden || e.metaKey || e.altKey || e.ctrlKey) return
@@ -1201,30 +1427,35 @@ document.addEventListener('keydown', e => {
 })
 
 let prev = performance.now()
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) prev = performance.now()
+})
 function loop(now) {
-  const dt = Math.min(0.12, (now - prev) / 1000)
-  prev = now
-  if (state.view !== 'scale' && !dialog.isOpen()) {
-    if (state.view === 'trace' || state.activeModel !== 'qwen4') {
-      if (state.tracePlaying) {
-        state.traceFrontier = Math.min(797.5, state.traceFrontier + dt * state.traceSpeed)
-        if (state.traceFrontier >= 797.5) {
-          state.tracePlaying = false
-          reflectTracePlay()
+  if (!document.hidden) {
+    const dt = Math.min(0.12, (now - prev) / 1000)
+    prev = now
+    if (state.view !== 'scale' && !dialog.isOpen()) {
+      if (state.view === 'trace' || state.activeModel !== 'qwen4') {
+        if (state.tracePlaying) {
+          state.traceFrontier = Math.min(797.5, state.traceFrontier + dt * state.traceSpeed)
+          if (state.traceFrontier >= 797.5) {
+            state.tracePlaying = false
+            reflectTracePlay()
+          }
+          syncTraceState(false)
         }
-        syncTraceState(false)
+        const sparkSpeed = state.tracePlaying
+          ? Math.max(0.08, Math.min(2.6, Math.sqrt(state.traceSpeed) * 0.65))
+          : 0.3
+        scene.tick(dt, now, state.tracePlaying, sparkSpeed)
+      } else {
+        if (state.playing) {
+          state.tick = Math.min(maxTick(trace()), state.tick + (dt * state.speed * STAGES) / 4.6)
+          if (state.tick >= maxTick(trace())) playing(false)
+          update()
+        }
+        scene.tick(dt, now, state.playing, state.speed)
       }
-      const sparkSpeed = state.tracePlaying
-        ? Math.max(0.08, Math.min(2.6, Math.sqrt(state.traceSpeed) * 0.65))
-        : 0.3
-      scene.tick(dt, now, state.tracePlaying, sparkSpeed)
-    } else {
-      if (state.playing) {
-        state.tick = Math.min(maxTick(trace()), state.tick + (dt * state.speed * STAGES) / 4.6)
-        if (state.tick >= maxTick(trace())) playing(false)
-        update()
-      }
-      scene.tick(dt, now, state.playing, state.speed)
     }
   }
   requestAnimationFrame(loop)
@@ -1232,12 +1463,8 @@ function loop(now) {
 
 function applyRouteHash() {
   const hash = (location.hash || '').replace(/^#/, '')
-  if (hash === 'qwen4') {
-    switchModel('qwen4', { targetView: 'model' })
-  } else if (hash === 'inkling') {
-    switchModel('inkling', { targetView: 'model' })
-  } else if (hash === 'network') {
-    switchModel('network', { targetView: 'model' })
+  if (MODEL_CATALOG.some(m => m.id === hash)) {
+    switchModel(hash, { targetView: 'model' })
   } else if (hash === 'trace' || hash === 'fleet/swarm') {
     changeView('trace')
   } else if (hash === 'layer' || hash === 'scale' || hash === 'model') {

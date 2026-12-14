@@ -2,7 +2,8 @@ import { liveKey } from './recordings.js'
 import { icon } from './icons.js'
 import { examples, esc, NAMES, two, N, A, sparse, FINAL, STAGES } from './model.js'
 
-import { MODEL_CATALOG } from './fleet/panels.js'
+import { MODEL_CATALOG, LM_FAMILIES } from './fleet/panels.js'
+import { haptic } from './fleet/haptics.js'
 
 const speeds = [0.05, 0.125, 0.25, 0.5, 1, 4, 16, 40]
 const units = { token: 'Token', word: 'Word', layer: 'Layer', operation: 'Operation' }
@@ -136,8 +137,15 @@ export function attachMenus({
           .join('')
         break
       case 'models':
-        title = 'Select model atlas'
-        body = MODEL_CATALOG.map(m => option(m.id, m.name, state.activeModel === m.id, m.badge)).join('')
+        title = 'Select model · 6 LM families'
+        body = LM_FAMILIES.map(fam => {
+          const items = MODEL_CATALOG.filter(m => m.family === fam.id)
+          if (!items.length) return ''
+          return (
+            `<div class="pop-fam-head"><i style="background:${fam.color}"></i><span>${esc(fam.name)}</span></div>` +
+            items.map(m => option(m.id, m.name, state.activeModel === m.id, m.badge)).join('')
+          )
+        }).join('')
         break
       case 'lora':
         title = 'Shared-backbone LoRA (W + ΔW)'
@@ -197,6 +205,7 @@ export function attachMenus({
     if (!btn || !trigger) return
     const val = btn.dataset.val
     const type = trigger.dataset.popup
+    haptic(type === 'models' || type === 'lora' ? 'keep' : 'detent')
     if (type === 'speeds') {
       if (state.activeModel !== 'qwen4') {
         state.traceSpeed = +val

@@ -1,0 +1,653 @@
+// Unified LM Family & Model Catalog — single source of truth for the Model Picker,
+// 3D Neural Atlas family architectures, SLM Network constellation, educational copy,
+// and verified public repository links.
+
+export const LM_FAMILIES = Object.freeze([
+  {
+    id: 'liquid',
+    name: 'Liquid · LFM3',
+    color: '#46f5de',
+    blurb: 'Hybrid ShortConv + Sliding/Full GQA backbones with shared LoRA & Audio C2C KV',
+  },
+  {
+    id: 'inkling',
+    name: 'Inkling',
+    color: '#74b9ff',
+    blurb: 'Looped-depth recurring core — 24 physical blocks executed as 48 depth visits',
+  },
+  {
+    id: 'hobbylm',
+    name: 'HobbyLM · Fuel Labs',
+    color: '#4fd69a',
+    blurb: 'From-scratch sparse MoE embedders & compact 1B reasoning SLMs',
+  },
+  {
+    id: 'cua',
+    name: 'CUA · System-1',
+    color: '#ff9c59',
+    blurb: 'Single-pass byte-level & LoRA computer-use action selectors',
+  },
+  {
+    id: 'zaya',
+    name: 'Zyphra · ZAYA',
+    color: '#ff7aa8',
+    blurb: 'Compressed Convolutional Attention (CCA) + non-linear MoE routing',
+  },
+  {
+    id: 'qwen',
+    name: 'Qwen · Alibaba',
+    color: '#a38bff',
+    blurb: 'Dense 0.5B–27B local lanes up to 40L 256-expert sparse MoE',
+  },
+  {
+    id: 'fleet',
+    name: 'Zer0 · SLM Network',
+    color: '#46f5de',
+    blurb: 'Independent model families orchestrated locally via functional-sr :8749 & Engram L1',
+  },
+])
+
+export const ATLAS_REPOS = Object.freeze({
+  atlas: { label: 'Atlas Repo', url: 'https://github.com/kvnloo/qwen-atlas' },
+  soundAtlas: { label: 'Sound Atlas Engine', url: 'https://github.com/kvnloo/radial-atlas' },
+  z0: { label: 'Zer0 Stack (z0)', url: 'https://github.com/kvnloo/z0' },
+  z0int: { label: 'z0intelligence', url: 'https://github.com/kvnloo/z0intelligence' },
+  lfm3Mlx: { label: 'lfm3-mlx', url: 'https://github.com/kvnloo/lfm3-mlx' },
+  engram: { label: 'Engram L1', url: 'https://github.com/kvnloo/engram' },
+  dspark: { label: 'mlx-dspark', url: 'https://github.com/kvnloo/mlx-dspark' },
+  ollama: { label: 'Ollama (Inkling)', url: 'https://github.com/kvnloo/ollama' },
+  hobbylmRepo: { label: 'HobbyLM-Embed Code', url: 'https://github.com/kvnloo/hobbylm-embed-140m' },
+  cuaRepo: { label: 'CUA Repo', url: 'https://github.com/kvnloo/cua' },
+  upstream: { label: 'Upstream Qwen Atlas', url: 'https://github.com/SashaSaw/qwen-atlas' },
+})
+
+export const MODEL_CATALOG = Object.freeze([
+  {
+    id: 'voltron',
+    netId: 'voltron-1.3',
+    family: 'liquid',
+    familyLabel: 'Liquid · LFM3',
+    familyColor: '#46f5de',
+    name: 'Voltron-1.3-mini',
+    badge: '1.99B · 24L Hybrid · LIVE',
+    status: 'LIVE',
+    paramsB: 1.99,
+    sizeGb: 1.5,
+    statsHtml:
+      '<span><b>1.99B</b> parameters</span><i></i><span><b>24</b> layers</span><i></i><span><b>13</b> ShortConv</span><i></i><span><b>5</b> Sliding</span><i></i><span><b>6</b> Full Attn</span><i></i><span><b>216k</b> tok/s<span class="optional"> (v6e-4)</span></span>',
+    orbs: ['(1+2i)6-3i', '6+9i ★'],
+    headline: '24-layer hybrid ShortConv + GQA backbone with real BF16 weights & 96 MB LoRA cartridges',
+    whySpecial:
+      '13 of 24 layers run constant-memory ShortConv (k=7), leaving only 6 global attention layers to cache KV — hitting 216,014 tok/s on GCP v6e-4 and 317.7 tok/s on Apple Silicon while fitting in 1.50 GB.',
+    howItWorks:
+      'Toggle LoRA ΔW above to see a 96 MB specialist ride the exact same stationary backbone without reloading weights, or toggle Audio C2C to inspect the 6 Full-Attn KV bridge layers shared with LFM3-Audio-2B.',
+    tryCmd: 'git clone https://github.com/kvnloo/lfm3-mlx',
+    repos: [
+      { label: 'Run Voltron (lfm3-mlx)', url: 'https://github.com/kvnloo/lfm3-mlx' },
+      { label: 'LiquidAI Hub', url: 'https://huggingface.co/LiquidAI' },
+      { label: 'Atlas Source', url: 'https://github.com/kvnloo/qwen-atlas' },
+    ],
+  },
+  {
+    id: 'inkling',
+    netId: 'inkling-2',
+    family: 'inkling',
+    familyLabel: 'Inkling',
+    familyColor: '#74b9ff',
+    name: 'Inkling-2-Mini',
+    badge: '3.2B · 48-Visit Loop',
+    status: 'CLIMBING',
+    paramsB: 3.2,
+    sizeGb: 3.7,
+    statsHtml:
+      '<span><b>3.2B</b> parameters</span><i></i><span><b>24</b> physical blocks</span><i></i><span><b>48</b> visits (6+12×3+6)</span><i></i><span><b>40</b> sliding · <b>8</b> global</span>',
+    orbs: ['prompt', 'pass ×3'],
+    headline: '2× effective reasoning depth per stored weight via a 3-pass looped 12-layer core',
+    whySpecial:
+      'Instead of storing 48 distinct layers in memory, Inkling-2-Mini passes activations through its middle 12 blocks three times (6 prelude + 12×3 looped core + 6 epilogue), giving deep reasoning at 3.2B footprint.',
+    howItWorks:
+      'Tap "48 Unrolled" in the top bar to unfold the 3 luminous golden return-loops into all 48 sequential visits and see how every weight block gets reused three times.',
+    tryCmd: 'git clone https://github.com/kvnloo/ollama',
+    repos: [
+      { label: 'Run Inkling (ollama)', url: 'https://github.com/kvnloo/ollama' },
+      { label: 'mlx-dspark', url: 'https://github.com/kvnloo/mlx-dspark' },
+      { label: 'Engram L1', url: 'https://github.com/kvnloo/engram' },
+    ],
+  },
+  {
+    id: 'hobbylm-embed',
+    netId: 'hobbylm-140m',
+    family: 'hobbylm',
+    familyLabel: 'HobbyLM · Fuel Labs',
+    familyColor: '#4fd69a',
+    name: 'HobbyLM-Embed-140M',
+    badge: '140M (36M act) · 12L MoE',
+    status: 'ACTIVE',
+    paramsB: 0.14,
+    sizeGb: 0.084,
+    statsHtml:
+      '<span><b>140M</b> total · <b>36M</b> active</span><i></i><span><b>12</b> layers (1 Dense + 11 MoE)</span><i></i><span><b>32</b> experts (top-8)</span><i></i><span><b>512-d</b> · <b>62.33</b> MTEB</span>',
+    orbs: ['query: ...', '512-d L2'],
+    headline: 'From-scratch bidirectional sparse MoE text embedder in 84 MB quantized',
+    whySpecial:
+      'Activates only 36M parameters per token (top-8 of 32 SwiGLU experts with aux-loss-free sigmoid routing) yet hits 62.33 MTEB(eng, v2) across all 41 tasks — fast enough to run semantic search locally on CPU or MLX.',
+    howItWorks:
+      'Layer 0 runs a dense SwiGLU FFN to normalize input tokens; layers 1–11 route each token to 8 of 32 tiny 192-wide experts under bidirectional 8Q/2KV GQA, then mean-pool into a unit-normalized 512-dim vector.',
+    tryCmd: 'git clone https://github.com/kvnloo/hobbylm-embed-140m',
+    repos: [
+      { label: 'HobbyLM-Embed Code', url: 'https://github.com/kvnloo/hobbylm-embed-140m' },
+      { label: 'HuggingFace Weights', url: 'https://huggingface.co/harims95/hobbylm-embed-140m' },
+      { label: 'Upstream Fuel Labs', url: 'https://github.com/fuellabs-ai/hobbylm-embed-140m' },
+    ],
+    archSpec: {
+      seed: 6140,
+      layers: 12,
+      dim: 512,
+      colA: '#46f5de',
+      colB: '#4fd69a',
+      accent: '#b17aff',
+      kindAt: i => (i === 0 ? 'dense' : 'moe'),
+      labelAt: i => (i === 0 ? 'Dense SwiGLU (L01)' : 'Sparse MoE (top-8 / 32)'),
+      bodyAt: i =>
+        i === 0
+          ? 'Bidirectional 8Q/2KV GQA (d=512, QK-norm, RoPE) followed by a dense 1,536-wide SwiGLU block.'
+          : 'Bidirectional GQA + dropless sigmoid router activating top-8 of 32 SwiGLU experts (hidden 192, 36M active params).',
+      statAt: i =>
+        i === 0 ? 'd=512 · 8Q/2KV GQA · Dense FFN' : '32 experts · top-8 active · L2 pooled → 512-d',
+      highlights: [
+        { idx: 0, title: 'Dense Entry', sub: 'L01', side: -1, color: '#46f5de' },
+        { idx: 6, title: 'Bidirectional MoE', sub: '32E · top-8', side: 1, color: '#4fd69a' },
+      ],
+      embedTitle: '50k Tokenizer',
+      outTitle: 'L2 Mean Pool',
+      inLabel: 'Query',
+      outLabel: 'Embedding',
+    },
+  },
+  {
+    id: 'hobbylm-1b',
+    netId: 'hobbylm-1b',
+    family: 'hobbylm',
+    familyLabel: 'HobbyLM · Fuel Labs',
+    familyColor: '#4fd69a',
+    name: 'HobbyLM-1B',
+    badge: '1.0B · Sparse MoE Decoder',
+    status: 'ACTIVE',
+    paramsB: 1.0,
+    sizeGb: 0.72,
+    statsHtml:
+      '<span><b>1.0B</b> parameters</span><i></i><span><b>16</b> sparse MoE layers</span><i></i><span><b>71.0%</b> CUA stage-0.5</span><i></i><span><b>FP32 / MLX</b> local</span>',
+    orbs: ['Click Save', 'action ✓'],
+    headline: '1B-class sparse MoE causal decoder built for fast local reasoning & grounding',
+    whySpecial:
+      'Scored 22/31 (71.0%) on real CUA Stage-0.5 commonsense grounding tasks vs 9/31 (29.0%) for Qwen2.5-0.5B — proving a purpose-built sparse 1B backbone punches well above dense sub-1B baselines.',
+    howItWorks:
+      'Uses the same Fuel Labs HobbyLM sparse expert architecture in a causal autoregressive stack, letting edge devices evaluate grounded agent decisions in ~1s without calling cloud frontier APIs.',
+    tryCmd: 'huggingface-cli download harims95/hobbylm-1b',
+    repos: [
+      { label: 'HobbyLM-1B Weights', url: 'https://huggingface.co/harims95/hobbylm-1b' },
+      { label: 'HobbyLM-Embed Repo', url: 'https://github.com/kvnloo/hobbylm-embed-140m' },
+    ],
+    archSpec: {
+      seed: 6101,
+      layers: 16,
+      dim: 1024,
+      colA: '#4fd69a',
+      colB: '#53a8ff',
+      accent: '#ffd580',
+      kindAt: i => (i === 0 ? 'dense' : i % 4 === 3 ? 'full' : 'moe'),
+      labelAt: i => (i === 0 ? 'Dense SwiGLU Entry' : 'Causal Sparse MoE Block'),
+      bodyAt: i =>
+        i === 0
+          ? 'Causal GQA + dense SwiGLU opening layer anchoring token representations.'
+          : 'Causal attention + sparse routed MoE experts delivering 71.0% real-world CUA stage-0.5 grounding.',
+      statAt: () => '1.0B total · HobbyLM family · local MLX/CPU',
+      highlights: [
+        { idx: 4, title: 'Causal GQA', sub: 'RoPE', side: -1, color: '#4fd69a' },
+        { idx: 11, title: 'Sparse MoE', sub: '1.0B', side: 1, color: '#53a8ff' },
+      ],
+      embedTitle: 'Embedding',
+      outTitle: 'LM head',
+      inLabel: 'Context',
+      outLabel: 'Decision',
+    },
+  },
+  {
+    id: 'cua-s1',
+    netId: 'cua-s1',
+    family: 'cua',
+    familyLabel: 'CUA · System-1',
+    familyColor: '#ff9c59',
+    name: 'CUA-S1 (Nano & 4B)',
+    badge: '706K · 2L Byte Encoder',
+    status: 'LIVE',
+    paramsB: 0.00086,
+    sizeGb: 0.003,
+    statsHtml:
+      '<span><b>706K–855K</b> params (<b>2.8 MB</b>)</span><i></i><span><b>2</b> layers · <b>d=128</b> · <b>4</b> heads</span><i></i><span><b>UTF-8</b> raw bytes</span><i></i><span><b>+ 4B</b> LoRA r=16</span>',
+    orbs: ['<input>', 'fill ✓'],
+    headline: 'Sub-millisecond System-1 GUI classifier — zero autoregressive token loop',
+    whySpecial:
+      'Instead of generating JSON token by token, CUA-S1 reads raw UTF-8 accessibility bytes (plus optional SigLIP-224 screenshot crops) and scores every candidate UI action (fill, check, click, skip) in ONE forward pass — in just 2.8 MB.',
+    howItWorks:
+      'Look how tiny 2 layers (d=128, 4 heads) look next to 24- or 40-layer LLMs: two Option-Attention encoder layers match form fields directly against candidate actions. For harder desktop flows, CUA-S1-4B attaches a rank-16 LoRA onto frozen Qwen3.5-4B.',
+    tryCmd: 'git clone https://github.com/kvnloo/cua',
+    repos: [
+      { label: 'CUA Repo (kvnloo/cua)', url: 'https://github.com/kvnloo/cua' },
+      { label: 'cua-s1-forms (2.8 MB)', url: 'https://huggingface.co/cua-ai/cua-s1-forms' },
+      { label: 'cua-s1-nano-0.1', url: 'https://huggingface.co/cua-ai/cua-s1-nano-0.1' },
+      { label: 'cua-s1-4b-0.2', url: 'https://huggingface.co/cua-ai/cua-s1-4b-0.2' },
+    ],
+    archSpec: {
+      seed: 7060,
+      layers: 2,
+      dim: 128,
+      colA: '#ff9c59',
+      colB: '#ffd580',
+      accent: '#46f5de',
+      kindAt: i => (i === 0 ? 'byte' : 'option'),
+      labelAt: i => (i === 0 ? 'Byte Context Encoder (L01)' : 'Option-Attention Cross-Scorer (L02)'),
+      bodyAt: i =>
+        i === 0
+          ? 'Encodes raw UTF-8 accessibility-tree bytes (up to 224B, zero subword tokenizer) with 4 attention heads at d=128.'
+          : 'Attends candidate UI actions (fill, check, click, skip) directly against encoded screen context in a single forward pass.',
+      statAt: i =>
+        i === 0
+          ? '706,048 params total · 2.8 MB on disk'
+          : 'Single-pass closed-option logits · optional SigLIP-224 vision',
+      highlights: [
+        { idx: 0, title: 'Byte Encoder', sub: 'd=128 · 4H', side: 1, color: '#ff9c59' },
+        { idx: 1, title: 'Option-Attn', sub: '1 pass', side: -1, color: '#ffd580' },
+      ],
+      embedTitle: 'UTF-8 Bytes',
+      outTitle: 'Action Head',
+      inLabel: 'A11y Tree',
+      outLabel: 'Action',
+    },
+  },
+  {
+    id: 'zaya',
+    netId: 'zaya',
+    family: 'zaya',
+    familyLabel: 'Zyphra · ZAYA',
+    familyColor: '#ff7aa8',
+    name: 'ZAYA1-8B',
+    badge: '8.3B (760M act) · 40L CCA',
+    status: 'TARGET',
+    paramsB: 8.3,
+    sizeGb: 5.2,
+    statsHtml:
+      '<span><b>8.3B</b> total · <b>760M</b> active</span><i></i><span><b>40</b> CCA layers</span><i></i><span><b>ZAYA</b> non-linear MoE</span><i></i><span><b>Gemma-3</b> tokenizer</span>',
+    orbs: ['latent CCA', '760M act'],
+    headline: '40-layer Compressed Convolutional Attention (CCA) MoE — next post-training expansion',
+    whySpecial:
+      'Runs attention entirely inside a compressed convolutional latent space (CCA) to slash prefill compute and KV-cache footprint, paired with a 3-layer non-linear ZAYA MoE router and learnable residual scalars.',
+    howItWorks:
+      'Only ~760M parameters fire per token across 40 layers, making ZAYA1-8B an ideal expansion line beyond Voltron for high-throughput Spot TPU training and low-KV long-context inference.',
+    tryCmd: 'huggingface-cli download Zyphra/ZAYA1-8B',
+    repos: [
+      { label: 'ZAYA1-8B (HuggingFace)', url: 'https://huggingface.co/Zyphra/ZAYA1-8B' },
+      { label: 'ZAYA1-base', url: 'https://huggingface.co/Zyphra/ZAYA1-base' },
+      { label: 'z0intelligence', url: 'https://github.com/kvnloo/z0intelligence' },
+    ],
+    archSpec: {
+      seed: 8340,
+      layers: 40,
+      dim: 2048,
+      colA: '#ff7aa8',
+      colB: '#b17aff',
+      accent: '#ffd580',
+      kindAt: i => (i % 5 === 4 ? 'full' : 'cca'),
+      labelAt: i => (i % 5 === 4 ? 'CCA + Residual Scalar Gate' : 'Compressed Conv Attn + ZAYA MoE'),
+      bodyAt: i =>
+        i % 5 === 4
+          ? 'Compressed Convolutional Attention with learnable residual stream scaling that stabilizes deep 40-layer norms.'
+          : 'Latent-space CCA cuts KV cache & prefill cost, followed by Zyphra’s non-linear EDA + 3-layer MLP MoE router (~760M active).',
+      statAt: () => '8.3B total · ~760M active/tok · Gemma-3 vocab',
+      highlights: [
+        { idx: 8, title: 'Latent CCA', sub: 'compressed KV', side: -1, color: '#ff7aa8' },
+        { idx: 28, title: 'ZAYA Router', sub: 'non-linear MoE', side: 1, color: '#b17aff' },
+      ],
+      embedTitle: 'Gemma-3 Embed',
+      outTitle: 'LM head',
+      inLabel: 'Input',
+      outLabel: 'Next token',
+    },
+  },
+  {
+    id: 'qwen-0.5b',
+    netId: 'qwen-0.5b',
+    family: 'qwen',
+    familyLabel: 'Qwen · Alibaba',
+    familyColor: '#a38bff',
+    name: 'Qwen2.5-0.5B',
+    badge: '0.49B · 24L Dense GQA',
+    status: 'ACTIVE',
+    paramsB: 0.49,
+    sizeGb: 0.38,
+    statsHtml:
+      '<span><b>494M</b> parameters</span><i></i><span><b>24</b> dense layers</span><i></i><span><b>14Q / 2KV</b> GQA · <b>d=896</b></span><i></i><span><b>380 MB</b> Q4 · TPU LoRA</span>',
+    orbs: ['World-IR', '0.5B fast'],
+    headline: 'Sub-500M dense baseline & fast TPU LoRA canvas for z0world and grounding ablations',
+    whySpecial:
+      'Fits comfortably in 380 MB quantized while keeping 24 full GQA layers (14 query / 2 KV heads, d=896) — our go-to lightweight control model for 2×2 size-vs-tuning ablations and fast Spot TPU LoRA sweeps.',
+    howItWorks:
+      'Every one of its 24 sheets runs standard dense GQA + SwiGLU with tied input/output embeddings, making it a crystal-clear textbook reference for comparing dense transformers against hybrid ShortConv and sparse MoE designs.',
+    tryCmd: 'ollama run qwen2.5:0.5b',
+    repos: [
+      { label: 'Qwen2.5-0.5B-Instruct', url: 'https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct' },
+      { label: 'Zer0 Stack (z0)', url: 'https://github.com/kvnloo/z0' },
+    ],
+    archSpec: {
+      seed: 2505,
+      layers: 24,
+      dim: 896,
+      colA: '#6ea8ff',
+      colB: '#a38bff',
+      accent: '#46f5de',
+      kindAt: () => 'dense',
+      labelAt: () => 'Dense GQA (14Q / 2KV) + SwiGLU',
+      bodyAt: () =>
+        'Compact textbook transformer block: 14 query / 2 KV GQA heads (d=896, head_dim=64) with SwiGLU FFN and RoPE.',
+      statAt: () => '494M total · tied embed/LM head · 380 MB Q4',
+      highlights: [
+        { idx: 6, title: 'Dense GQA', sub: '14Q / 2KV', side: -1, color: '#6ea8ff' },
+        { idx: 17, title: '24L Uniform', sub: 'd=896', side: 1, color: '#a38bff' },
+      ],
+      embedTitle: 'Tied Embed',
+      outTitle: 'Tied LM Head',
+      inLabel: 'Prompt',
+      outLabel: 'Next token',
+    },
+  },
+  {
+    id: 'qwen3.5-4b',
+    netId: 'qwen3.5-4b',
+    family: 'qwen',
+    familyLabel: 'Qwen · Alibaba',
+    familyColor: '#a38bff',
+    name: 'Qwen3.5-4B',
+    badge: '4.2B · Studio :11530 · LIVE',
+    status: 'LIVE',
+    paramsB: 4.2,
+    sizeGb: 2.73,
+    statsHtml:
+      '<span><b>4.2B</b> parameters</span><i></i><span><b>36</b> layers · <b>248k</b> vocab</span><i></i><span><b>2.73 GB</b> Q4_K_M</span><i></i><span><b>CUA-S1-4B</b> frozen base</span>',
+    orbs: ['local :11530', '1ms health'],
+    headline: 'Always-on local Studio SLM lane & frozen backbone for CUA-S1-4B LoRA',
+    whySpecial:
+      'Runs 24/7 on Studio loopback (:11530) in just 2.73 GB for instant private mechanical routing, AND doubles as the frozen base model underneath trycua’s CUA-S1-4B computer-use LoRA adapters.',
+    howItWorks:
+      '36 compact GQA layers handle private local subagent tasks with zero cloud latency; attaching a rank-16 LoRA adapter turns the exact same weights into a multimodal GUI decision model.',
+    tryCmd: 'ollama run qwen3.5:4b',
+    repos: [
+      { label: 'Qwen3.5-4B (HF)', url: 'https://huggingface.co/Qwen/Qwen3.5-4B' },
+      { label: 'CUA-S1-4B LoRA', url: 'https://huggingface.co/cua-ai/cua-s1-4b-0.2' },
+      { label: 'Zer0 Stack (z0)', url: 'https://github.com/kvnloo/z0' },
+    ],
+    archSpec: {
+      seed: 3504,
+      layers: 36,
+      dim: 2560,
+      colA: '#53a8ff',
+      colB: '#9e7eff',
+      accent: '#ff9c59',
+      kindAt: i => (i % 6 === 5 ? 'full' : 'dense'),
+      labelAt: i => (i % 6 === 5 ? 'GQA Block (+ CUA-S1 LoRA target)' : 'Dense GQA + SwiGLU Block'),
+      bodyAt: () =>
+        'Always-on Studio local-slm layer (2.73 GB Q4_K_M). Shared frozen backbone for CUA-S1-4B rank-16 text & vision-merger LoRAs.',
+      statAt: () => '4.2B · 248k vocab · Studio :11530 loopback',
+      highlights: [
+        { idx: 10, title: 'Local SLM', sub: '2.73 GB', side: -1, color: '#53a8ff' },
+        { idx: 26, title: 'CUA-S1 LoRA', sub: 'r=16 base', side: 1, color: '#ff9c59' },
+      ],
+      embedTitle: '248k Embed',
+      outTitle: 'LM head',
+      inLabel: 'Local Task',
+      outLabel: 'Output',
+    },
+  },
+  {
+    id: 'qwen3.8-27b',
+    netId: 'qwen3.8-27b',
+    family: 'qwen',
+    familyLabel: 'Qwen · Alibaba',
+    familyColor: '#a38bff',
+    name: 'Qwen3.8-27B',
+    badge: '27B · MLX + DSpark',
+    status: 'ACTIVE',
+    paramsB: 27.0,
+    sizeGb: 16.0,
+    statsHtml:
+      '<span><b>27B</b> parameters</span><i></i><span><b>~16 GB</b> 4-bit MLX</span><i></i><span><b>mlx-dspark</b> up to 4× decode</span><i></i><span><b>Local</b> synthesizer</span>',
+    orbs: ['DSpark draft', '4× lossless'],
+    headline: 'Primary local 27B synthesizer accelerated by lossless mlx-dspark speculative decoding',
+    whySpecial:
+      'Delivers frontier-class local clinical & code synthesis inside unified Apple Silicon memory (~16 GB 4-bit), paired with our native MLX DSpark/DFlash drafter for up to 4× lossless token throughput.',
+    howItWorks:
+      'A lightweight parallel draft head proposes multi-token bursts that the full 27B verifier checks in a single forward pass — mathematically identical output distribution at a fraction of the memory-bandwidth wall.',
+    tryCmd: 'git clone https://github.com/kvnloo/mlx-dspark',
+    repos: [
+      { label: 'mlx-dspark (up to 4×)', url: 'https://github.com/kvnloo/mlx-dspark' },
+      { label: 'Qwen3.8-27B (HF)', url: 'https://huggingface.co/Qwen/Qwen3.8-27B' },
+    ],
+    archSpec: {
+      seed: 3827,
+      layers: 32,
+      dim: 5120,
+      colA: '#7a7cff',
+      colB: '#e879c8',
+      accent: '#ffd580',
+      kindAt: i => (i % 4 === 3 ? 'full' : 'dense'),
+      labelAt: () => 'High-Width 27B Verifier Layer',
+      bodyAt: () =>
+        '4-bit MLX dense verifier block paired with mlx-dspark parallel speculative verification for lossless 4× Apple Silicon decode.',
+      statAt: () => '27B · ~16 GB UMA · lossless DSpark verification',
+      highlights: [
+        { idx: 8, title: '4-bit UMA', sub: '~16 GB', side: -1, color: '#7a7cff' },
+        { idx: 23, title: 'DSpark Verify', sub: 'up to 4×', side: 1, color: '#ffd580' },
+      ],
+      embedTitle: 'Embedding',
+      outTitle: 'Verify Head',
+      inLabel: 'Draft Burst',
+      outLabel: 'Accepted',
+    },
+  },
+  {
+    id: 'qwen4',
+    netId: 'qwen4-35b',
+    family: 'qwen',
+    familyLabel: 'Qwen · Alibaba',
+    familyColor: '#a38bff',
+    name: 'Qwen4-35B-A3B',
+    badge: '35B (3B act) · 40L MoE Ref',
+    status: 'REFERENCE',
+    paramsB: 35.0,
+    sizeGb: 32.15,
+    statsHtml:
+      '<span><b>35B</b> core<span class="optional"> parameters</span></span><i></i><span><b>3B</b> active</span><i></i><span><b>40</b> layers</span><i></i><span><b>256</b> experts<span class="optional"> / layer</span></span>',
+    orbs: ['fox', 'jumps'],
+    headline: 'Original upstream Neural Atlas 40-layer recorded inference reference',
+    whySpecial:
+      'Combines 30 Gated DeltaNet memory layers with 10 sparse attention layers and 256 routed experts per layer (8 active + 1 shared), letting you inspect exact recorded vectors, logits, and attention heads token by token.',
+    howItWorks:
+      'Press Play to step through 4 real recorded completions (including Split Word and Deep Network), zoom any layer sheet to unfold all 8 routed experts, or inspect the 2,048-dim activation grid.',
+    tryCmd: 'git clone https://github.com/SashaSaw/qwen-atlas',
+    repos: [
+      { label: 'Qwen4-35B-A3B (HF)', url: 'https://huggingface.co/Qwen/Qwen4-35B-A3B' },
+      { label: 'Upstream Qwen Atlas', url: 'https://github.com/SashaSaw/qwen-atlas' },
+    ],
+  },
+  {
+    id: 'network',
+    netId: null,
+    family: 'fleet',
+    familyLabel: 'Zer0 · SLM Network',
+    familyColor: '#46f5de',
+    name: 'SLM Network',
+    badge: '11 Models · 6 Families · :8749',
+    status: 'LIVE',
+    paramsB: null,
+    sizeGb: null,
+    statsHtml:
+      '<span><b>11</b> models · <b>6</b> LM families</span><i></i><span><b>0</b> cross-family weight sharing</span><i></i><span><b>functional-sr</b> :8749 + <b>Engram</b> L1</span>',
+    orbs: ['router :8749', 'best SLM'],
+    headline: 'Live multi-family SLM constellation — right-sized models routed in milliseconds',
+    whySpecial:
+      'Rather than sending every prompt to a giant cloud model, Zer0 routes each request to the smallest specialist across 6 independent families — from 2.8 MB CUA-S1 and 84 MB HobbyLM-Embed up to Voltron, Inkling, ZAYA, and Qwen3.8-27B.',
+    howItWorks:
+      'Tap any luminous miniature model stack orbiting functional-sr :8749 to inspect its architecture, compare families, jump directly into its 3D Layer Stack, or open its GitHub / HuggingFace repository.',
+    tryCmd: 'git clone https://github.com/kvnloo/z0',
+    repos: [
+      { label: 'Zer0 Stack (z0)', url: 'https://github.com/kvnloo/z0' },
+      { label: 'Engram L1 Cache', url: 'https://github.com/kvnloo/engram' },
+      { label: 'mlx-dspark', url: 'https://github.com/kvnloo/mlx-dspark' },
+      { label: 'Sound Atlas Engine', url: 'https://github.com/kvnloo/radial-atlas' },
+    ],
+  },
+])
+
+export function catalogById(id) {
+  return MODEL_CATALOG.find(m => m.id === id) || MODEL_CATALOG[0]
+}
+
+export function catalogByNetId(netId) {
+  return MODEL_CATALOG.find(m => m.netId === netId) || null
+}
+
+// Unified fleet model entries (merges real fleet_meta.json telemetry with full 6-family roster)
+export function allNetworkModels(fleetData) {
+  const existing = new Map((fleetData?.meta?.models || []).map(m => [m.id, m]))
+  const out = []
+  const extras = [
+    {
+      id: 'voltron-1.3',
+      atlas: 'voltron',
+      family: 'liquid',
+      familyLabel: 'Liquid · LFM3',
+      familyColor: '#46f5de',
+      repos: catalogById('voltron').repos,
+    },
+    {
+      id: 'voltron-1.2',
+      atlas: 'voltron',
+      family: 'liquid',
+      familyLabel: 'Liquid · LFM3',
+      familyColor: '#46f5de',
+      repos: [
+        { label: 'lfm3-mlx', url: 'https://github.com/kvnloo/lfm3-mlx' },
+        { label: 'LiquidAI Hub', url: 'https://huggingface.co/LiquidAI' },
+      ],
+    },
+    {
+      id: 'inkling-2',
+      atlas: 'inkling',
+      family: 'inkling',
+      familyLabel: 'Inkling',
+      familyColor: '#74b9ff',
+      repos: catalogById('inkling').repos,
+    },
+    {
+      id: 'hobbylm-140m',
+      atlas: 'hobbylm-embed',
+      family: 'hobbylm',
+      familyLabel: 'HobbyLM · Fuel Labs',
+      familyColor: '#4fd69a',
+      repos: catalogById('hobbylm-embed').repos,
+    },
+    {
+      id: 'hobbylm-1b',
+      name: 'HobbyLM-1B',
+      paramsB: 1.0,
+      sizeGb: 0.72,
+      atlas: 'hobbylm-1b',
+      status: 'ACTIVE',
+      family: 'hobbylm',
+      familyLabel: 'HobbyLM · Fuel Labs',
+      familyColor: '#4fd69a',
+      arch: '16L Causal Sparse MoE (Fuel Labs HobbyLM family)',
+      speed: '71.0% CUA stage-0.5 commonsense · ~1.19s p50 local',
+      route: 'Semantic grounding & sub-1B/1B ablations',
+      reuse: 'Distinct sparse MoE backbone · HobbyLM family',
+      repos: catalogById('hobbylm-1b').repos,
+    },
+    {
+      id: 'cua-s1',
+      name: 'CUA-S1 (Nano & 4B)',
+      paramsB: 0.00086,
+      sizeGb: 0.003,
+      atlas: 'cua-s1',
+      status: 'LIVE',
+      family: 'cua',
+      familyLabel: 'CUA · System-1',
+      familyColor: '#ff9c59',
+      arch: '2L Byte-Level Option-Attn (706K–855K, 2.8 MB) + 4B LoRA',
+      speed: 'Single forward pass (zero autoregressive token loop)',
+      route: 'Closed-option GUI actions (fill / check / click / skip)',
+      reuse: 'CUA-S1-4B shares frozen Qwen3.5-4B backbone (r=16 LoRA)',
+      repos: catalogById('cua-s1').repos,
+    },
+    {
+      id: 'zaya',
+      name: 'ZAYA1-8B',
+      paramsB: 8.3,
+      sizeGb: 5.2,
+      atlas: 'zaya',
+      status: 'TARGET',
+      family: 'zaya',
+      familyLabel: 'Zyphra · ZAYA',
+      familyColor: '#ff7aa8',
+      arch: '40L Compressed Conv Attn (CCA) + Non-Linear ZAYA MoE (760M active)',
+      speed: 'Target: 216k tok/s Spot TPU parity · Gemma-3 vocab',
+      route: 'Next-gen expansion track beyond Voltron line',
+      reuse: 'Distinct CCA + residual-scaling backbone (Zyphra)',
+      repos: catalogById('zaya').repos,
+    },
+    {
+      id: 'qwen-0.5b',
+      name: 'Qwen2.5-0.5B',
+      paramsB: 0.49,
+      sizeGb: 0.38,
+      atlas: 'qwen-0.5b',
+      status: 'ACTIVE',
+      family: 'qwen',
+      familyLabel: 'Qwen · Alibaba',
+      familyColor: '#a38bff',
+      arch: '24L Dense GQA (14Q/2KV, d=896, tied embed, 380 MB Q4)',
+      speed: 'Ultra-fast local baseline & z0world TPU LoRA sweeps',
+      route: 'Lightweight control baseline & edge ablations',
+      reuse: 'Distinct dense GQA backbone · Qwen2.5 line',
+      repos: catalogById('qwen-0.5b').repos,
+    },
+    {
+      id: 'qwen3.5-4b',
+      atlas: 'qwen3.5-4b',
+      family: 'qwen',
+      familyLabel: 'Qwen · Alibaba',
+      familyColor: '#a38bff',
+      repos: catalogById('qwen3.5-4b').repos,
+    },
+    {
+      id: 'qwen3.8-27b',
+      atlas: 'qwen3.8-27b',
+      family: 'qwen',
+      familyLabel: 'Qwen · Alibaba',
+      familyColor: '#a38bff',
+      repos: catalogById('qwen3.8-27b').repos,
+    },
+    {
+      id: 'qwen4-35b',
+      atlas: 'qwen4',
+      family: 'qwen',
+      familyLabel: 'Qwen · Alibaba',
+      familyColor: '#a38bff',
+      repos: catalogById('qwen4').repos,
+    },
+  ]
+
+  for (const spec of extras) {
+    const base = existing.get(spec.id) || {}
+    out.push({ ...base, ...spec })
+  }
+  return out
+}

@@ -58,22 +58,46 @@ try {
   await page.waitForTimeout(400)
   await page.screenshot({ path: `${outDir}/02-voltron-lora-audio-1440.png` })
 
-  // 3. Unfold Layer 03 (Full attention) IN PLACE!
+  // 3. Unfold Layer 03 (Full attention) IN PLACE, then step smoothly to Layer 04!
   await page.locator('[data-atlas-unfold]').click()
   await page.waitForTimeout(1050)
   assert.match(await page.locator('#layer-name').innerText(), /Layer 03/)
   await page.screenshot({ path: `${outDir}/03-voltron-layer-unfold-1440.png` })
+  await page.locator('[data-action=nextLayer]').click()
+  await page.waitForTimeout(1150)
+  assert.match(await page.locator('#layer-name').innerText(), /Layer 04/)
 
-  // 4. Switch to Inkling-2-Mini (24 Physical Blocks + 3 sweeping loop-back fiber bundles)
+  // 4. Switch across LM families: HobbyLM-Embed-140M, CUA-S1, ZAYA1-8B, Inkling-2-Mini!
   await page.locator('[data-view=model]').click()
   await page.waitForTimeout(400)
-  await page.locator('#model-picker').click()
-  await page.locator('#popover [data-val=inkling]').click()
-  await page.waitForTimeout(400)
-  assert.equal((await page.locator('#active-model-name').innerText()).trim(), 'Inkling-2-Mini')
-  await page.screenshot({ path: `${outDir}/04-inkling-loop-1440.png` })
+  for (const [id, expectedName, shot] of [
+    ['hobbylm-embed', 'HobbyLM-Embed-140M', '04a-hobbylm-embed-1440.png'],
+    ['cua-s1', 'CUA-S1 (Nano & 4B)', '04b-cua-s1-1440.png'],
+    ['zaya', 'ZAYA1-8B', '04c-zaya1-8b-1440.png'],
+    ['qwen-0.5b', 'Qwen2.5-0.5B', null],
+    ['inkling', 'Inkling-2-Mini', '04-inkling-loop-1440.png'],
+  ]) {
+    await page.locator('#model-picker').click()
+    await page.locator(`#popover [data-val="${id}"]`).click()
+    await page.waitForTimeout(450)
+    assert.equal((await page.locator('#active-model-name').innerText()).trim(), expectedName)
+    assert.ok((await page.locator('#inspector a.atlas-repo-btn').count()) >= 1, `Missing repo link on ${id}`)
+    if (shot) await page.screenshot({ path: `${outDir}/${shot}` })
+  }
 
-  // 5. Switch to SLM Network (8 luminous miniature Neural-Atlas weight stacks around :8749)
+  // Verify navbar Repo link & Display settings acoustic micro-ticks toggle
+  assert.match((await page.locator('#repo-link').getAttribute('href')) || '', /^https:\/\/github\.com\//)
+  await page.locator('[data-action=settings]').click()
+  await page.waitForTimeout(250)
+  const soundToggle = page.locator('[data-toggle="sound"]')
+  assert.equal(await soundToggle.getAttribute('aria-checked'), 'false')
+  await soundToggle.click()
+  assert.equal(await soundToggle.getAttribute('aria-checked'), 'true')
+  await soundToggle.click()
+  await page.locator('#modal .close').click()
+  await page.waitForTimeout(200)
+
+  // 5. Switch to SLM Network (11 luminous miniature Neural-Atlas weight stacks across 6 LM families)
   await page.locator('#model-picker').click()
   await page.locator('#popover [data-val=network]').click()
   await page.waitForTimeout(400)
