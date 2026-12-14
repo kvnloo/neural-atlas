@@ -292,12 +292,27 @@ try {
   await page.locator('#popover [data-open-timeline]').click()
   await page.waitForTimeout(260)
   assert.equal(await page.locator('#timeline-overlay').isVisible(), true)
-  assert.equal(await page.locator('.tl-tick').count(), 22)
+  assert.equal(await page.locator('.tl-tick').count(), 29)
   // Click 2017 Transformer major landmark & verify SVG parent/child arcs + hard stick state
   await page.locator('.tl-tick[data-tl-tick="transformer-2017"]').click()
   await page.waitForTimeout(220)
   assert.ok((await page.locator('.tl-title').innerText()).includes('The Transformer'))
-  assert.ok((await page.locator('#tl-stick-state').innerText()).includes('Hard stick'))
+  // hard stick is behavioural: the active major node owns the cursor, aria value and tick position
+  const stuck = await page.evaluate(() => {
+    const rail = document.querySelector('#tl-rail')
+    const tick = document.querySelector('.tl-tick.is-active')
+    return {
+      id: tick?.dataset.tlTick,
+      now: rail.getAttribute('aria-valuenow'),
+      railPos: parseFloat(rail.style.getPropertyValue('--tl-pos')),
+      tickLeft: parseFloat(tick.style.left),
+    }
+  })
+  assert.equal(stuck.id, 'transformer-2017')
+  assert.equal(stuck.now, '2017')
+  assert.ok(Math.abs(stuck.railPos - stuck.tickLeft) < 0.05, 'cursor sits on the major tick')
+  assert.equal(await page.locator('.tl-year-badge').count(), 1, 'year is shown once on the card')
+  assert.equal(await page.locator('.tl-cursor-yr').count(), 0, 'no duplicate year on the cursor')
   assert.ok((await page.locator('.tl-arc.is-parent').count()) >= 3)
   assert.ok((await page.locator('.tl-arc.is-child').count()) >= 4)
   await page.screenshot({ path: `${outDir}/04h-timeline-desktop-1440.png` })
@@ -313,11 +328,13 @@ try {
   await page.locator('[data-tl-explore]').click()
   await page.waitForTimeout(450)
   assert.equal(await page.locator('#timeline-overlay').isHidden(), true)
+  assert.ok((await page.locator('#active-model-name').innerText()).includes('Hopfield'))
+  assert.ok((await page.locator('#first-time-hint').innerText()).includes('See this technology in'))
 
   await page.evaluate(() => {
     location.hash = '#cua-s1/layer/2/memory'
   })
-  await page.waitForTimeout(950)
+  await page.locator('#viewport[data-state="layer"]').waitFor({ timeout: 5000 })
   assert.equal((await page.locator('#active-model-name').innerText()).trim(), 'CUA-S1 (Nano & 4B)')
   assert.equal(await page.locator('#viewport').getAttribute('data-state'), 'layer')
   assert.match(await page.locator('#deck-title').innerText(), /Option-Attention/i)
@@ -326,7 +343,8 @@ try {
   await page.evaluate(() => {
     location.hash = '#hobbylm-embed/layer/7'
   })
-  await page.waitForTimeout(950)
+  await page.locator('#viewport[data-state="layer"]').waitFor({ timeout: 5000 })
+  await page.waitForTimeout(200)
   assert.equal((await page.locator('#active-model-name').innerText()).trim(), 'HobbyLM-Embed-140M')
   assert.equal(await page.locator('#viewport').getAttribute('data-state'), 'layer')
   assert.match(await page.locator('#deck-title').innerText(), /Layer 07/)

@@ -32,6 +32,20 @@ export const MODEL_TECH_TAGS = Object.freeze([
   { id: 'deltanet', label: 'DeltaNet' },
 ])
 
+export const ALL_CATALOG_MODEL_IDS = Object.freeze([
+  'voltron',
+  'inkling',
+  'hobbylm-embed',
+  'hobbylm-1b',
+  'cua-s1',
+  'zaya',
+  'qwen-0.5b',
+  'qwen3.5-4b',
+  'qwen3.8-27b',
+  'qwen4',
+  'muse-glimmer-30b',
+])
+
 // Era-calibrated chronological breakthroughs (pos in [0.02, 0.985] keeps 1900->2016 readable
 // while giving dense 2012->2026 breakthroughs tactile magnetic spacing; mobile <900px uses evenly spaced display slots).
 export const TIMELINE_NODES = Object.freeze([
@@ -47,6 +61,7 @@ export const TIMELINE_NODES = Object.freeze([
     equation: '⟨u, v⟩ = Σᵢ uᵢ vᵢ   ·   Tⁱʲₖ',
     summary:
       'Coordinate-free multilinear algebra and high-dimensional inner-product spaces — the literal geometry of every weight matrix and Q·Kᵀ projection.',
+    sourceKind: 'paper',
     paperTitle: 'Méthodes de calcul différentiel absolu',
     paperVenue: 'Math. Annalen 1900',
     paperUrl: 'https://doi.org/10.1007/BF01454201',
@@ -66,6 +81,7 @@ export const TIMELINE_NODES = Object.freeze([
       modelPart: 'proj-0',
       modelLayerKind: 'attn',
       fallbackModel: 'voltron',
+      supportedModels: ALL_CATALOG_MODEL_IDS,
     },
   },
   {
@@ -80,6 +96,7 @@ export const TIMELINE_NODES = Object.freeze([
     equation: 'P(s) = exp(−E(s)/T) / Σ exp(−E/T)',
     summary:
       'Statistical mechanics partition functions gave machine learning temperature-scaled softmax sampling and energy-based probability distributions.',
+    sourceKind: 'paper',
     paperTitle: 'Beitrag zur Theorie des Ferromagnetismus',
     paperVenue: 'Z. Physik 1925',
     paperUrl: 'https://doi.org/10.1007/BF02980577',
@@ -100,6 +117,7 @@ export const TIMELINE_NODES = Object.freeze([
       modelPart: 'memory',
       modelLayerKind: 'attn',
       fallbackModel: 'voltron',
+      supportedModels: ALL_CATALOG_MODEL_IDS,
     },
   },
   {
@@ -114,6 +132,7 @@ export const TIMELINE_NODES = Object.freeze([
     equation: 'U†U = I   ·   |ψ′⟩ = exp(iθ)|ψ⟩',
     summary:
       'Norm-preserving complex phase rotations and operator algebras directly echo in rotary positional encodings (RoPE) and orthogonal trellis rotations.',
+    sourceKind: 'paper',
     paperTitle: 'Quantisierung als Eigenwertproblem',
     paperVenue: 'Ann. Physik 1926',
     paperUrl: 'https://doi.org/10.1002/andp.19263840404',
@@ -134,6 +153,7 @@ export const TIMELINE_NODES = Object.freeze([
       modelPart: 'proj-0',
       modelLayerKind: 'attn',
       fallbackModel: 'voltron',
+      supportedModels: ALL_CATALOG_MODEL_IDS,
     },
   },
   {
@@ -145,9 +165,10 @@ export const TIMELINE_NODES = Object.freeze([
     domain: 'math',
     title: 'Information Theory & Entropy',
     who: 'Claude Shannon',
-    equation: 'H(P) = −Σ p log₂ p   ·   D_KL(P ‖ Q)',
+    equation: 'H(P) = −Σ p log₂ p   ·   Dₖₗ(P ‖ Q)',
     summary:
       'Defined bits, entropy, KL divergence, and rate-distortion bounds — governing next-token cross-entropy training and 0.5-bit quantization limits.',
+    sourceKind: 'paper',
     paperTitle: 'A Mathematical Theory of Communication',
     paperVenue: 'Bell Sys. Tech. J. 1948',
     paperUrl: 'https://ieeexplore.ieee.org/document/6773024',
@@ -167,6 +188,7 @@ export const TIMELINE_NODES = Object.freeze([
       modelPart: 'proj-0',
       modelLayerKind: 'attn',
       fallbackModel: 'inkling',
+      supportedModels: ALL_CATALOG_MODEL_IDS,
     },
   },
   {
@@ -181,6 +203,7 @@ export const TIMELINE_NODES = Object.freeze([
     equation: 'y = σ(wᵀx + b)',
     summary:
       'First trainable linear threshold neuron — the atomic dot-product plus nonlinearity primitive inside every neural layer.',
+    sourceKind: 'paper',
     paperTitle: 'The Perceptron: A Probabilistic Model',
     paperVenue: 'Psych. Review 1958',
     paperUrl: 'https://doi.org/10.1037/h0042519',
@@ -200,6 +223,7 @@ export const TIMELINE_NODES = Object.freeze([
       modelPart: 'ffn-w1',
       modelLayerKind: 'first',
       fallbackModel: 'cua-s1',
+      supportedModels: ALL_CATALOG_MODEL_IDS,
     },
   },
   {
@@ -214,6 +238,7 @@ export const TIMELINE_NODES = Object.freeze([
     equation: 'E = −½ Σᵢⱼ Wᵢⱼ sᵢ sⱼ   ↔   softmax(QKᵀ)V',
     summary:
       'Connected spin-glass statistical physics to associative memory retrieval — modern continuous Hopfield updates are mathematically equivalent to attention.',
+    sourceKind: 'paper',
     paperTitle: 'Neural networks and physical systems with emergent collective computational abilities',
     paperVenue: 'PNAS 1982',
     paperUrl: 'https://www.pnas.org/doi/10.1073/pnas.79.8.2554',
@@ -234,6 +259,7 @@ export const TIMELINE_NODES = Object.freeze([
       modelPart: 'memory',
       modelLayerKind: 'attn',
       fallbackModel: 'voltron',
+      supportedModels: ALL_CATALOG_MODEL_IDS,
     },
   },
   {
@@ -248,6 +274,7 @@ export const TIMELINE_NODES = Object.freeze([
     equation: '∂L/∂Wₗ = (∂L/∂hₗ) · hₗ₋₁ᵀ',
     summary:
       'Chain-rule credit assignment through deep matrix stacks — making multi-layer representation learning tractable at scale.',
+    sourceKind: 'paper',
     paperTitle: 'Learning representations by back-propagating errors',
     paperVenue: 'Nature 1986',
     paperUrl: 'https://www.nature.com/articles/323533a0',
@@ -268,6 +295,7 @@ export const TIMELINE_NODES = Object.freeze([
       modelPart: 'ffn-w2',
       modelLayerKind: 'attn',
       fallbackModel: 'inkling',
+      supportedModels: ALL_CATALOG_MODEL_IDS,
     },
   },
   {
@@ -282,6 +310,7 @@ export const TIMELINE_NODES = Object.freeze([
     equation: 'cₜ = fₜ ⊙ cₜ₋₁ + iₜ ⊙ gₜ',
     summary:
       'Introduced multiplicative input/forget/output gating to protect gradient flow — echoed directly in ShortConv B/C gates and DeltaNet.',
+    sourceKind: 'paper',
     paperTitle: 'Long Short-Term Memory',
     paperVenue: 'Neural Comp. 1997',
     paperUrl: 'https://direct.mit.edu/neco/article/9/8/1735/6109',
@@ -299,9 +328,11 @@ export const TIMELINE_NODES = Object.freeze([
       outLabel: 'cₜ, hₜ',
       dims: 'fₜ⊙cₜ₋₁ + iₜ⊙gₜ',
       role: 'Additive cell-state highways with learned multiplicative gates stopped gradients from vanishing across long sequences.',
-      modelPart: 'proj-2',
+      modelPart: 'memory',
       modelLayerKind: 'conv',
       fallbackModel: 'voltron',
+      supportedModels: [],
+      analogyNote: 'No native LSTM in catalog · compare multiplicative B/C gating in Voltron ShortConv',
     },
   },
   {
@@ -316,6 +347,7 @@ export const TIMELINE_NODES = Object.freeze([
     equation: '(I * K)(i,j) = ΣₘΣₙ I(i+m, j+n) K(m,n)',
     summary:
       'Shared sliding spatial kernels trained end-to-end with backprop — proving translation-equivariant local filters crush dense pixel MLPs.',
+    sourceKind: 'paper',
     paperTitle: 'Gradient-Based Learning Applied to Document Recognition',
     paperVenue: 'Proc. IEEE 1998',
     paperUrl: 'https://ieeexplore.ieee.org/document/726791',
@@ -336,6 +368,8 @@ export const TIMELINE_NODES = Object.freeze([
       modelPart: 'memory',
       modelLayerKind: 'conv',
       fallbackModel: 'voltron',
+      supportedModels: [],
+      analogyNote: 'No 2D CNN in catalog · compare 1D causal ShortConv descendant in Voltron',
     },
   },
   {
@@ -349,7 +383,8 @@ export const TIMELINE_NODES = Object.freeze([
     who: 'Krizhevsky · Sutskever · Hinton',
     equation: 'y = ReLU(W * x + b)   ·   60M params · 2× GTX 580',
     summary:
-      'Shattered ImageNet by 10.8% top-5 error using 5 conv + 3 FC layers, ReLU activations, dropout, and CUDA GPU training — igniting the modern deep learning era.',
+      'Cut ILSVRC-2012 top-5 error to 15.3% vs 26.2% runner-up (−10.9 pts) with 5 conv + 3 FC layers, ReLU, dropout, and CUDA GPU training — igniting modern deep learning.',
+    sourceKind: 'paper',
     paperTitle: 'ImageNet Classification with Deep Convolutional Neural Networks',
     paperVenue: 'NeurIPS 2012',
     paperUrl:
@@ -371,6 +406,8 @@ export const TIMELINE_NODES = Object.freeze([
       modelPart: 'memory',
       modelLayerKind: 'conv',
       fallbackModel: 'voltron',
+      supportedModels: [],
+      analogyNote: 'No 2D CNN in catalog · compare 1D causal ShortConv descendant in Voltron',
     },
   },
   {
@@ -385,6 +422,7 @@ export const TIMELINE_NODES = Object.freeze([
     equation: 'cᵢ = Σⱼ αᵢⱼ hⱼ   ·   αᵢⱼ = softmax(eᵢⱼ)',
     summary:
       'Broke the fixed-vector sequence bottleneck by letting decoders dynamically attend over every encoder token — the direct ancestor of self-attention.',
+    sourceKind: 'paper',
     paperTitle: 'Neural Machine Translation by Jointly Learning to Align and Translate',
     paperVenue: 'arXiv:1409.0473',
     paperUrl: 'https://arxiv.org/abs/1409.0473',
@@ -405,6 +443,7 @@ export const TIMELINE_NODES = Object.freeze([
       modelPart: 'memory',
       modelLayerKind: 'attn',
       fallbackModel: 'voltron',
+      supportedModels: ALL_CATALOG_MODEL_IDS,
     },
   },
   {
@@ -419,9 +458,24 @@ export const TIMELINE_NODES = Object.freeze([
     equation: 'y = γ · (x − μ) / √(σ² + ε) + β',
     summary:
       'Stabilized activation scales across deep stacks, enabling higher learning rates and evolving into per-token LayerNorm and RMSNorm.',
+    sourceKind: 'paper',
     paperTitle: 'Batch Normalization: Accelerating Deep Network Training',
     paperVenue: 'arXiv:1502.03167',
     paperUrl: 'https://arxiv.org/abs/1502.03167',
+    papers: [
+      {
+        venue: 'BatchNorm (1502.03167)',
+        title: 'Batch Normalization: Accelerating Deep Network Training',
+        url: 'https://arxiv.org/abs/1502.03167',
+        kind: 'paper',
+      },
+      {
+        venue: 'LayerNorm (1607.06450)',
+        title: 'Layer Normalization',
+        url: 'https://arxiv.org/abs/1607.06450',
+        kind: 'paper',
+      },
+    ],
     parents: ['alexnet-2012'],
     exploreHash: '#concept/batchnorm-2015',
     exploreLabel: 'Inspect norm stabilizer in 3D',
@@ -438,6 +492,7 @@ export const TIMELINE_NODES = Object.freeze([
       modelPart: 'mix',
       modelLayerKind: 'attn',
       fallbackModel: 'voltron',
+      supportedModels: ALL_CATALOG_MODEL_IDS,
     },
   },
   {
@@ -452,6 +507,7 @@ export const TIMELINE_NODES = Object.freeze([
     equation: 'xₗ₊₁ = xₗ + F(xₗ)',
     summary:
       'Identity skip pathways solved deep degradation for 152+ layer networks and created the residual stream highway arching over every layer in Neural Atlas.',
+    sourceKind: 'paper',
     paperTitle: 'Deep Residual Learning for Image Recognition',
     paperVenue: 'arXiv:1512.03385',
     paperUrl: 'https://arxiv.org/abs/1512.03385',
@@ -472,6 +528,7 @@ export const TIMELINE_NODES = Object.freeze([
       modelPart: 'collect',
       modelLayerKind: 'first',
       fallbackModel: 'voltron',
+      supportedModels: ALL_CATALOG_MODEL_IDS,
     },
   },
   {
@@ -486,12 +543,13 @@ export const TIMELINE_NODES = Object.freeze([
     equation: 'Attn(Q,K,V) = softmax(Q·Kᵀ / √dₖ) · V',
     summary:
       'Replaced sequential recurrence with parallel multi-head self-attention + residual MLP blocks — the root commit of every LLM family here.',
+    sourceKind: 'paper',
     paperTitle: 'Attention Is All You Need',
     paperVenue: 'arXiv:1706.03762',
     paperUrl: 'https://arxiv.org/abs/1706.03762',
     parents: ['bahdanau-2014', 'hopfield-1982', 'resnet-2015'],
     exploreHash: '#concept/transformer-2017',
-    exploreLabel: 'Inspect Transformer block in 3D',
+    exploreLabel: 'Inspect Transformer 3D',
     concept: {
       structure: 'pair',
       accent: '#ffc36b',
@@ -506,6 +564,7 @@ export const TIMELINE_NODES = Object.freeze([
       modelPart: 'memory',
       modelLayerKind: 'attn',
       fallbackModel: 'qwen-0.5b',
+      supportedModels: ALL_CATALOG_MODEL_IDS,
     },
   },
   {
@@ -517,12 +576,27 @@ export const TIMELINE_NODES = Object.freeze([
     domain: 'arch',
     title: 'Pre-trained Foundation Transformers (GPT & BERT)',
     who: 'Radford et al. · Devlin · Chang · Lee · Toutanova',
-    equation: 'L = −Σ log P(xₜ | x_{<t})   ·   Masked LM',
+    equation: 'L = −Σ log P(xₜ | x₁…ₜ₋₁)   ·   Masked LM',
     summary:
       'Showed unsupervised pre-training of decoder-only (GPT) and bidirectional encoder (BERT) Transformers transfers broadly across tasks.',
-    paperTitle: 'BERT: Pre-training of Deep Bidirectional Transformers',
-    paperVenue: 'arXiv:1810.04805',
+    sourceKind: 'paper',
+    paperTitle: 'Improving Language Understanding by Generative Pre-Training (GPT) & BERT',
+    paperVenue: 'OpenAI & BERT 2018',
     paperUrl: 'https://arxiv.org/abs/1810.04805',
+    papers: [
+      {
+        venue: 'GPT-1 (OpenAI 2018)',
+        title: 'Improving Language Understanding by Generative Pre-Training',
+        url: 'https://cdn.openai.com/research-covers/language-unsupervised/language_understanding_paper.pdf',
+        kind: 'paper',
+      },
+      {
+        venue: 'BERT (1810.04805)',
+        title: 'BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding',
+        url: 'https://arxiv.org/abs/1810.04805',
+        kind: 'paper',
+      },
+    ],
     parents: ['transformer-2017', 'shannon-1948'],
     exploreHash: '#concept/bert-gpt-2018',
     exploreLabel: 'Inspect causal vs bidirectional mask',
@@ -540,6 +614,7 @@ export const TIMELINE_NODES = Object.freeze([
       modelPart: 'memory',
       modelLayerKind: 'attn',
       fallbackModel: 'hobbylm-embed',
+      supportedModels: ALL_CATALOG_MODEL_IDS,
     },
   },
   {
@@ -554,6 +629,7 @@ export const TIMELINE_NODES = Object.freeze([
     equation: 'x̂ = (x / √(mean(x²) + ε)) ⊙ γ',
     summary:
       'Dropped mean-centering from LayerNorm for faster, stabler pre-norm residual scaling at the entry of every modern decoder block.',
+    sourceKind: 'paper',
     paperTitle: 'Root Mean Square Layer Normalization',
     paperVenue: 'arXiv:1910.07467',
     paperUrl: 'https://arxiv.org/abs/1910.07467',
@@ -573,6 +649,7 @@ export const TIMELINE_NODES = Object.freeze([
       modelPart: 'mix',
       modelLayerKind: 'attn',
       fallbackModel: 'voltron',
+      supportedModels: ALL_CATALOG_MODEL_IDS,
     },
   },
   {
@@ -584,9 +661,10 @@ export const TIMELINE_NODES = Object.freeze([
     domain: 'physics',
     title: 'Denoising Diffusion Models (DDPM)',
     who: 'Ho · Jain · Abbeel · Sohl-Dickstein',
-    equation: 'L = E[‖ε − ε_θ(√ᾱₜ x₀ + √(1−ᾱₜ) ε, t)‖²]',
+    equation: 'L = E[‖ε − εθ(√ᾱₜ x₀ + √(1−ᾱₜ) ε, t)‖²]',
     summary:
       'Connected non-equilibrium thermodynamics to iterative score denoising — powering image/video generators and self-speculative diffusion LLMs like ZAYA1.5.',
+    sourceKind: 'paper',
     paperTitle: 'Denoising Diffusion Probabilistic Models',
     paperVenue: 'arXiv:2006.11239',
     paperUrl: 'https://arxiv.org/abs/2006.11239',
@@ -598,7 +676,7 @@ export const TIMELINE_NODES = Object.freeze([
       accent: '#ff7aa8',
       seed: 20200,
       plateTitle: 'Forward Noise q(xₜ|x₀)',
-      auxTitle: 'Reverse Denoiser ε_θ',
+      auxTitle: 'Reverse Denoiser εθ',
       plateSub: 'Score-matching flow',
       inLabel: 'Noisy xₜ',
       outLabel: 'Clean x₀',
@@ -607,6 +685,9 @@ export const TIMELINE_NODES = Object.freeze([
       modelPart: 'memory',
       modelLayerKind: 'attn',
       fallbackModel: 'zaya',
+      supportedModels: [],
+      analogyNote:
+        'No native diffusion model in catalog · compare ZAYA1-8B (ancestor of ZAYA1.5 diffusion draft)',
     },
   },
   {
@@ -621,9 +702,24 @@ export const TIMELINE_NODES = Object.freeze([
     equation: 'L(N,D,C) ∝ N⁻ᵃ   ·   Patches → Transformer',
     summary:
       'Proved smooth power-law gains with compute/data/params and unified vision with language by feeding image patches directly into pure Transformers.',
-    paperTitle: 'An Image is Worth 16×16 Words (ViT) & Scaling Laws',
+    sourceKind: 'paper',
+    paperTitle: 'An Image is Worth 16×16 Words (ViT) & Scaling Laws for Neural LMs',
     paperVenue: 'arXiv:2010.11929',
     paperUrl: 'https://arxiv.org/abs/2010.11929',
+    papers: [
+      {
+        venue: 'Scaling Laws (2001.08361)',
+        title: 'Scaling Laws for Neural Language Models',
+        url: 'https://arxiv.org/abs/2001.08361',
+        kind: 'paper',
+      },
+      {
+        venue: 'ViT (2010.11929)',
+        title: 'An Image is Worth 16×16 Words: Transformers for Image Recognition at Scale',
+        url: 'https://arxiv.org/abs/2010.11929',
+        kind: 'paper',
+      },
+    ],
     parents: ['alexnet-2012', 'transformer-2017'],
     exploreHash: '#concept/vit-scaling-2020',
     exploreLabel: 'Inspect ViT Patches 3D',
@@ -636,11 +732,12 @@ export const TIMELINE_NODES = Object.freeze([
       plateSub: 'Modality-agnostic tokens',
       inLabel: 'Image / Text',
       outLabel: 'Joint Latent',
-      dims: 'N^{-α} scaling',
+      dims: 'N⁻ᵃ scaling',
       role: 'Collapsed CNNs and LMs onto one architecture: chop pixels, audio, or text into patch tokens and scale the exact same stack.',
       modelPart: 'proj-0',
       modelLayerKind: 'attn',
-      fallbackModel: 'muse-glimmer-30b',
+      fallbackModel: 'cua-s1',
+      supportedModels: ['cua-s1', 'muse-glimmer-30b'],
     },
   },
   {
@@ -655,9 +752,24 @@ export const TIMELINE_NODES = Object.freeze([
     equation: 'SwiGLU = (SiLU(xW₁) ⊙ xW₃)W₂   ·   R(mθ)q',
     summary:
       'Bilinear SiLU-gated MLPs paired with relative rotary complex phase encodings — standard across Voltron, Inkling, Muse Glimmer, HobbyLM, ZAYA, and Qwen.',
-    paperTitle: 'GLU Variants Improve Transformer & RoFormer',
-    paperVenue: 'arXiv:2104.09864',
+    sourceKind: 'paper',
+    paperTitle: 'GLU Variants Improve Transformer & RoFormer: Rotary Position Embedding',
+    paperVenue: 'SwiGLU & RoPE',
     paperUrl: 'https://arxiv.org/abs/2104.09864',
+    papers: [
+      {
+        venue: 'SwiGLU (2002.05202)',
+        title: 'GLU Variants Improve Transformer',
+        url: 'https://arxiv.org/abs/2002.05202',
+        kind: 'paper',
+      },
+      {
+        venue: 'RoFormer (2104.09864)',
+        title: 'RoFormer: Enhanced Transformer with Rotary Position Embedding',
+        url: 'https://arxiv.org/abs/2104.09864',
+        kind: 'paper',
+      },
+    ],
     parents: ['transformer-2017', 'quantum-1926', 'lstm-1997'],
     exploreHash: '#concept/swiglu-rope-2020',
     exploreLabel: 'Inspect SwiGLU gate in 3D',
@@ -675,6 +787,7 @@ export const TIMELINE_NODES = Object.freeze([
       modelPart: 'ffn-w1',
       modelLayerKind: 'attn',
       fallbackModel: 'voltron',
+      supportedModels: ALL_CATALOG_MODEL_IDS,
     },
   },
   {
@@ -689,6 +802,7 @@ export const TIMELINE_NODES = Object.freeze([
     equation: 'W′ = W₀ + (α/r) · B·A   (r ≪ d)',
     summary:
       'Freezes the stationary base model and injects tiny low-rank ΔW adapters — enabling Voltron’s hot-swappable 32–96 MB specialist cartridges and Halo SFT.',
+    sourceKind: 'paper',
     paperTitle: 'LoRA: Low-Rank Adaptation of Large Language Models',
     paperVenue: 'arXiv:2106.09685',
     paperUrl: 'https://arxiv.org/abs/2106.09685',
@@ -709,7 +823,7 @@ export const TIMELINE_NODES = Object.freeze([
       modelPart: 'proj-0',
       modelLayerKind: 'attn',
       fallbackModel: 'voltron',
-      supportedModels: ['voltron', 'inkling', 'muse-glimmer-30b', 'cua-s1'],
+      supportedModels: ['voltron', 'inkling', 'muse-glimmer-30b', 'cua-s1', 'qwen3.5-4b'],
     },
   },
   {
@@ -724,6 +838,7 @@ export const TIMELINE_NODES = Object.freeze([
     equation: 'O(N) HBM via online softmax tiling',
     summary:
       'Rewrote exact attention around GPU SRAM tiling — evolving into Split-FA3 (@abhibuilds) and FA4 (@pranavkarra) powering 3.2×–5.09× Halo speedups.',
+    sourceKind: 'paper',
     paperTitle: 'FlashAttention: Fast and Memory-Efficient Exact Attention',
     paperVenue: 'arXiv:2205.14135',
     paperUrl: 'https://arxiv.org/abs/2205.14135',
@@ -744,6 +859,7 @@ export const TIMELINE_NODES = Object.freeze([
       modelPart: 'memory',
       modelLayerKind: 'attn',
       fallbackModel: 'inkling',
+      supportedModels: ALL_CATALOG_MODEL_IDS,
     },
   },
   {
@@ -755,9 +871,10 @@ export const TIMELINE_NODES = Object.freeze([
     domain: 'arch',
     title: 'Grouped-Query Attention (GQA)',
     who: 'Joshua Ainslie et al.',
-    equation: 'H_q queries share H_kv ≪ H_q key/value heads',
+    equation: 'Hq queries share Hkv ≪ Hq key/value heads',
     summary:
       'Slashed KV-cache bandwidth 4×–16× with near-MHA quality — enabling 16Q/4KV Voltron, 24Q/8KV Inkling, and 32Q/2KV Muse Glimmer 30B.',
+    sourceKind: 'paper',
     paperTitle: 'GQA: Training Generalized Multi-Query Transformer Models',
     paperVenue: 'arXiv:2305.13245',
     paperUrl: 'https://arxiv.org/abs/2305.13245',
@@ -768,16 +885,17 @@ export const TIMELINE_NODES = Object.freeze([
       structure: 'pair',
       accent: '#74b9ff',
       seed: 20234,
-      plateTitle: 'Query Heads (H_q)',
-      auxTitle: 'Shared KV Cache (H_kv)',
+      plateTitle: 'Query Heads (Hq)',
+      auxTitle: 'Shared KV Cache (Hkv)',
       plateSub: '4×–16× smaller KV cache',
-      inLabel: 'H_q Queries',
+      inLabel: 'Hq Queries',
       outLabel: 'Shared KV Out',
-      dims: 'H_kv ≪ H_q',
+      dims: 'Hkv ≪ Hq',
       role: 'Groups multiple query heads onto each Key/Value head — slashing KV memory traffic during long-context decode.',
       modelPart: 'proj-1',
       modelLayerKind: 'attn',
       fallbackModel: 'voltron',
+      supportedModels: ALL_CATALOG_MODEL_IDS,
     },
   },
   {
@@ -792,9 +910,24 @@ export const TIMELINE_NODES = Object.freeze([
     equation: 'Sₜ = αₜ Sₜ₋₁ + βₜ (vₜ − Sₜ₋₁kₜ)kₜᵀ',
     summary:
       'Linear-time O(1)-state recurrent memory mixing paired with periodic attention — the exact 3:1 hybrid backbone of Qwen4-35B-A3B.',
-    paperTitle: 'Mamba & Gated Delta Networks',
-    paperVenue: 'arXiv:2412.06464',
+    sourceKind: 'paper',
+    paperTitle: 'Mamba (2023) & Gated Delta Networks (2024)',
+    paperVenue: 'Mamba & DeltaNet',
     paperUrl: 'https://arxiv.org/abs/2412.06464',
+    papers: [
+      {
+        venue: 'Mamba (2312.00752)',
+        title: 'Mamba: Linear-Time Sequence Modeling with Selective State Spaces',
+        url: 'https://arxiv.org/abs/2312.00752',
+        kind: 'paper',
+      },
+      {
+        venue: 'DeltaNet (2412.06464)',
+        title: 'Gated Delta Networks: Improving Mamba2 with Delta Rule',
+        url: 'https://arxiv.org/abs/2412.06464',
+        kind: 'paper',
+      },
+    ],
     parents: ['lstm-1997', 'transformer-2017'],
     exploreHash: '#concept/ssm-deltanet-2023',
     exploreLabel: 'Inspect DeltaNet state update in 3D',
@@ -824,12 +957,27 @@ export const TIMELINE_NODES = Object.freeze([
     domain: 'arch',
     title: 'Sparse Top-K Mixture-of-Experts',
     who: 'Shazeer · Fedus · Mixtral · DeepSeek',
-    equation: 'y = Σ_{e∈TopK} pₑ · FFNₑ(x)',
+    equation: 'y = Σₑ∈TopK pₑ · FFNₑ(x)',
     summary:
       'Decoupled stored knowledge from per-token compute — activating 8 of 128 experts in Inkling-2-Mini and 36M of 140M in HobbyLM-Embed.',
-    paperTitle: 'Mixtral of Experts & Outrageously Large Neural Networks',
+    sourceKind: 'paper',
+    paperTitle: 'Outrageously Large Neural Networks (2017) & Mixtral of Experts (2024)',
     paperVenue: 'arXiv:2401.04088',
     paperUrl: 'https://arxiv.org/abs/2401.04088',
+    papers: [
+      {
+        venue: 'Sparse MoE (1701.06538)',
+        title: 'Outrageously Large Neural Networks: The Sparsely-Gated Mixture-of-Experts Layer',
+        url: 'https://arxiv.org/abs/1701.06538',
+        kind: 'paper',
+      },
+      {
+        venue: 'Mixtral (2401.04088)',
+        title: 'Mixtral of Experts',
+        url: 'https://arxiv.org/abs/2401.04088',
+        kind: 'paper',
+      },
+    ],
     parents: ['swiglu-rope-2020', 'shannon-1948'],
     exploreHash: '#concept/sparse-moe-2024',
     exploreLabel: 'Inspect sparse MoE router in 3D',
@@ -862,6 +1010,7 @@ export const TIMELINE_NODES = Object.freeze([
     equation: 'W ≈ R · TrellisDecode(0.5–2 bpw)',
     summary:
       'Random orthogonal rotations flatten weight outliers so lattice/trellis decoders crush 26B models into sub-1 GB GPU residency.',
+    sourceKind: 'paper',
     paperTitle: 'QTIP: Quantization with Trellises and Incoherence Processing',
     paperVenue: 'arXiv:2406.11235',
     paperUrl: 'https://arxiv.org/abs/2406.11235',
@@ -882,6 +1031,7 @@ export const TIMELINE_NODES = Object.freeze([
       modelPart: 'proj-0',
       modelLayerKind: 'attn',
       fallbackModel: 'inkling',
+      supportedModels: ['inkling'],
     },
   },
   {
@@ -893,11 +1043,12 @@ export const TIMELINE_NODES = Object.freeze([
     domain: 'slm',
     title: 'Hybrid ShortConv + GQA (Liquid LFM)',
     who: 'Liquid AI (LFM2 / LFM3)',
-    equation: 'y = (C ⊙ Conv1D_k7(B ⊙ X)) · W_out',
+    equation: 'y = (C ⊙ Conv1Dₖ₇(B ⊙ X)) · Wout',
     summary:
       'Replaced over half of attention layers with O(1)-cache 7-tap gated causal convolutions — achieving 300+ tok/s edge speed in 1–1.5 GB RAM.',
-    paperTitle: 'Liquid Foundation Models (LFM2 / LFM3 Hybrid)',
-    paperVenue: 'Liquid AI 2025',
+    sourceKind: 'model-card',
+    paperTitle: 'Liquid Foundation Models (LFM2 / LFM3 Model Card)',
+    paperVenue: 'Model Card 2025',
     paperUrl: 'https://huggingface.co/LiquidAI/LFM3-1.7B',
     parents: ['gqa-2023', 'ssm-deltanet-2023', 'lenet-1998'],
     exploreHash: '#concept/hybrid-shortconv-2025',
@@ -914,6 +1065,7 @@ export const TIMELINE_NODES = Object.freeze([
       dims: 'k=7 depthwise conv',
       role: 'Replaces expensive quadratic attention in 13 of 24 layers with a constant-memory 7-token gated convolution.',
       modelPart: 'memory',
+      partByModel: { voltron: 'memory', inkling: 'mix' },
       modelLayerKind: 'conv',
       fallbackModel: 'voltron',
       supportedModels: ['voltron', 'inkling'],
@@ -931,12 +1083,31 @@ export const TIMELINE_NODES = Object.freeze([
     equation: '2.8 MB UTF-8 1-pass · 84 MB MoE · CCA Latent KV',
     summary:
       'Task-focused sub-1B and compressed-latent architectures proving specialized small models beat giant generalists on latency and cost.',
-    paperTitle: 'HobbyLM-Embed · CUA-S1 · ZAYA1 CCA Releases',
-    paperVenue: 'HF Hub 2025–26',
+    sourceKind: 'model-card',
+    paperTitle: 'ZAYA1-8B CCA & Compact Specialist Model Cards',
+    paperVenue: 'Model Card 2025',
     paperUrl: 'https://huggingface.co/Zyphra/ZAYA1-8B',
     parents: ['sparse-moe-2024', 'gqa-2023', 'ddpm-2020'],
-    exploreHash: '#network',
-    exploreLabel: 'Explore SLM Network',
+    exploreHash: '#concept/specialists-2025',
+    exploreLabel: 'Inspect Specialist Router 3D',
+    secondaryHash: '#network',
+    secondaryLabel: 'Open SLM Network',
+    concept: {
+      structure: 'moe',
+      accent: '#4fd69a',
+      seed: 20258,
+      plateTitle: 'Specialist Task Router',
+      auxTitle: 'Compact Expert Lanes',
+      plateSub: 'Sub-1B & CCA specialists',
+      inLabel: 'Task Request',
+      outLabel: 'Specialist Out',
+      dims: '2.8 MB – 4.3 GB',
+      role: 'Dispatches retrieval, GUI control, and fast drafting to dedicated tiny architectures rather than waking a monolithic giant.',
+      modelPart: 'memory',
+      modelLayerKind: 'attn',
+      fallbackModel: 'zaya',
+      supportedModels: ['hobbylm-embed', 'hobbylm-1b', 'cua-s1', 'zaya'],
+    },
   },
   {
     id: 'voltron-2026',
@@ -950,12 +1121,31 @@ export const TIMELINE_NODES = Object.freeze([
     equation: '1.50 GB Q4+Q3w2 · 39.8% → 83.4% MATH-500 · 216k TPU',
     summary:
       'One stationary 1.50 GB LFM3 backbone hosting 96 MB LoRA cartridges, 98.3% linear 6-layer Audio C2C KV transfer, and 317.7 tok/s M5 MLX.',
-    paperTitle: 'lfm3-mlx · Shared-Backbone LoRA & Spot TPU Eval',
-    paperVenue: 'GitHub 2026',
+    sourceKind: 'repo',
+    paperTitle: 'lfm3-mlx · Shared-Backbone LoRA & Spot TPU Evaluation',
+    paperVenue: 'Repo · GitHub 2026',
     paperUrl: 'https://github.com/kvnloo/lfm3-mlx',
     parents: ['hybrid-shortconv-2025', 'lora-2021', 'swiglu-rope-2020'],
-    exploreHash: '#exp/math500-rescue',
-    exploreLabel: 'Replay MATH-500 rescue trace',
+    exploreHash: '#concept/voltron-2026',
+    exploreLabel: 'Inspect Voltron Cartridge 3D',
+    secondaryHash: '#exp/math500-rescue',
+    secondaryLabel: 'Replay MATH-500 Trace',
+    concept: {
+      structure: 'lora',
+      accent: '#46f5de',
+      seed: 20267,
+      plateTitle: 'Stationary 1.50 GB LFM3 Base',
+      auxTitle: '96 MB LoRA + Audio C2C',
+      plateSub: 'Zero-reload specialist swap',
+      inLabel: 'Text / Audio KV',
+      outLabel: 'Verified Closure',
+      dims: '317.7 tok/s M5 · 216k TPU',
+      role: 'Keeps one hybrid ShortConv+GQA backbone resident in RAM while hot-swapping 32–96 MB LoRA cartridges and 6-layer Audio C2C KV caches.',
+      modelPart: 'proj-0',
+      modelLayerKind: 'attn',
+      fallbackModel: 'voltron',
+      supportedModels: ['voltron'],
+    },
   },
   {
     id: 'inkling-frontier-2026',
@@ -969,12 +1159,31 @@ export const TIMELINE_NODES = Object.freeze([
     equation: '617.6 MB LAMQ · 5.09× B200 · 3.20× H200 · 2.03× Muse 30B',
     summary:
       'Looped-depth 26.4B Inkling running at 95.7% BF16 in 617.6 MB GPU RAM (@shinboson) and pure-BF16 Halo kernels hitting 2.03×–5.09× across Inkling & Meta Muse-Glimmer-30B.',
-    paperTitle: 'LookAtMyQuant & White Circle Halo Competition',
-    paperVenue: 'HF Hub Dec 2026',
+    sourceKind: 'model-card',
+    paperTitle: 'LookAtMyQuant 0.6–8.7 GB Model Card & Halo Competition Records',
+    paperVenue: 'Model Card Dec 2026',
     paperUrl: 'https://huggingface.co/shinmegamiboson/Inkling-2-Mini-LookAtMyQuant-0.6-8.7GB',
     parents: ['sparse-moe-2024', 'trellis-quant-2024', 'flashattn-2022', 'hybrid-shortconv-2025'],
-    exploreHash: '#c/inkling-lookatmyquant',
-    exploreLabel: 'Open @shinboson 3D lens',
+    exploreHash: '#concept/inkling-frontier-2026',
+    exploreLabel: 'Inspect Looped Trellis 3D',
+    secondaryHash: '#c/inkling-lookatmyquant',
+    secondaryLabel: 'Open @shinboson 3D Lens',
+    concept: {
+      structure: 'skip',
+      accent: '#63b3ff',
+      seed: 20269,
+      plateTitle: '12-Layer Looped Core ×3',
+      skipTitle: '0.5b Trellis & Halo BF16',
+      plateSub: '48 effective visits · 617.6 MB',
+      inLabel: '24 Physical Blocks',
+      outLabel: '48 Looped Passes',
+      dims: '95.7% BF16 · 5.09× Halo',
+      role: 'Recycles a 12-block MoE reasoning core 3× for 48 effective layers without tripling VRAM, compressed via LookAtMyQuant or sped up 2×–5× via Halo BF16 kernels.',
+      modelPart: 'moeMix',
+      modelLayerKind: 'moe',
+      fallbackModel: 'inkling',
+      supportedModels: ['inkling', 'muse-glimmer-30b'],
+    },
   },
 ])
 
@@ -1006,9 +1215,10 @@ export function resolveConceptModelTarget(node, previousModelId = 'voltron', cat
   const cleanPrior =
     previousModelId && previousModelId !== 'network' && byId(previousModelId) ? previousModelId : 'voltron'
   const fallbackId = c?.fallbackModel && byId(c.fallbackModel) ? c.fallbackModel : 'voltron'
-  const supported = Array.isArray(c?.supportedModels) && c.supportedModels.length ? c.supportedModels : null
-  const exact = !supported || supported.includes(cleanPrior)
-  const targetModelId = exact ? cleanPrior : fallbackId
+  const supported = Array.isArray(c?.supportedModels) ? c.supportedModels : []
+  const exact = supported.includes(cleanPrior)
+  const isAnalogy = supported.length === 0
+  const targetModelId = exact ? cleanPrior : supported[0] && byId(supported[0]) ? supported[0] : fallbackId
   const targetModel = byId(targetModelId) || byId('voltron') || { id: targetModelId, name: targetModelId }
   const priorModel = byId(cleanPrior) || targetModel
 
@@ -1030,13 +1240,14 @@ export function resolveConceptModelTarget(node, previousModelId = 'voltron', cat
 
   const pickPart = (modelId, rawPart, kind) => {
     if (modelId === 'qwen4') return null
-    if (!rawPart) return null
-    if (rawPart === 'moeMix' && !['inkling', 'hobbylm-embed', 'hobbylm-1b', 'zaya'].includes(modelId))
+    const override = c?.partByModel?.[modelId]
+    const chosen = override !== undefined ? override : rawPart
+    if (!chosen) return null
+    if (chosen === 'moeMix' && !['inkling', 'hobbylm-embed', 'hobbylm-1b', 'zaya'].includes(modelId))
       return 'ffn-w1'
-    if (rawPart === 'proj-2' && modelId !== 'voltron') return 'proj-0'
-    if (kind === 'conv' && modelId !== 'voltron' && modelId !== 'inkling' && rawPart === 'memory')
-      return 'memory'
-    return rawPart
+    if (chosen === 'proj-2' && modelId !== 'voltron') return 'proj-0'
+    if (kind === 'conv' && modelId === 'inkling' && chosen === 'memory') return 'mix'
+    return chosen
   }
 
   const layer = pickLayer(targetModelId, c?.modelLayerKind || 'attn')
@@ -1059,53 +1270,12 @@ export function resolveConceptModelTarget(node, previousModelId = 'voltron', cat
     layer,
     part,
     exact,
+    isAnalogy,
+    analogyNote: isAnalogy ? c?.analogyNote || `Historical ancestor · compare in ${targetModel.name}` : null,
     priorModelId: priorModel.id,
     priorModelName: priorModel.name,
     priorHash: `#${priorModel.id}`,
   }
-}
-
-/**
- * Evenly spaced display positions [0.04, 0.96] for narrow (<900px) Vernier tape so densely clustered
- * 2012-2026 milestones never collide visually, with exact monotone conversion back to authored `pos`.
- */
-export function displayPositionsFor(nodes = TIMELINE_NODES) {
-  const n = nodes.length
-  if (!n) return []
-  if (n === 1) return [0.5]
-  return nodes.map((_, i) => 0.04 + (i / (n - 1)) * 0.92)
-}
-
-export function authoredToDisplay(authoredPos, nodes = TIMELINE_NODES) {
-  if (!nodes.length) return Math.max(0, Math.min(1, authoredPos || 0))
-  const disp = displayPositionsFor(nodes)
-  if (authoredPos <= nodes[0].pos) return disp[0]
-  if (authoredPos >= nodes[nodes.length - 1].pos) return disp[disp.length - 1]
-  for (let i = 0; i < nodes.length - 1; i++) {
-    const a = nodes[i].pos
-    const b = nodes[i + 1].pos
-    if (authoredPos >= a && authoredPos <= b) {
-      const t = b > a ? (authoredPos - a) / (b - a) : 0
-      return disp[i] + t * (disp[i + 1] - disp[i])
-    }
-  }
-  return disp[0]
-}
-
-export function displayToAuthored(displayPos, nodes = TIMELINE_NODES) {
-  if (!nodes.length) return Math.max(0, Math.min(1, displayPos || 0))
-  const disp = displayPositionsFor(nodes)
-  if (displayPos <= disp[0]) return nodes[0].pos
-  if (displayPos >= disp[disp.length - 1]) return nodes[nodes.length - 1].pos
-  for (let i = 0; i < disp.length - 1; i++) {
-    const a = disp[i]
-    const b = disp[i + 1]
-    if (displayPos >= a && displayPos <= b) {
-      const t = b > a ? (displayPos - a) / (b - a) : 0
-      return nodes[i].pos + t * (nodes[i + 1].pos - nodes[i].pos)
-    }
-  }
-  return nodes[0].pos
 }
 
 /**
@@ -1187,4 +1357,60 @@ export function organizeModels(models, { sort = 'family', tag = 'all', minReside
     if (sort === 'complexity') return depthOf(b) - depthOf(a) || paramsOf(b) - paramsOf(a)
     return 0
   })
+}
+
+/**
+ * Mobile tape layout: authored `pos` is year-proportional, so the 29 nodes
+ * cluster (nearest gap 0.022). On narrow screens ticks, arcs, snap and taps all
+ * work in an evenly spaced "display" space instead; these helpers convert
+ * between the two with a monotone piecewise-linear map through every node.
+ */
+export function timelineDisplayPositions(nodes = TIMELINE_NODES) {
+  const sorted = [...nodes].sort((a, b) => a.pos - b.pos)
+  const n = sorted.length
+  return sorted.map((node, i) => ({ id: node.id, pos: node.pos, display: n > 1 ? i / (n - 1) : 0.5 }))
+}
+
+function mapThrough(value, xs, ys) {
+  const n = xs.length
+  if (n === 0) return value
+  if (n === 1) return ys[0]
+  if (value <= xs[0]) return ys[0]
+  if (value >= xs[n - 1]) return ys[n - 1]
+  let i = 1
+  while (i < n - 1 && value > xs[i]) i++
+  const span = xs[i] - xs[i - 1]
+  const t = span > 0 ? (value - xs[i - 1]) / span : 0
+  return ys[i - 1] + (ys[i] - ys[i - 1]) * t
+}
+
+export function authoredToDisplay(pos, nodes = TIMELINE_NODES) {
+  const t = timelineDisplayPositions(nodes)
+  return mapThrough(
+    pos,
+    t.map(r => r.pos),
+    t.map(r => r.display),
+  )
+}
+
+export function displayToAuthored(display, nodes = TIMELINE_NODES) {
+  const t = timelineDisplayPositions(nodes)
+  return mapThrough(
+    display,
+    t.map(r => r.display),
+    t.map(r => r.pos),
+  )
+}
+
+/** stickyTimelineSnap in display space; returns authored visualPos too. */
+export function stickyTimelineSnapDisplay(rawDisplay, visible, all = TIMELINE_NODES) {
+  const shown = visible.map(n => ({ ...n, pos: authoredToDisplay(n.pos, all) }))
+  const snap = stickyTimelineSnap(rawDisplay, shown)
+  const activeNode = snap.activeNode ? timelineNodeById(snap.activeNode.id) : null
+  return {
+    ...snap,
+    activeNode,
+    visualDisplay: snap.visualPos,
+    visualPos: displayToAuthored(snap.visualPos, all),
+  }
 }

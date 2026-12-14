@@ -177,7 +177,7 @@ export function attachMenus({
         const activeSort = state.pickerSort || 'family'
         const activeTag = state.pickerTag || 'all'
         const crowns = crownModelIdsForTier(activeTier.gb)
-        const stSum = stampSummary(state.stamps)
+        const stSum = stampSummary(state.stamps, MODEL_CATALOG.filter(m => m.id !== 'network').length)
         const organized = organizeModels(MODEL_CATALOG, {
           sort: activeSort,
           tag: activeTag,

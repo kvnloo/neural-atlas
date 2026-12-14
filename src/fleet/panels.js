@@ -163,7 +163,7 @@ export function renderDepthReel({
         const active = n.id === conceptId
         const dom = TIMELINE_DOMAINS.find(d => d.id === n.domain) || TIMELINE_DOMAINS[0]
         const h = n.weight === 'major' ? 96 : 56
-        return `<button type="button" class="reel-bar ${active ? 'is-active' : ''}" data-reel-concept="${n.id}" style="--rc:${n.concept?.accent || dom.color};--rh:${h}%" title="${esc(n.yearLabel)} · ${esc(n.title)}" aria-label="${esc(n.yearLabel)} ${esc(n.title)}"></button>`
+        return `<button type="button" class="reel-bar ${active ? 'is-active' : ''}" data-reel-concept="${n.id}" style="--rc:${n.concept?.accent || dom.color};--rh:${h}%" title="${esc(n.yearLabel)} · ${esc(n.title)}" aria-label="${esc(n.yearLabel)} ${esc(n.title)}" aria-current="${active ? 'step' : 'false'}"></button>`
       })
       .join('')
   }
@@ -292,7 +292,7 @@ export function layerHeaderInfo({
         color: comp.color,
         title: `L${two(selectedLayer)} · ${comp.title}`,
         sub: `${comp.shapeText} · ${comp.paramsText} · ${comp.provenance}`,
-        status: `${cat.name} · Component ${comp.index + 1}/${comp.total}`,
+        status: `Component ${comp.index + 1}/${comp.total}`,
       }
     }
   }
@@ -354,7 +354,7 @@ export function layerHeaderInfo({
       color: sparse(l) ? '#b17aff' : '#53a8ff',
       title: `Layer ${two(l)} / ${N} · ${layerName(l)}`,
       sub: pass ? `Token "${clean(pass.text)}" · ID ${pass.id} · 256 experts` : '40L Sparse MoE Reference',
-      status: pass ? `"${clean(pass.text)}" · Qwen4 trace` : 'Qwen4 recorded trace',
+      status: pass ? `"${clean(pass.text)}" · recorded trace` : 'Recorded trace',
     }
   }
   if (activeModel === 'inkling') {
@@ -390,7 +390,7 @@ export function layerHeaderInfo({
           ? tierObj
             ? `${tierObj.label} · ${tierObj.m5TokS} M5 · ${tierObj.macro} BF16`
             : bt.deltaPill
-          : `${isGlobal ? 'Global Attn' : 'Sliding w=1024 + Sink'} · 26.4B MoE (5.4B active)`,
+          : `${isGlobal ? 'Global Attn' : 'Sliding w=1024 + Sink'}`,
       status:
         bt && bt.modelId === 'inkling'
           ? `◆ ${bt.creator} · ${bt.fx?.badge || bt.deltaPill}`
@@ -407,8 +407,11 @@ export function layerHeaderInfo({
       btMatch && view === 'model'
         ? `${bt.creator} · ${bt.title}`
         : `Layer ${two(l)} / ${a.layers} · ${a.labelAt(l - 1)}`,
-    sub: btMatch && view === 'model' ? bt.deltaPill : `${cat.familyLabel} · d=${a.dim} · ${cat.badge}`,
-    status: btMatch ? `◆ ${bt.creator} · ${bt.fx?.badge || bt.title}` : cat.statusPill || cat.badge,
+    sub:
+      btMatch && view === 'model'
+        ? bt.deltaPill
+        : `d=${a.dim} · ${a.kindAt(l - 1) === 'moe' ? 'sparse MoE' : 'dense block'}`,
+    status: btMatch ? `◆ ${bt.creator} · ${bt.fx?.badge || bt.title}` : 'Config schematic',
   }
 }
 
@@ -488,7 +491,7 @@ function communityListCardHtml(modelId, { activeBreakthrough = null, btTier = '0
         ...baseList.filter(b => b.slug !== activeBreakthrough),
       ]
     : baseList
-  const sum = stampSummary(stamps)
+  const sum = stampSummary(stamps, MODEL_CATALOG.filter(m => m.id !== 'network').length)
   return `<div class="deck-card">
       <div class="ins-line">
         <span class="eyebrow">Community Breakthroughs</span>
@@ -514,12 +517,12 @@ function communityListCardHtml(modelId, { activeBreakthrough = null, btTier = '0
 function liveBlockHtml(live) {
   const bs = live.status
   if (live.mode === 'offline') {
-    return `<div class="ins-bottom" style="margin-top:8px">${icon('Activity', 14)}<span>Offline with real BF16 checkpoint crops. Run <code>npm run rt</code> and click <b>Offline · :8749</b> above for live Studio telemetry & MLX activations.</span></div>`
+    return `<div class="ins-bottom" style="margin-top:8px">${icon('Activity', 14)}<span>Offline with real BF16 checkpoint crops. Run <code>npm run rt</code> and click <b>Offline · :8749</b> above for live local telemetry & MLX activations.</span></div>`
   }
   return `<dl class="atlas-kv">
       <dt>functional-sr :8749</dt><dd>${bs?.connected ? (bs.healthy ? 'OK' : 'Degraded') : 'Unreachable'}</dd>
       <dt>Voltron Shield MLX</dt><dd>${bs?.loaded ? 'Loaded' : 'Idle'}</dd>
-      <dt>Studio :11530 / mbp_live</dt><dd>${bs?.local ? 'UP' : 'DOWN'} / ${bs?.mbp_live ? 'UP' : 'DOWN'}</dd>
+      <dt>Local SLM / Peer Live</dt><dd>${bs?.local ? 'UP' : 'DOWN'} / ${bs?.peer ? 'UP' : 'DOWN'}</dd>
       <dt>Shield p50 / p99</dt><dd>${bs?.lat_p50_ms != null ? `${bs.lat_p50_ms.toFixed(1)}ms / ${bs.lat_p99_ms.toFixed(1)}ms` : '—'}</dd>
       <dt>MLX stream gate</dt><dd>${bs?.mlx_admitted ? 'Admitted' : esc(bs?.mlx_reason || 'Refused')}</dd>
     </dl>
@@ -572,7 +575,7 @@ export function voltronInspector({
         <div style="margin-top:10px">${repoButtonsHtml(spec.repos, spec.tryCmd)}</div>
       </div>
       <div class="deck-card">
-        <div class="ins-line"><span class="eyebrow">Live Studio network (:8749)</span><span class="note">${live.mode.toUpperCase()}</span></div>
+        <div class="ins-line"><span class="eyebrow">Live local network (:8749)</span><span class="note">${live.mode.toUpperCase()}</span></div>
         ${liveBlockHtml(live)}
       </div>
       ${communityListCardHtml('voltron', { activeBreakthrough, btTier, stamps })}`
@@ -1076,7 +1079,7 @@ export function familyModelInspector({
         ? activeBt.metrics.map(m => ({ k: m.k, v: m.v, sub: m.sub || '', pct: m.pct }))
         : exp?.metrics || []
     return `<div class="deck-card span-2">
-        <div class="ins-line"><span class="eyebrow">${esc(btFocused ? `${activeBt.creator} · ${activeBt.title}` : `${spec.familyLabel} · Verified Records`)}</span><span class="deck-prov schematic">${esc(btFocused ? activeBt.provenance : spec.status)}</span></div>
+        <div class="ins-line"><span class="eyebrow">${esc(btFocused ? `${activeBt.creator} · ${activeBt.title}` : 'Verified records')}</span><span class="deck-prov schematic">${esc(btFocused ? activeBt.provenance : spec.status)}</span></div>
         <div class="trace-beat-title">${esc(btFocused ? activeBt.deltaPill : exp?.headline || spec.headline)}</div>
         <p class="trace-beat-body">${esc(btFocused ? activeBt.harness : exp?.summary || spec.whySpecial)}</p>
         <div class="exp-metric-list">
@@ -1114,7 +1117,7 @@ export function familyModelInspector({
 
   if (tab === 'try') {
     return `<div class="deck-card span-2">
-        <div class="ins-line"><span class="eyebrow">Play with ${esc(spec.name)}</span><span class="note">${esc(spec.familyLabel)}</span></div>
+        <div class="ins-line"><span class="eyebrow">Play with it</span><span class="note">Local run</span></div>
         <div class="trace-beat-title">${esc(spec.headline)}</div>
         <p class="trace-beat-body">${esc(spec.whySpecial)}</p>
         <div style="margin-top:10px">${repoButtonsHtml(spec.repos, spec.tryCmd)}</div>
@@ -1248,7 +1251,7 @@ export function familyModelInspector({
 
   return `<div class="deck-card">
       <div class="ins-line">
-        <span class="eyebrow">${esc(spec.familyLabel)} · L${two(lNum)}/${a.layers}</span>
+        <span class="eyebrow">Layer stack · L${two(lNum)}/${a.layers}</span>
         <span class="deck-prov schematic">Config schematic · exact shapes</span>
       </div>
       <div class="trace-beat-title">${esc(curLabel)}</div>
@@ -1286,7 +1289,7 @@ export function familyModelInspector({
       </div>
     </div>
     <div class="deck-card">
-      <div class="ins-line"><span class="eyebrow">${esc(spec.name)} Overview</span><span class="note">${esc(spec.status)}</span></div>
+      <div class="ins-line"><span class="eyebrow">Overview</span><span class="note">${esc(spec.status)}</span></div>
       <p class="trace-beat-body">${esc(spec.whySpecial)}</p>
       <div class="vector-preview" style="margin-top:8px">
         <span class="ins-line"><span class="ins-title">Illustrative layer texture</span><span class="mini-link">d = ${a.dim}</span></span>
@@ -1442,7 +1445,7 @@ export function networkInspector({
     const laneKey = TASK_CLASSES[lbLane] ? lbLane : 'reasoning'
     const allRows = LEADERBOARD_ROWS[laneKey] || []
     const crownHolder = paretoCrownsForTier(activeTier.gb)[laneKey]
-    const sum = stampSummary(stamps)
+    const sum = stampSummary(stamps, MODEL_CATALOG.filter(m => m.id !== 'network').length)
     const rows = [...allRows].sort((a, b) => {
       const aFit = activeTier.gb == null || a.ramGb <= activeTier.gb
       const bFit = activeTier.gb == null || b.ramGb <= activeTier.gb
@@ -1641,12 +1644,12 @@ export function traceInspector({
         </dl>
       </div>
       <div class="deck-card">
-        <div class="ins-line"><span class="eyebrow">Engine peak (t_f14a9829)</span><span class="note">Separate</span></div>
+        <div class="ins-line"><span class="eyebrow">Engine peak (v6e-4)</span><span class="note">Separate</span></div>
         <dl class="atlas-kv">
           <dt>v6e-4 JAX BF16 (B=2048)</dt><dd><b>${fmt(ep.v6e4TokS)} tok/s</b></dd>
           <dt>v6e-1 per-chip (B=512)</dt><dd>${fmt(ep.v6e1TokS)} tok/s</dd>
           <dt>Economics · Parity</dt><dd>401.7M tok/$ · KL ${ep.meanKl}</dd>
-          <dt>A100 / L4 / Studio M5</dt><dd>24.1k / 6.4k / 6.1k tok/s</dd>
+          <dt>A100 / L4 / Apple M5</dt><dd>24.1k / 6.4k / 6.1k tok/s</dd>
         </dl>
         <div class="atlas-ladder">
           ${ep.ladder
@@ -1838,41 +1841,77 @@ export function conceptInspector({ node, previousModelId = 'voltron', tab = 'pri
   const target = resolveConceptModelTarget(node, previousModelId, MODEL_CATALOG)
   const parents = (node.parents || []).map(timelineNodeById).filter(Boolean)
   const children = timelineChildrenOf(node.id)
+  const refs =
+    Array.isArray(node.papers) && node.papers.length
+      ? node.papers
+      : node.paperUrl
+        ? [
+            {
+              venue: node.paperVenue || 'Source',
+              title: node.paperTitle || node.title,
+              url: node.paperUrl,
+              kind: node.sourceKind || 'paper',
+            },
+          ]
+        : []
+  const sourceEyebrow =
+    node.sourceKind === 'repo'
+      ? 'Source Repository'
+      : node.sourceKind === 'model-card'
+        ? 'Model Card & Release'
+        : refs.length > 1
+          ? 'Original Papers'
+          : 'Original Paper'
+  const sourceBtnLabel =
+    node.sourceKind === 'repo'
+      ? 'Open Repository'
+      : node.sourceKind === 'model-card'
+        ? 'Open Model Card'
+        : 'Read Original Paper'
 
-  const eligibleModels = MODEL_CATALOG.filter(m => {
-    if (m.id === 'network') return false
-    if (Array.isArray(c.supportedModels) && c.supportedModels.length) return c.supportedModels.includes(m.id)
-    return true
-  })
-  // Sort so the user's prior model always appears FIRST if eligible!
+  const supportedIds = Array.isArray(c.supportedModels) ? c.supportedModels : []
+  const eligibleModels = MODEL_CATALOG.filter(m => m.id !== 'network' && supportedIds.includes(m.id))
   const sortedModels = [...eligibleModels].sort((a, b) =>
     a.id === target.modelId ? -1 : b.id === target.modelId ? 1 : 0,
   )
 
   if (tab === 'models') {
     return `<div class="deck-card span-2">
-        <div class="ins-line"><span class="eyebrow">Where ${esc(node.yearLabel)} lives today</span><span class="note">${sortedModels.length} models</span></div>
-        <div class="trace-beat-title">Jump directly into any live 3D model layer using this mechanism</div>
+        <div class="ins-line"><span class="eyebrow">${target.isAnalogy ? `Closest descendant to ${esc(node.yearLabel)}` : `Where ${esc(node.yearLabel)} lives today`}</span><span class="note">${target.isAnalogy ? 'Analogy only' : `${sortedModels.length} models`}</span></div>
+        <div class="trace-beat-title">${target.isAnalogy ? esc(target.analogyNote) : 'Jump directly into any live 3D model layer using this mechanism'}</div>
         <div class="atlas-cart-list" style="margin-top:8px">
-          ${sortedModels
-            .map(m => {
-              const t = resolveConceptModelTarget(node, m.id, MODEL_CATALOG)
-              const isPrior = m.id === target.priorModelId
-              return `<button type="button" class="atlas-row-btn ${isPrior ? 'active' : ''}" data-concept-goto="${esc(t.hash)}">
-                <span>${esc(m.name)}${isPrior ? ' · previous model' : ''}</span>
-                <span class="mono">L${two(t.layer)} ↗</span>
-              </button>`
-            })
-            .join('')}
+          ${
+            sortedModels.length
+              ? sortedModels
+                  .map(m => {
+                    const t = resolveConceptModelTarget(node, m.id, MODEL_CATALOG)
+                    const isPrior = m.id === target.priorModelId
+                    return `<button type="button" class="atlas-row-btn ${isPrior ? 'active' : ''}" data-concept-goto="${esc(t.hash)}">
+                      <span>${esc(m.name)}${isPrior ? ' · previous model' : ''}</span>
+                      <span class="mono">L${two(t.layer)} ↗</span>
+                    </button>`
+                  })
+                  .join('')
+              : `<button type="button" class="atlas-row-btn active" data-concept-goto="${esc(target.hash)}">
+                  <span>Compare closest descendant in ${esc(target.modelName)}</span>
+                  <span class="mono">Analogy · L${two(target.layer)} ↗</span>
+                </button>`
+          }
         </div>
       </div>
       <div class="deck-card">
-        <div class="ins-line"><span class="eyebrow">Original Source</span><span class="note">${esc(node.paperVenue || node.yearLabel)}</span></div>
+        <div class="ins-line"><span class="eyebrow">${esc(sourceEyebrow)}</span><span class="note">${esc(node.paperVenue || node.yearLabel)}</span></div>
         <div class="trace-beat-title">${esc(node.paperTitle || node.title)}</div>
         <p class="trace-beat-body">${esc(node.who)}</p>
+        ${refs
+          .map(
+            ref =>
+              `<a class="wide-action" style="margin-top:8px;text-decoration:none" href="${esc(ref.url)}" target="_blank" rel="noopener noreferrer" title="${esc(ref.title)}">${esc(refs.length > 1 ? ref.venue : sourceBtnLabel)} ${icon('ExternalLink', 14)}</a>`,
+          )
+          .join('')}
         ${
-          node.paperUrl
-            ? `<a class="wide-action" style="margin-top:8px;text-decoration:none" href="${esc(node.paperUrl)}" target="_blank" rel="noopener noreferrer">Read Original Paper ${icon('ExternalLink', 14)}</a>`
+          node.secondaryHash
+            ? `<button type="button" class="wide-action" style="margin-top:6px" data-concept-goto="${esc(node.secondaryHash)}">${esc(node.secondaryLabel || 'Open live view')} ↗</button>`
             : ''
         }
         <button type="button" class="wide-action" style="margin-top:6px" data-concept-timeline="${esc(node.id)}">Back to Research Timeline</button>
@@ -1918,17 +1957,23 @@ export function conceptInspector({ node, previousModelId = 'voltron', tab = 'pri
       <div class="tl-eq" style="margin:6px 0 8px"><code>${esc(node.equation)}</code></div>
       <p class="trace-beat-body">${esc(c.role || node.summary)}</p>
       <div class="exp-link-row" style="margin-top:10px">
-        <button type="button" class="exp-link-chip" data-concept-goto="${esc(target.hash)}">See in ${esc(target.modelName)} ↗</button>
+        <button type="button" class="exp-link-chip" data-concept-goto="${esc(target.hash)}">${target.isAnalogy ? `Compare in ${esc(target.modelName)} (analogy)` : `See in ${esc(target.modelName)}`} ↗</button>
         ${
-          node.paperUrl
-            ? `<a class="exp-link-chip" href="${esc(node.paperUrl)}" target="_blank" rel="noopener noreferrer">${esc(node.paperVenue || 'Paper')} ↗</a>`
+          node.secondaryHash
+            ? `<button type="button" class="exp-link-chip" data-concept-goto="${esc(node.secondaryHash)}">${esc(node.secondaryLabel || 'Open live view')} ↗</button>`
             : ''
         }
+        ${refs
+          .map(
+            ref =>
+              `<a class="exp-link-chip" href="${esc(ref.url)}" target="_blank" rel="noopener noreferrer" title="${esc(ref.title)}">${esc(ref.venue)} ↗</a>`,
+          )
+          .join('')}
         <button type="button" class="exp-link-chip" data-concept-timeline="${esc(node.id)}">← Timeline</button>
       </div>
     </div>
     <div class="deck-card">
-      <div class="ins-line"><span class="eyebrow">Original Paper</span><span class="note">${esc(node.paperVenue || '')}</span></div>
+      <div class="ins-line"><span class="eyebrow">${esc(sourceEyebrow)}</span><span class="note">${esc(node.paperVenue || '')}</span></div>
       <div class="trace-beat-title">${esc(node.paperTitle || node.title)}</div>
       <p class="trace-beat-body">${esc(node.who)}</p>
       <div class="deck-meters" style="margin-top:8px">
