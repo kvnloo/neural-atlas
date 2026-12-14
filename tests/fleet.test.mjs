@@ -160,6 +160,7 @@ test('LM families and model catalog expose all 11 models with verified public HT
     'qwen3.5-4b',
     'qwen3.8-27b',
     'qwen4',
+    'muse-glimmer-30b',
     'network',
   ]) {
     const m = MODEL_CATALOG.find(x => x.id === id)
@@ -169,7 +170,7 @@ test('LM families and model catalog expose all 11 models with verified public HT
       assert.match(r.url, /^https:\/\/(github\.com|huggingface\.co)\//, `invalid repo url ${r.url}`)
     }
   }
-  assert.equal(allNetworkModels(meta).length, 11)
+  assert.equal(allNetworkModels(meta).length, 12)
 })
 
 test('Sound Atlas haptics engine enforces preemption, refractory spacing, THUD ordering, and stickySnap', () => {
@@ -632,6 +633,32 @@ test('community breakthroughs, creator deep links (#c/...), Pareto Crowns, and F
   const haloBt = breakthroughBySlug('inkling-halo-bf16')
   assert.ok(haloBt && haloBt.creator === '@pranavkarra' && haloBt.modelId === 'inkling')
   assert.equal(parseRoute('#c/inkling-halo-bf16', { meta }).breakthrough, 'inkling-halo-bf16')
+  const gHaloH200 = makeInklingModelGraph({ meta }, null, {
+    unrolled: false,
+    breakthrough: 'inkling-halo-h200',
+  })
+  assert.ok(gHaloH200.labels.some(l => l.title.includes('Halo H200')))
+  const haloH200Bt = breakthroughBySlug('inkling-halo-h200')
+  assert.ok(haloH200Bt && haloH200Bt.creator === '@abhibuilds' && haloH200Bt.modelId === 'inkling')
+  assert.equal(haloH200Bt.primaryMetric.value, 3.203)
+  assert.ok(haloH200Bt.links.some(l => l.url === 'https://x.com/abhibuilds/status/2132168303334629734'))
+  assert.ok(
+    haloH200Bt.links.some(
+      l => l.url === 'https://huggingface.co/spaces/abhinandanbuilds/halo-opt-inkling-writeup',
+    ),
+  )
+  assert.equal(breakthroughBySlug('abhibuilds')?.slug, 'inkling-halo-h200')
+  assert.equal(parseRoute('#c/inkling-halo-h200', { meta }).breakthrough, 'inkling-halo-h200')
+  const museBt = breakthroughBySlug('muse-glimmer-halo-bf16')
+  assert.ok(museBt && museBt.creator === '@clasher11102' && museBt.modelId === 'muse-glimmer-30b')
+  assert.equal(museBt.primaryMetric.value, 2.034)
+  assert.equal(breakthroughBySlug('clasher11102')?.slug, 'muse-glimmer-halo-bf16')
+  assert.equal(parseRoute('#c/muse-glimmer-halo-bf16', { meta }).model, 'muse-glimmer-30b')
+  assert.equal(parseRoute('#c/muse-glimmer-halo-bf16', { meta }).breakthrough, 'muse-glimmer-halo-bf16')
+  const gMuseHalo = makeFamilyModelGraph(catalogById('muse-glimmer-30b'), null, {
+    breakthrough: 'muse-glimmer-halo-bf16',
+  })
+  assert.ok(gMuseHalo.labels.some(l => l.title.includes('52L Knapsack')))
   const gRco = makeInklingModelGraph({ meta }, null, {
     unrolled: false,
     breakthrough: 'inkling-gsq-rco',
@@ -855,7 +882,8 @@ test('minimal model organizer sorts by time/RAM/params/depth, filters by tech ta
   assert.equal(byParams[byParams.length - 2].id, 'qwen4')
 
   const byDepth = organizeModels(MODEL_CATALOG, { sort: 'complexity' })
-  assert.equal(byDepth[0].id, 'inkling')
+  assert.equal(byDepth[0].id, 'muse-glimmer-30b')
+  assert.equal(byDepth[1].id, 'inkling')
 
   const shortConv = organizeModels(MODEL_CATALOG, { tag: 'shortconv' }).map(m => m.id)
   assert.deepEqual(shortConv, ['voltron', 'inkling'])

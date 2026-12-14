@@ -799,9 +799,11 @@ function mountActiveGraph({ keepLayer = false, preserveView = false } = {}) {
         ? '0.5b+2b'
         : btSlug === 'inkling-halo-bf16'
           ? '5.09× B200'
-          : btSlug === 'inkling-gsq-rco'
-            ? '3.50 bpw'
-            : 'pass ×3'
+          : btSlug === 'inkling-halo-h200'
+            ? '3.20× H200'
+            : btSlug === 'inkling-gsq-rco'
+              ? '3.50 bpw'
+              : 'pass ×3'
     scene.labels.token(null, 'prompt', orbOut)
     if (keepLayer && state.view === 'layer') {
       const l = clamp(state.sel.layer || 1, 1, unrolled ? 48 : 24)
@@ -822,14 +824,19 @@ function mountActiveGraph({ keepLayer = false, preserveView = false } = {}) {
 
   const cat = catalogById(state.activeModel)
   if (cat?.archSpec) {
-    const g = makeFamilyModelGraph(cat, voltronWeights)
+    const btSlug =
+      state.activeBreakthrough && breakthroughBySlug(state.activeBreakthrough)?.modelId === state.activeModel
+        ? state.activeBreakthrough
+        : null
+    const g = makeFamilyModelGraph(cat, voltronWeights, { breakthrough: btSlug })
     scene.setGraph(g, {
       detailFactory: l => makeFamilyLayerGraph(cat, voltronWeights, l),
       homePose: { yaw: 0.48, pitch: 0.25, magnification: 1, x: 0, y: 0 },
       instant,
       preserveView,
     })
-    if (cat.orbs) scene.labels.token(null, cat.orbs[0], cat.orbs[1])
+    const orbOut = btSlug === 'muse-glimmer-halo-bf16' ? '2.03× B200' : cat.orbs?.[1]
+    if (cat.orbs) scene.labels.token(null, cat.orbs[0], orbOut)
     if (keepLayer && state.view === 'layer') {
       const l = clamp(state.sel.layer || 1, 1, cat.archSpec.layers)
       scene.set('layer', pass, l, false, false, trace())

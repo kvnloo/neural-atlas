@@ -267,6 +267,71 @@ export const COMMUNITY_BREAKTHROUGHS = Object.freeze([
     },
   },
   {
+    slug: 'inkling-halo-h200',
+    modelId: 'inkling',
+    taskClass: 'reasoning',
+    kind: 'finetune',
+    creator: '@abhibuilds',
+    creatorName: 'Abhinandan',
+    title: 'Halo H200 LoRA SFT (3.20× + 32K Fit)',
+    trick: 'Hopper Split-FA3 + Selective GC + CUDA Graphs + Fused SwiGLU',
+    deltaPill: '2,427 → 7,772 tok/s (3.20× H200) · 32K fit (123.2 GiB)',
+    minGb: null,
+    diskGb: null,
+    primaryMetric: {
+      name: 'H200 LoRA Speedup',
+      value: 3.203,
+      unit: '×',
+      baseline: '2,426.6 tok/s Halo 1.3.0 baseline (1× H200)',
+    },
+    metrics: [
+      {
+        k: 'Geomean Speedup (9 paired)',
+        v: '3.2030× (2,427 → 7,772 tok/s)',
+        sub: '1× NVIDIA H200 · Halo 1.3.0 · +220.3% across 3 interleaved repeats',
+        pct: 92,
+      },
+      {
+        k: 'Peak Speedup / Throughput',
+        v: '4.52× (1K×1) · 9,172 tok/s (8K×1)',
+        sub: '1,115 → 5,038 tok/s at 1K×1 · 3.36× at 8K×1 · historical B300 v2 hit 10,618 tok/s',
+        pct: 95,
+      },
+      {
+        k: '32K×1 Context Unlock (H200)',
+        v: '7,282 tok/s · 123.2 GiB VRAM',
+        sub: 'Baseline OOMs · Selective GC (84% cap) + MoEWeightedUnpermute inv_map.contiguous() fix',
+        pct: 90,
+      },
+      {
+        k: 'Loss & Gradient Parity',
+        v: '≤0.0741% mean Δ · 240/240 grads',
+        sub: 'Max step-1 Δ 0.1898% · 241/241 Gate-1 unit tests · 11/11 VRAM probe 0 OOMs',
+        pct: 99,
+      },
+    ],
+    provenance: 'self-reported',
+    harness:
+      'White Circle Halo Competition opt-inkling (commit 796d7214, Halo 1.3.0) · 1× NVIDIA H200 (Modal) · 9 paired workloads + 32K×1 fit × 3 interleaved repeats (all parity & 241/241 unit tests passed)',
+    retrieved: RETRIEVED_DATE,
+    links: [
+      {
+        label: 'HF Space',
+        url: 'https://huggingface.co/spaces/abhinandanbuilds/halo-opt-inkling-writeup',
+      },
+      { label: 'X', url: 'https://x.com/abhibuilds/status/2132168303334629734' },
+      { label: 'GitHub', url: 'https://github.com/awesome-pro/halo/tree/opt-inkling' },
+    ],
+    tryCmd: 'git clone -b opt-inkling https://github.com/awesome-pro/halo',
+    fx: {
+      mode: 'halo-h200',
+      label: 'Halo H200 Split-FA3 + CUDA Graphs (3.20×)',
+      badge: '3.20× H200 · 7,772 tok/s',
+      bitNote:
+        'Hopper Split-FA3 (_SplitFA3FarAndMerge), Selective GC (84% cap), Static CUDA Graphs, Fused SwiGLU, and MoEWeightedUnpermute inv_map.contiguous() fix unlocking 32K×1 in 123.2 GiB',
+    },
+  },
+  {
     slug: 'inkling-unsloth-gguf',
     modelId: 'inkling',
     taskClass: 'edge',
@@ -615,6 +680,71 @@ export const COMMUNITY_BREAKTHROUGHS = Object.freeze([
       bitNote: 'Compresses 256-expert Qwen4-35B-A3B to fit inside 16 GB unified memory',
     },
   },
+
+  // ── META · MUSE-GLIMMER-30B (52L 39-Sliding RoPE + 13-Full NoPE · 32Q/2KV · 202k vocab) ──
+  {
+    slug: 'muse-glimmer-halo-bf16',
+    modelId: 'muse-glimmer-30b',
+    taskClass: 'reasoning',
+    kind: 'finetune',
+    creator: '@clasher11102',
+    creatorName: 'BrightyBrainiac (Arshgill01)',
+    title: 'Halo BF16 Muse Glimmer 30B (2.03× on 1× B200)',
+    trick: 'Triton Philox LoRA dropout + 52L knapsack + fused norms/QK-RoPE',
+    deltaPill: '3,781 → 7,689 tok/s (2.034× BF16) · 550 → 155 ms (1k×1)',
+    minGb: null,
+    diskGb: null,
+    primaryMetric: {
+      name: 'BF16 LoRA Speedup',
+      value: 2.034,
+      unit: '×',
+      baseline: '3,781 tok/s Halo baseline (1× B200, 11 points)',
+    },
+    metrics: [
+      {
+        k: 'Geomean Speedup (11 points)',
+        v: '2.034× (3,781 → 7,689 tok/s)',
+        sub: '1× NVIDIA B200 · 100% pure BF16 · 1.64×–3.54× across 3 repeats (~36 vs 73 B200-hrs/1B tok)',
+        pct: 94,
+      },
+      {
+        k: '1K × 1 Step Time (52L Live)',
+        v: '550 → 155 ms (3.54×)',
+        sub: '+6.8 GiB peak alloc keeping all 52 layers live (base left >110 GiB B200 HBM idle)',
+        pct: 96,
+      },
+      {
+        k: 'Dropout Wall & Knapsack Plan',
+        v: '−168 KiB/tok/layer saved',
+        sub: '7-round Triton Philox bwd mask regen + CUDA graph ≤8k + async pinned-RAM MLP offload',
+        pct: 91,
+      },
+      {
+        k: 'Correctness & Patch Surface',
+        v: '7/7 Halo checks × 11 pts',
+        sub: '2 new files + 4-line hook · compacted 202k head rows · commit cc19cf05',
+        pct: 99,
+      },
+    ],
+    provenance: 'self-reported',
+    harness:
+      'White Circle Halo Competition opt-meta (muse-glimmer-30b-sft-lora-1gpu, commit cc19cf05) · 1× NVIDIA B200 · 100% pure BF16 · 11 sweep points × 3 repeats (all 7 correctness checks passed)',
+    retrieved: RETRIEVED_DATE,
+    links: [
+      { label: 'HF Space', url: 'https://huggingface.co/spaces/BrightyBrainiac/halo-opt-meta' },
+      { label: 'X', url: 'https://x.com/clasher11102/status/2132374257170870278' },
+      { label: 'GitHub', url: 'https://github.com/Arshgill01/halo/tree/opt-meta-submission' },
+      { label: 'Explorer', url: 'https://halo-performance-atlas.lovable.app' },
+    ],
+    tryCmd: 'git clone -b opt-meta-submission https://github.com/Arshgill01/halo',
+    fx: {
+      mode: 'halo-meta',
+      label: 'Halo BF16 52L Knapsack + Triton Philox (2.034× B200)',
+      badge: '2.03× BF16 · 7,689 tok/s',
+      bitNote:
+        'Regenerates LoRA dropout masks in backward via 7-round Triton Philox (saving 168 KiB/tok/layer), fuses 4× (1+w) RMSNorms + QK-RoPE + sigmoid gate, compacts masked 202k head rows, and runs a dynamic 52-layer knapsack planner',
+    },
+  },
 ])
 
 export function breakthroughsForModel(modelId) {
@@ -627,6 +757,7 @@ export function breakthroughBySlug(slug) {
   return (
     COMMUNITY_BREAKTHROUGHS.find(b => b.slug.toLowerCase() === needle) ||
     COMMUNITY_BREAKTHROUGHS.find(b => b.slug.toLowerCase().includes(needle)) ||
+    COMMUNITY_BREAKTHROUGHS.find(b => b.creator.replace(/^@/, '').toLowerCase() === needle) ||
     null
   )
 }
