@@ -1,0 +1,865 @@
+// Verified Community Breakthroughs, Finetunes, Task-Class Leaderboards,
+// Hardware-Tier Pareto Crowns, and Subtle Field Stamps (Node-testable pure module).
+// Strict honesty rules (Council Seats 1 & 2):
+//   - Credit sits above every claim with direct creator HF / X / GitHub links.
+//   - Never compare across incompatible task classes (Reasoning vs Embedder vs GUI).
+//   - Every metric names its baseline, eval harness, hardware, and provenance tag.
+
+export const RETRIEVED_DATE = '2026-12-14'
+
+export const SUBMIT_BREAKTHROUGH_URL =
+  'https://github.com/kvnloo/qwen-atlas/issues/new?title=Community+breakthrough+submission&body=Model+family%3A+%0ACreator+handle+%26+links+(HF%2FX%2FGitHub)%3A+%0AExact+technique+(%E2%89%A49+words)%3A+%0ABenchmark+%26+harness+(with+baseline)%3A+%0ARun+command%3A+'
+
+export const REPORT_CORRECTION_URL =
+  'https://github.com/kvnloo/qwen-atlas/issues/new?title=Benchmark+or+credit+correction&body=Entry+slug%3A+%0ACorrected+number+or+credit%3A+%0ASource+URL%3A+'
+
+export const PROVENANCE_META = Object.freeze({
+  'self-reported': { label: 'self-reported', tone: 'schematic' },
+  independent: { label: 'independent', tone: 'verified' },
+  'kvnloo-reproduced': { label: 'kvnloo-reproduced', tone: 'verified' },
+  paper: { label: 'paper', tone: 'verified' },
+})
+
+export const TASK_CLASSES = Object.freeze({
+  reasoning: { id: 'reasoning', label: 'Reasoning & Code', short: 'Reasoning' },
+  edge: { id: 'edge', label: 'Edge & Throughput', short: 'Edge RAM' },
+  specialists: { id: 'specialists', label: 'Embedders & GUI', short: 'Specialists' },
+})
+
+export const RAM_TIERS = Object.freeze([
+  { id: 'all', gb: null, label: 'All RAM' },
+  { id: '1gb', gb: 1.0, label: '≤ 1 GB' },
+  { id: '4gb', gb: 4.0, label: '≤ 4 GB' },
+  { id: '16gb', gb: 16.0, label: '≤ 16 GB' },
+  { id: '32gb', gb: 32.0, label: '≤ 32 GB' },
+])
+
+export const COMMUNITY_BREAKTHROUGHS = Object.freeze([
+  // ── INKLING-2-MINI (thinkingmachines/Inkling-2-Mini: 26.4B total / 5.4B active / 18.89 GB native) ──
+  {
+    slug: 'inkling-lookatmyquant',
+    modelId: 'inkling',
+    taskClass: 'reasoning',
+    kind: 'quant',
+    creator: '@shinboson',
+    creatorName: 'Shin Megami Boson',
+    title: 'LookAtMyQuant 0.5b + 2b Stacked Trellis',
+    trick: '0.5-bit rotated row-trellis + 2-bit residual for hot active experts',
+    deltaPill: '18.89 GB BF16 → 617.6 MB GPU RAM (8.69 GB disk) · 95.7% of BF16',
+    minGb: 0.62,
+    diskGb: 8.69,
+    primaryMetric: { name: '6-Suite Macro', value: 72.91, unit: '%', baseline: '76.16% untouched BF16' },
+    metrics: [
+      {
+        k: '6-Suite Macro (1,022 items)',
+        v: '72.91% (95.7% of BF16)',
+        sub: 'vs 76.16% untouched 18.89 GB BF16 baseline',
+        pct: 96,
+      },
+      {
+        k: 'MATH-500 (8k budget)',
+        v: '79.0% (vs 77.0% BF16)',
+        sub: 'High-effort thinking · 8,192 tok · temp 1.0',
+        pct: 79,
+      },
+      {
+        k: 'HumanEval / GSM8K',
+        v: '96.3% / 95.0%',
+        sub: 'Identical logits across 617.6 MB → 8.33 GB GPU RAM presets',
+        pct: 96,
+      },
+      {
+        k: 'Zero-Byte QAD (37m B200)',
+        v: '+3.27 pp · −41% KL',
+        sub: 'Weight-recovery pass with zero extra bytes on disk (8.69 GB)',
+        pct: 88,
+      },
+    ],
+    provenance: 'self-reported',
+    harness:
+      '1,022 held-out high-effort problems (AIME, MATH-500, GPQA-D, HumanEval, MMLU-Pro, GSM8K · 8,192 tok · temp 1.0) · GPU/MLX residency 617.6 MB (1.27 GB macOS physical RAM; 8.69 GB disk download)',
+    retrieved: RETRIEVED_DATE,
+    links: [
+      {
+        label: 'HF',
+        url: 'https://huggingface.co/shinmegamiboson/Inkling-2-Mini-LookAtMyQuant-0.6-8.7GB',
+      },
+      { label: 'X', url: 'https://x.com/shinboson/status/2132185216613540127' },
+      { label: 'GitHub', url: 'https://github.com/ShinMegamiBoson/lookatmyquant' },
+    ],
+    tryCmd:
+      'lamq generate shinmegamiboson/Inkling-2-Mini-LookAtMyQuant-0.6-8.7GB --memory-preset 0.6gb --thinking --max-tokens 128 --stats -p "Compute 17 * 23 + 41 and give only the final integer."',
+    fx: {
+      mode: 'trellis',
+      label: '0.5b Cold Trellis · 2.5b Hot Active Experts',
+      badge: '617.6 MB GPU · 0.5b+2b',
+      bitNote:
+        'Conditional expansion adds 2-bit residual on top active experts (weight > 0.8836); cache tiers stream uncached experts from disk with identical logits',
+    },
+    tiers: [
+      {
+        id: '0.6gb',
+        shortLabel: '617.6 MB',
+        label: '617.6 MB GPU RAM (1.27 GB macOS RAM)',
+        gpuGb: 0.62,
+        m5TokS: '11.0 tok/s',
+        cudaTokS: '20.5 A10G / 28.4 H100',
+        nvmeMbTok: '697 MB/tok',
+        macro: '72.91% (95.7%)',
+        note: 'Zero expert cache (1.27 GB macOS physical RAM, 8.69 GB disk) — streams experts on demand',
+      },
+      {
+        id: '1.6gb',
+        shortLabel: '1.62 GB',
+        label: '1.62 GB GPU RAM (default)',
+        gpuGb: 1.62,
+        m5TokS: '22.8 tok/s',
+        cudaTokS: '27.6 A10G / 37.8 H100',
+        nvmeMbTok: '169 MB/tok',
+        macro: '72.91% (95.7%)',
+        note: '1.0 GB hot-expert cache — identical logits & answers',
+      },
+      {
+        id: '3.4gb',
+        shortLabel: '3.40 GB',
+        label: '3.40 GB GPU RAM',
+        gpuGb: 3.4,
+        m5TokS: '30.0 tok/s',
+        cudaTokS: '—',
+        nvmeMbTok: '43.9 MB/tok',
+        macro: '72.91% (95.7%)',
+        note: '50% pinned + 2.0 GB cache — minimal NVMe traffic',
+      },
+      {
+        id: 'all',
+        shortLabel: '8.33 GB',
+        label: '8.33 GB GPU RAM (all resident)',
+        gpuGb: 8.33,
+        m5TokS: '55.0 tok/s',
+        cudaTokS: '40.8 A10G / 67.2 H100',
+        nvmeMbTok: '0.0 MB/tok',
+        macro: '72.91% (95.7%)',
+        note: '100% resident in RAM — zero streaming latency',
+      },
+    ],
+  },
+  {
+    slug: 'inkling-gsq-rco',
+    modelId: 'inkling',
+    taskClass: 'reasoning',
+    kind: 'quant',
+    creator: 'ISTA-DASLab',
+    creatorName: 'ISTA-DASLab',
+    title: 'GSQ-RCO Non-Uniform GGUF (IQ3_S)',
+    trick: 'Riemannian per-tensor bit allocation keeping BF16 embeddings on disk',
+    deltaPill: '18.89 GB → 11.43 GB (3.50 bpw) · 99.2% recovery',
+    minGb: 8.98,
+    diskGb: 11.43,
+    primaryMetric: { name: '3-Suite Avg', value: 87.86, unit: '%', baseline: '88.61% NVFP4/MXFP8 base' },
+    metrics: [
+      {
+        k: 'AIME25 (IQ3_S 3.50 bpw)',
+        v: '98.33% (base 99.33%)',
+        sub: 'HF card · vs NVFP4/MXFP8 base',
+        pct: 98,
+      },
+      {
+        k: 'GPQA-Diamond (IQ3_S)',
+        v: '86.20% (base 86.87%)',
+        sub: 'HF card · 99.2% base recovery',
+        pct: 86,
+      },
+      {
+        k: 'LiveCodeBench v6 (IQ3_S)',
+        v: '79.05% (base 79.62%)',
+        sub: 'HF card · BF16 embeddings kept off VRAM',
+        pct: 79,
+      },
+      {
+        k: 'Smallest IQ2_S (2.75 bpw)',
+        v: '8.98 GB · 94.3% recovery',
+        sub: 'Fits inside 12 GB unified memory',
+        pct: 94,
+      },
+    ],
+    provenance: 'self-reported',
+    harness:
+      'ISTA-DASLab HF card eval (AIME25, GPQA-Diamond, LiveCodeBench v6 vs NVFP4/MXFP8 release; method papers arXiv:2604.18556 & 2605.00649)',
+    retrieved: RETRIEVED_DATE,
+    links: [
+      { label: 'HF', url: 'https://huggingface.co/ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF' },
+      { label: 'Paper', url: 'https://arxiv.org/abs/2605.00649' },
+      { label: 'GitHub', url: 'https://github.com/IST-DASLab/GSQ-RCO-eval' },
+    ],
+    tryCmd:
+      'huggingface-cli download ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf',
+    fx: {
+      mode: 'rco',
+      label: 'GSQ-RCO Non-Uniform Bit Allocation (3.50 bpw)',
+      badge: '11.43 GB · 99.2% rec',
+      bitNote: 'BF16 embeddings + high-bit attention/global blocks; IQ1–IQ3 routed MoE experts',
+    },
+  },
+  {
+    slug: 'inkling-unsloth-gguf',
+    modelId: 'inkling',
+    taskClass: 'edge',
+    kind: 'quant',
+    creator: '@unslothai',
+    creatorName: 'Unsloth',
+    title: 'Inkling-2-Mini Dynamic GGUF',
+    trick: 'Dynamic per-layer llama.cpp quant suite (8.12M HF downloads)',
+    deltaPill: '8.12M downloads · 2,301 likes · llama.cpp ready',
+    minGb: 9.8,
+    diskGb: 10.5,
+    primaryMetric: {
+      name: 'Community Adoption',
+      value: 8.12,
+      unit: 'M dl',
+      baseline: 'HF downloads (Dec 2026)',
+    },
+    provenance: 'self-reported',
+    harness: 'Hugging Face Hub download & like metadata',
+    retrieved: RETRIEVED_DATE,
+    links: [{ label: 'HF', url: 'https://huggingface.co/unsloth/Inkling-2-Mini-GGUF' }],
+    tryCmd: 'llama-cli -hf unsloth/Inkling-2-Mini-GGUF:UD-Q2_K_XL --jinja',
+    fx: {
+      mode: 'glow',
+      label: 'Unsloth Dynamic GGUF Quantization',
+      badge: '8.12M dl · GGUF',
+      bitNote: 'Dynamic bit allocation across sensitive attention & norm layers',
+    },
+  },
+
+  // ── VOLTRON-1.3-MINI / LIQUID LFM3 ──
+  {
+    slug: 'voltron-shared-lora-c2c',
+    modelId: 'voltron',
+    taskClass: 'reasoning',
+    kind: 'lora',
+    creator: '@kvnloo',
+    creatorName: 'Kevin Rajan (kvnloo)',
+    title: 'Shared-Backbone LoRA + Audio C2C + Spot TPU',
+    trick: '96 MB LoRA cartridges + 6-layer Audio C2C on one 1.50 GB base',
+    deltaPill: '1.50 GB Q4+Q3w2 · 83.4% MATH-500 · 317.7 tok/s M5',
+    minGb: 1.5,
+    diskGb: 1.5,
+    primaryMetric: { name: 'MATH-500 Closure', value: 83.4, unit: '%', baseline: '39.8% raw before closure' },
+    provenance: 'kvnloo-reproduced',
+    harness: '10,209-item Spot TPU v6e-4 eval ($2.76) + Apple Silicon M5 MLX single-stream (317.7 tok/s)',
+    retrieved: RETRIEVED_DATE,
+    links: [
+      { label: 'GitHub', url: 'https://github.com/kvnloo/lfm3-mlx' },
+      { label: 'Atlas', url: 'https://github.com/kvnloo/qwen-atlas' },
+    ],
+    tryCmd: 'git clone https://github.com/kvnloo/lfm3-mlx',
+    fx: {
+      mode: 'voltron-lora',
+      cartridge: 1,
+      showAudio: true,
+      label: 'Stoa 96 MB LoRA ΔW + 6-Layer Audio C2C KV',
+      badge: '1.50 GB · 317.7 tok/s M5',
+      bitNote: 'Low-rank ΔW sheets float above stationary 1.50 GB Q4+Q3w2 backbone',
+    },
+  },
+  {
+    slug: 'liquid-lfm3-1.7b-edge',
+    modelId: 'voltron',
+    taskClass: 'edge',
+    kind: 'finetune',
+    creator: '@LiquidAI_',
+    creatorName: 'Liquid AI',
+    title: 'LFM3-1.7B & LFM3-Omni-2B Edge Lineage',
+    trick: '1 GB 4-bit phone/laptop hybrid ShortConv + GQA family',
+    deltaPill: '~1.0 GB 4-bit MLX · 1,452 likes · 256K context',
+    minGb: 1.0,
+    diskGb: 1.05,
+    primaryMetric: {
+      name: '4-Bit Edge RAM',
+      value: 1.0,
+      unit: 'GB',
+      baseline: 'LiquidAI/LFM3-1.7B-MLX-4bit',
+    },
+    provenance: 'self-reported',
+    harness: 'LiquidAI HF model card (156k downloads, 1,452 likes)',
+    retrieved: RETRIEVED_DATE,
+    links: [
+      { label: 'HF 1.7B', url: 'https://huggingface.co/LiquidAI/LFM3-1.7B' },
+      { label: 'MLX 4-bit', url: 'https://huggingface.co/LiquidAI/LFM3-1.7B-MLX-4bit' },
+      { label: 'Omni 2B', url: 'https://huggingface.co/LiquidAI/LFM3-Omni-2B' },
+    ],
+    tryCmd: 'mlx_lm.generate --model LiquidAI/LFM3-1.7B-MLX-4bit --prompt "Explain ShortConv."',
+    fx: {
+      mode: 'glow',
+      label: 'LFM3-1.7B Edge Lineage (~1 GB 4-bit)',
+      badge: '~1.0 GB MLX · 1.7B',
+      bitNote: 'Same ShortConv + Sliding/Full GQA lineage powering Voltron-1.3-mini',
+    },
+  },
+
+  // ── HOBBYLM · FUEL LABS ──
+  {
+    slug: 'hobbylm-embed-moe',
+    modelId: 'hobbylm-embed',
+    taskClass: 'specialists',
+    kind: 'finetune',
+    creator: 'Fuel Labs',
+    creatorName: 'Fuel Labs (harims95)',
+    title: 'Dropless Sigmoid MoE Embedder (36M Active)',
+    trick: 'Top-8 of 32 SwiGLU experts with aux-loss-free sigmoid routing',
+    deltaPill: '84 MB Q4 · 36M active → 62.33 MTEB(eng, v2)',
+    minGb: 0.084,
+    diskGb: 0.084,
+    primaryMetric: { name: 'MTEB(eng, v2)', value: 62.33, unit: '', baseline: '41 English tasks mean' },
+    provenance: 'kvnloo-reproduced',
+    harness: 'MTEB(eng, v2) 41-task suite (512-d L2 mean pool)',
+    retrieved: RETRIEVED_DATE,
+    links: [
+      { label: 'HF', url: 'https://huggingface.co/harims95/hobbylm-embed-140m' },
+      { label: 'Upstream', url: 'https://github.com/fuellabs-ai/hobbylm-embed-140m' },
+      { label: 'Fork', url: 'https://github.com/kvnloo/hobbylm-embed-140m' },
+    ],
+    tryCmd: 'git clone https://github.com/kvnloo/hobbylm-embed-140m',
+    fx: {
+      mode: 'glow',
+      label: '36M Active / 140M Sparse MoE Embedder',
+      badge: '84 MB · 62.33 MTEB',
+      bitNote: '1 dense entry layer + 11 top-8/32 bidirectional MoE layers',
+    },
+  },
+  {
+    slug: 'hobbylm-1b-computer-use',
+    modelId: 'hobbylm-1b',
+    taskClass: 'specialists',
+    kind: 'finetune',
+    creator: 'HobbyLM',
+    creatorName: 'HobbyLM / Fuel Labs',
+    title: 'HobbyLM-1B-Computer-Use',
+    trick: 'Compact 1B computer-use specialist hitting 1,860 tok/s prefill',
+    deltaPill: '0.72 GB · 1,860 tok/s prefill · 47 tok/s decode',
+    minGb: 0.72,
+    diskGb: 0.72,
+    primaryMetric: { name: 'CUA Stage-0.5', value: 71.0, unit: '%', baseline: 'vs 29.0% Qwen2.5-0.5B' },
+    provenance: 'self-reported',
+    harness: 'HobbyLM HF card throughput + kvnloo 31-task Stage-0.5 grounding ablation (22/31 vs 9/31)',
+    retrieved: RETRIEVED_DATE,
+    links: [
+      { label: 'HF CUA', url: 'https://huggingface.co/Hobbylm/hobbylm-1B-computer-use' },
+      { label: 'HF Base', url: 'https://huggingface.co/harims95/hobbylm-1b' },
+    ],
+    tryCmd: 'huggingface-cli download Hobbylm/hobbylm-1B-computer-use',
+    fx: {
+      mode: 'glow',
+      label: 'HobbyLM-1B Computer-Use Specialist',
+      badge: '0.72 GB · 47 tok/s',
+      bitNote: 'Sparse 1B causal decoder tuned for grounded computer-use decisions',
+    },
+  },
+
+  // ── CUA-S1 ──
+  {
+    slug: 'cua-s1-forms-2mb',
+    modelId: 'cua-s1',
+    taskClass: 'specialists',
+    kind: 'finetune',
+    creator: 'cua-ai',
+    creatorName: 'CUA (trycua)',
+    title: 'CUA-S1-Forms & Nano (2.8 MB Byte Scorer)',
+    trick: 'Zero token loop — raw UTF-8 a11y bytes scored in 1 forward pass',
+    deltaPill: '2.8 MB (706K params) · 1-pass closed-option GUI',
+    minGb: 0.003,
+    diskGb: 0.003,
+    primaryMetric: { name: 'Forward Passes', value: 1, unit: 'pass', baseline: 'vs N-token JSON decode' },
+    provenance: 'self-reported',
+    harness: 'cua-ai HF card (2L × 4H d=128 raw UTF-8 Option-Attention)',
+    retrieved: RETRIEVED_DATE,
+    links: [
+      { label: 'HF Forms', url: 'https://huggingface.co/cua-ai/cua-s1-forms' },
+      { label: 'HF 4B LoRA', url: 'https://huggingface.co/cua-ai/cua-s1-4b-0.2' },
+      { label: 'GitHub', url: 'https://github.com/kvnloo/cua' },
+    ],
+    tryCmd: 'git clone https://github.com/kvnloo/cua',
+    fx: {
+      mode: 'glow',
+      label: '2.8 MB Single-Pass Option-Attention',
+      badge: '2.8 MB · 1 forward pass',
+      bitNote: 'Reads up to 224 raw UTF-8 DOM bytes with zero subword tokenizer',
+    },
+  },
+
+  // ── ZYPHRA ZAYA1-8B ──
+  {
+    slug: 'zyphra-zaya1-cca',
+    modelId: 'zaya',
+    taskClass: 'reasoning',
+    kind: 'finetune',
+    creator: '@ZyphraAI',
+    creatorName: 'Zyphra',
+    title: 'ZAYA1-8B CCA MoE (760M Active)',
+    trick: 'Convolutional latent attention + 3L non-linear MoE activating 9.2%',
+    deltaPill: '760M active / 8.3B · 89.1% AIME’26 · 71.0% GPQA-D',
+    minGb: 5.2,
+    diskGb: 5.2,
+    primaryMetric: { name: "AIME'26", value: 89.1, unit: '%', baseline: 'Zyphra harness (vs 77.5% / 84.5%)' },
+    metrics: [
+      { k: "AIME'26 (Zyphra harness)", v: '89.1%', sub: '760M active / 8.3B CCA MoE', pct: 89 },
+      { k: "HMMT Feb'26 / IMO-Answer", v: '71.6% / 59.3%', sub: 'Competition math reasoning', pct: 72 },
+      { k: 'LiveCodeBench-v6', v: '65.8%', sub: 'Competitive coding suite', pct: 66 },
+      { k: 'GPQA-Diamond / MMLU-Pro', v: '71.0% / 74.2%', sub: 'Graduate STEM & general reasoning', pct: 74 },
+    ],
+    provenance: 'self-reported',
+    harness:
+      "Zyphra evaluation harness (AIME'26, HMMT'26, IMO-AnswerBench, LCB-v6, GPQA-D, MMLU-Pro, IFEval)",
+    retrieved: RETRIEVED_DATE,
+    links: [
+      { label: 'HF 8B', url: 'https://huggingface.co/Zyphra/ZAYA1-8B' },
+      { label: 'Diffusion', url: 'https://huggingface.co/Zyphra/ZAYA1.5-8B-Diffusion' },
+    ],
+    tryCmd: 'huggingface-cli download Zyphra/ZAYA1-8B',
+    fx: {
+      mode: 'glow',
+      label: 'CCA Latent Space · 760M Active / 8.3B',
+      badge: '760M act · 89.1% AIME26',
+      bitNote: 'Compressed Convolutional Attention slashes KV cache across 40 layers',
+    },
+  },
+
+  // ── QWEN FAMILY ──
+  {
+    slug: 'qwen25-coder-0.5b',
+    modelId: 'qwen-0.5b',
+    taskClass: 'edge',
+    kind: 'finetune',
+    creator: '@Alibaba_Qwen',
+    creatorName: 'Qwen Team',
+    title: 'Qwen2.5-Coder-0.5B-Instruct',
+    trick: 'Sub-400 MB code-specialized dense 24-layer GQA transformer',
+    deltaPill: '380 MB Q4 · 596k HF downloads · instant CPU',
+    minGb: 0.38,
+    diskGb: 0.38,
+    primaryMetric: { name: 'Quantized RAM', value: 0.38, unit: 'GB', baseline: '494M params Q4' },
+    provenance: 'self-reported',
+    harness: 'Hugging Face Hub metadata (596k downloads, 92 likes)',
+    retrieved: RETRIEVED_DATE,
+    links: [{ label: 'HF', url: 'https://huggingface.co/Qwen/Qwen2.5-Coder-0.5B-Instruct' }],
+    tryCmd: 'ollama run qwen2.5-coder:0.5b',
+    fx: {
+      mode: 'glow',
+      label: 'Qwen2.5-Coder-0.5B (380 MB Q4)',
+      badge: '380 MB · Code 0.5B',
+      bitNote: '24 uniform 14Q/2KV GQA layers with tied embeddings',
+    },
+  },
+  {
+    slug: 'qwen35-3d-coder',
+    modelId: 'qwen3.5-4b',
+    taskClass: 'reasoning',
+    kind: 'finetune',
+    creator: '@ccore',
+    creatorName: 'ccore',
+    title: 'Qwen3.5-4B-3D-Coder',
+    trick: 'Community 3D/spatial code specialist finetune on 4B dense base',
+    deltaPill: '2.73 GB Q4 · 1,069 HF likes · 586k downloads',
+    minGb: 2.73,
+    diskGb: 2.73,
+    primaryMetric: {
+      name: 'Base MMLU-Pro',
+      value: 80.8,
+      unit: '%',
+      baseline: 'Qwen/Qwen3.5-4B official card',
+    },
+    provenance: 'self-reported',
+    harness: 'HF community card (ccore/Qwen3.5-4B-3D-Coder) + Qwen3.5-4B MMLU-Pro 80.8 / MMLU-Redux 91.0',
+    retrieved: RETRIEVED_DATE,
+    links: [
+      { label: 'HF 3D-Coder', url: 'https://huggingface.co/ccore/Qwen3.5-4B-3D-Coder' },
+      { label: 'Unsloth GGUF', url: 'https://huggingface.co/unsloth/Qwen3.5-4B-GGUF' },
+      { label: 'CUA-S1 LoRA', url: 'https://huggingface.co/cua-ai/cua-s1-4b-0.2' },
+    ],
+    tryCmd: 'huggingface-cli download ccore/Qwen3.5-4B-3D-Coder',
+    fx: {
+      mode: 'glow',
+      label: 'ccore 3D-Coder Community Finetune',
+      badge: '1,069 likes · 2.73 GB',
+      bitNote: 'Community finetune riding the 36L Qwen3.5-4B backbone (schematic glow)',
+    },
+  },
+  {
+    slug: 'qwen38-dspark-unsloth',
+    modelId: 'qwen3.8-27b',
+    taskClass: 'reasoning',
+    kind: 'quant',
+    creator: '@unslothai & @kvnloo',
+    creatorName: 'Unsloth + kvnloo mlx-dspark',
+    title: 'Qwen3.8-27B Dynamic GGUF + Lossless 4× DSpark',
+    trick: '9.4M-dl dynamic GGUF & parallel MLX speculative verifier (up to 4×)',
+    deltaPill: '~16 GB 4-bit · up to 4.0× lossless MLX · 9.4M GGUF dl',
+    minGb: 16.0,
+    diskGb: 16.0,
+    primaryMetric: {
+      name: 'Coding / MLX Boost',
+      value: 78.2,
+      unit: '%',
+      baseline: 'Qwen3.8-27B card · 6,228 Unsloth likes',
+    },
+    provenance: 'kvnloo-reproduced',
+    harness: 'Qwen3.8-27B official card + Unsloth GGUF (9.4M dl) + kvnloo/mlx-dspark lossless parity',
+    retrieved: RETRIEVED_DATE,
+    links: [
+      { label: 'Unsloth GGUF', url: 'https://huggingface.co/unsloth/Qwen3.8-27B-GGUF' },
+      { label: 'mlx-dspark', url: 'https://github.com/kvnloo/mlx-dspark' },
+      { label: 'HF Base', url: 'https://huggingface.co/Qwen/Qwen3.8-27B' },
+    ],
+    tryCmd: 'git clone https://github.com/kvnloo/mlx-dspark',
+    fx: {
+      mode: 'glow',
+      label: 'Lossless DSpark Speculative Verifier (up to 4×)',
+      badge: '~16 GB · up to 4× MLX',
+      bitNote: 'Parallel draft bursts verified in 1 pass with exact distribution parity',
+    },
+  },
+  {
+    slug: 'qwen4-lookatmyquant',
+    modelId: 'qwen4',
+    taskClass: 'reasoning',
+    kind: 'quant',
+    creator: '@shinboson',
+    creatorName: 'Shin Megami Boson',
+    title: 'Qwen4-35B-A3B LookAtMyQuant 3.5-bit (10.6 GB)',
+    trick: '3.5-bit trellis compression shrinking 35B MoE to 10.6 GB',
+    deltaPill: '32.15 GB → 10.6 GB · 87k downloads · 298 likes',
+    minGb: 10.6,
+    diskGb: 10.6,
+    primaryMetric: { name: 'Resident RAM', value: 10.6, unit: 'GB', baseline: 'vs 32.15 GB 4-bit/mixed ref' },
+    provenance: 'self-reported',
+    harness: 'Hugging Face Hub metadata (87,206 downloads, 298 likes)',
+    retrieved: RETRIEVED_DATE,
+    links: [
+      {
+        label: 'HF',
+        url: 'https://huggingface.co/shinmegamiboson/Qwen4-35B-A3B-LookAtMyQuant-3.5-10.6GB',
+      },
+      { label: 'GitHub', url: 'https://github.com/ShinMegamiBoson/lookatmyquant' },
+    ],
+    tryCmd: 'lamq generate shinmegamiboson/Qwen4-35B-A3B-LookAtMyQuant-3.5-10.6GB -p "The quick brown fox"',
+    fx: {
+      mode: 'trellis',
+      label: '3.5-Bit Trellis Quant (10.6 GB)',
+      badge: '10.6 GB · 35B MoE',
+      bitNote: 'Compresses 256-expert Qwen4-35B-A3B to fit inside 16 GB unified memory',
+    },
+  },
+])
+
+export function breakthroughsForModel(modelId) {
+  return COMMUNITY_BREAKTHROUGHS.filter(b => b.modelId === modelId)
+}
+
+export function breakthroughBySlug(slug) {
+  if (!slug) return null
+  const needle = String(slug).toLowerCase()
+  return (
+    COMMUNITY_BREAKTHROUGHS.find(b => b.slug.toLowerCase() === needle) ||
+    COMMUNITY_BREAKTHROUGHS.find(b => b.slug.toLowerCase().includes(needle)) ||
+    null
+  )
+}
+
+export function commandForBreakthrough(bt, tierId = '0.6gb') {
+  if (!bt?.tryCmd) return ''
+  if (bt.slug !== 'inkling-lookatmyquant') return bt.tryCmd
+  const t = bt.tiers?.find(x => x.id === tierId) || bt.tiers?.[0]
+  const presetFlag = t && t.id !== '1.6gb' ? ` --memory-preset ${t.id}` : ''
+  return `lamq generate shinmegamiboson/Inkling-2-Mini-LookAtMyQuant-0.6-8.7GB${presetFlag} --thinking --max-tokens 128 --stats -p "Compute 17 * 23 + 41 and give only the final integer."`
+}
+
+// Strict task-class-separated leaderboard rows (NEVER cross-comparing incompatible tasks or hardware!)
+export const LEADERBOARD_ROWS = Object.freeze({
+  reasoning: [
+    {
+      id: 'inkling-gsq-rco',
+      modelId: 'inkling',
+      breakthroughSlug: 'inkling-gsq-rco',
+      name: 'Inkling-2-Mini · GSQ-RCO IQ3_S',
+      creator: 'ISTA-DASLab',
+      ramGb: 11.43,
+      scoreNum: 87.86,
+      scoreLabel: '87.9% 3-suite [AIME25/GPQA/LCB] · 11.43 GB',
+      provenance: 'self-reported',
+      harness:
+        'ISTA-DASLab HF card (AIME25, GPQA-D, LCB v6; 99.2% of NVFP4/MXFP8 base; methods arXiv:2604.18556 & 2605.00649)',
+    },
+    {
+      id: 'zaya-8b',
+      modelId: 'zaya',
+      breakthroughSlug: 'zyphra-zaya1-cca',
+      name: 'ZAYA1-8B (760M active CCA)',
+      creator: '@ZyphraAI',
+      ramGb: 5.2,
+      scoreNum: 89.1,
+      scoreLabel: "89.1% AIME'26 · 71.0% GPQA-D · 65.8% LCB",
+      provenance: 'self-reported',
+      harness: 'Zyphra harness (8.3B total / 760M active; retrieved 2026-12-14)',
+    },
+    {
+      id: 'voltron-math',
+      modelId: 'voltron',
+      breakthroughSlug: 'voltron-shared-lora-c2c',
+      name: 'Voltron-1.3-mini (Closure Rescue)',
+      creator: '@kvnloo',
+      ramGb: 1.5,
+      scoreNum: 83.4,
+      scoreLabel: '83.4% MATH-500 · 1.50 GB Q4+Q3w2',
+      provenance: 'kvnloo-reproduced',
+      harness: '10,209-item Spot TPU v6e-4 eval ($2.76; 39.8% raw → 83.4% after closure)',
+    },
+    {
+      id: 'qwen35-4b',
+      modelId: 'qwen3.5-4b',
+      breakthroughSlug: 'qwen35-3d-coder',
+      name: 'Qwen3.5-4B (+ 3D-Coder)',
+      creator: 'Qwen / @ccore',
+      ramGb: 2.73,
+      scoreNum: 80.8,
+      scoreLabel: '80.8% MMLU-Pro · 91.0% MMLU-Redux',
+      provenance: 'self-reported',
+      harness: 'Qwen/Qwen3.5-4B HF card (dense 4.2B; 2.73 GB Q4_K_M)',
+    },
+    {
+      id: 'inkling-lookatmyquant',
+      modelId: 'inkling',
+      breakthroughSlug: 'inkling-lookatmyquant',
+      name: 'Inkling-2-Mini · LookAtMyQuant 0.5b+2b',
+      creator: '@shinboson',
+      ramGb: 0.62,
+      scoreNum: 79.0,
+      scoreLabel: '79.0% MATH-500 · 96.3% HumanEval · 0.62 GB!',
+      provenance: 'self-reported',
+      harness: '1,022 held-out items (72.91% macro-6 = 95.7% of 18.89 GB BF16 base; identical 0.62–8.53 GB)',
+    },
+    {
+      id: 'qwen38-27b',
+      modelId: 'qwen3.8-27b',
+      breakthroughSlug: 'qwen38-dspark-unsloth',
+      name: 'Qwen3.8-27B (+ mlx-dspark)',
+      creator: 'Qwen / Unsloth',
+      ramGb: 16.0,
+      scoreNum: 78.2,
+      scoreLabel: '78.2% Coding · ~16 GB 4-bit MLX',
+      provenance: 'self-reported',
+      harness: 'Qwen/Qwen3.8-27B HF card (27B dense; up to 4× lossless decode via mlx-dspark)',
+    },
+  ],
+  edge: [
+    {
+      id: 'voltron-m5',
+      modelId: 'voltron',
+      breakthroughSlug: 'voltron-shared-lora-c2c',
+      name: 'Voltron-1.3-mini (Q4+Q3w2)',
+      creator: '@kvnloo',
+      ramGb: 1.5,
+      scoreNum: 317.7,
+      scoreLabel: '317.7 tok/s [M5 MLX] · 1.50 GB (216k TPU peak)',
+      provenance: 'kvnloo-reproduced',
+      harness: 'Single-stream Apple Silicon M5 MLX (317.7 tok/s); TPU v6e-4 B=2048 engine peak is separate',
+    },
+    {
+      id: 'inkling-lamq-all',
+      modelId: 'inkling',
+      breakthroughSlug: 'inkling-lookatmyquant',
+      name: 'Inkling-2-Mini · LookAtMyQuant',
+      creator: '@shinboson',
+      ramGb: 0.62,
+      scoreNum: 55.0,
+      scoreLabel: '11.0 (0.62 GB) → 55.0 tok/s (8.33 GB) [M5 Max]',
+      provenance: 'self-reported',
+      harness: 'Apple Silicon M5 Max MLX; NVIDIA CUDA 20.5–40.8 A10G / 28.4–67.2 H100',
+    },
+    {
+      id: 'hobbylm-1b-cua',
+      modelId: 'hobbylm-1b',
+      breakthroughSlug: 'hobbylm-1b-computer-use',
+      name: 'HobbyLM-1B-Computer-Use',
+      creator: 'HobbyLM',
+      ramGb: 0.72,
+      scoreNum: 47.0,
+      scoreLabel: '47 tok/s decode · 1,860 prefill · 0.72 GB',
+      provenance: 'self-reported',
+      harness: 'Hobbylm/hobbylm-1B-computer-use HF card',
+    },
+    {
+      id: 'liquid-lfm3-edge',
+      modelId: 'voltron',
+      breakthroughSlug: 'liquid-lfm3-1.7b-edge',
+      name: 'LFM3-1.7B (MLX 4-bit)',
+      creator: '@LiquidAI_',
+      ramGb: 1.0,
+      scoreNum: null,
+      scoreLabel: '~1.0 GB 4-bit · 256K context (unranked: no tok/s)',
+      provenance: 'self-reported',
+      harness: 'LiquidAI/LFM3-1.7B HF card (156k downloads, 1,452 likes; excluded from tok/s crown)',
+    },
+    {
+      id: 'qwen4-lamq',
+      modelId: 'qwen4',
+      breakthroughSlug: 'qwen4-lookatmyquant',
+      name: 'Qwen4-35B-A3B · LookAtMyQuant',
+      creator: '@shinboson',
+      ramGb: 10.6,
+      scoreNum: null,
+      scoreLabel: '10.6 GB (3.5-bit trellis · unranked: no tok/s)',
+      provenance: 'self-reported',
+      harness:
+        'shinmegamiboson/Qwen4-35B-A3B-LookAtMyQuant-3.5-10.6GB (87k HF downloads; excluded from tok/s crown)',
+    },
+  ],
+  specialists: [
+    {
+      id: 'hobbylm-embed-mteb',
+      modelId: 'hobbylm-embed',
+      breakthroughSlug: 'hobbylm-embed-moe',
+      name: 'HobbyLM-Embed-140M (36M active)',
+      creator: 'Fuel Labs',
+      ramGb: 0.084,
+      scoreNum: 62.33,
+      scoreLabel: '62.33 MTEB(eng, v2) · 84 MB Q4 (Embedder)',
+      provenance: 'kvnloo-reproduced',
+      harness: '41-task MTEB(eng, v2) — Embedder class only',
+    },
+    {
+      id: 'hobbylm-1b-grounding',
+      modelId: 'hobbylm-1b',
+      breakthroughSlug: 'hobbylm-1b-computer-use',
+      name: 'HobbyLM-1B vs Qwen2.5-0.5B',
+      creator: 'Fuel Labs / kvnloo',
+      ramGb: 0.72,
+      scoreNum: 71.0,
+      scoreLabel: '71.0% vs 29.0% CUA-0.5 (22/31 vs 9/31)',
+      provenance: 'kvnloo-reproduced',
+      harness: '31-task local commonsense grounding ablation (~1.19s p50 local)',
+    },
+    {
+      id: 'cua-s1-forms',
+      modelId: 'cua-s1',
+      breakthroughSlug: 'cua-s1-forms-2mb',
+      name: 'CUA-S1-Forms / Nano',
+      creator: 'cua-ai',
+      ramGb: 0.003,
+      scoreNum: 100.0,
+      scoreLabel: '2.8 MB · 1-pass UTF-8 GUI selector (zero loop)',
+      provenance: 'self-reported',
+      harness: 'Closed-option GUI action scoring — GUI classifier class only',
+    },
+  ],
+})
+
+// Lowest verified resident RAM for a model (including community breakthrough quants like 0.62 GB LookAtMyQuant!)
+export function minResidentGbForModel(model) {
+  const bts = breakthroughsForModel(model.id)
+  const btMin = bts.reduce((acc, b) => (b.minGb != null && b.minGb < acc ? b.minGb : acc), Infinity)
+  const base = model.sizeGb != null ? model.sizeGb : Infinity
+  const best = Math.min(base, btMin)
+  return Number.isFinite(best) ? best : null
+}
+
+// Compute the ◆ Pareto Crown holder(s) for a given RAM tier (within each task class ONLY!)
+// Efficiency score = verified primary reasoning accuracy per log-bounded GB within that RAM budget.
+export function paretoCrownsForTier(tierGb) {
+  const limit = tierGb == null ? Infinity : tierGb
+  const crowns = {}
+
+  // Reasoning & Code crown: highest verified score among entries fitting within tierGb!
+  const reasonFit = LEADERBOARD_ROWS.reasoning.filter(r => r.ramGb <= limit && r.scoreNum != null)
+  if (reasonFit.length) {
+    // At <=1 GB or <=4 GB prefer highest verified score fitting in budget (tie-break: smaller RAM)
+    const sorted = [...reasonFit].sort((a, b) => b.scoreNum - a.scoreNum || a.ramGb - b.ramGb)
+    crowns.reasoning = sorted[0]
+  }
+  // Edge crown: best MEASURED decode throughput within tier (never races HF download counts against tok/s!)
+  const edgeFit = LEADERBOARD_ROWS.edge.filter(r => r.ramGb <= limit && r.scoreNum != null)
+  if (edgeFit.length) {
+    crowns.edge = [...edgeFit].sort((a, b) => b.scoreNum - a.scoreNum || a.ramGb - b.ramGb)[0]
+  }
+  // Specialists (Embedder & GUI) fit in every tier (>= 0.084 GB)
+  const specFit = LEADERBOARD_ROWS.specialists.filter(r => r.ramGb <= limit)
+  if (specFit.length) {
+    crowns.specialists = specFit[0]
+  }
+  return crowns
+}
+
+export function crownModelIdsForTier(tierGb) {
+  const c = paretoCrownsForTier(tierGb)
+  const map = new Map()
+  for (const [lane, row] of Object.entries(c)) {
+    if (!row) continue
+    if (!map.has(row.modelId)) map.set(row.modelId, { lane, row })
+  }
+  return map
+}
+
+// =========================================================================
+// Subtle Atlas Field Stamps (zero popups, zero XP bars — quiet local memory)
+// =========================================================================
+const STAMP_KEY = 'atlas-field-stamps-v1'
+
+export function loadStamps(storage = typeof localStorage !== 'undefined' ? localStorage : null) {
+  try {
+    const raw = storage?.getItem?.(STAMP_KEY)
+    if (!raw) return { models: {}, breakthroughs: {} }
+    const parsed = JSON.parse(raw)
+    return {
+      models: parsed?.models && typeof parsed.models === 'object' ? parsed.models : {},
+      breakthroughs:
+        parsed?.breakthroughs && typeof parsed.breakthroughs === 'object' ? parsed.breakthroughs : {},
+    }
+  } catch {
+    return { models: {}, breakthroughs: {} }
+  }
+}
+
+export function recordStamp(
+  { modelId = null, stage = null, breakthroughSlug = null },
+  storage = typeof localStorage !== 'undefined' ? localStorage : null,
+) {
+  const data = loadStamps(storage)
+  let changed = false
+  if (modelId && stage) {
+    const cur = data.models[modelId] || {}
+    if (!cur[stage]) {
+      cur[stage] = 1
+      data.models[modelId] = cur
+      changed = true
+    }
+  }
+  if (breakthroughSlug && !data.breakthroughs[breakthroughSlug]) {
+    data.breakthroughs[breakthroughSlug] = 1
+    changed = true
+  }
+  if (changed) {
+    try {
+      storage?.setItem?.(STAMP_KEY, JSON.stringify(data))
+    } catch {}
+  }
+  return data
+}
+
+export function stampSummary(stamps, totalModels = 10) {
+  const models = stamps?.models || {}
+  const exploredModels = Object.keys(models).filter(id => id !== 'network').length
+  // A model earns a full field stamp once the user has inspected both its layer/3D view AND its records/community
+  const stampedModels = new Set(
+    Object.entries(models)
+      .filter(([id, s]) => id !== 'network' && s.layer && (s.bench || s.try))
+      .map(([id]) => id),
+  )
+  const seenBreakthroughs = Object.keys(stamps?.breakthroughs || {}).length
+  return {
+    exploredModels,
+    stampedCount: stampedModels.size,
+    stampedModels,
+    seenBreakthroughs,
+    totalBreakthroughs: COMMUNITY_BREAKTHROUGHS.length,
+    totalModels,
+  }
+}

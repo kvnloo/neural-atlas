@@ -58,6 +58,7 @@ import {
   renderVoltronScale,
 } from './fleet/panels.js'
 import { componentsForLayer, findComponent, drawComponentHeatmap, cellInfoAt } from './fleet/components.js'
+import { breakthroughBySlug, loadStamps, recordStamp } from './fleet/community.js'
 import { createGlideSheet, flyDotToHeader, snapOnSelect } from './fleet/sheet.js'
 import { parseRoute, serializeRoute } from './fleet/routes.js'
 import { buildSharePayload, initVisitorCounter, resolvePublicUrl } from './fleet/share.js'
@@ -91,6 +92,11 @@ const state = {
   cartridge: -1,
   showAudio: false,
   inklingUnrolled: false,
+  activeBreakthrough: null,
+  btTier: '0.6gb',
+  ramTier: 'all',
+  lbLane: 'reasoning',
+  stamps: loadStamps(),
   netModelId: 'voltron-1.3',
   traceFrontier: 420.0,
   tracePlaying: false,
@@ -329,6 +335,8 @@ function syncDeckChrome(previewLayer = null) {
     weights: voltronWeights,
     selectedLayer: selLayer,
     selectedPart: state.sel.part,
+    activeBreakthrough: state.activeBreakthrough,
+    btTier: state.btTier,
     inklingUnrolled: state.inklingUnrolled,
     netModelId: state.netModelId,
     frontierS: state.traceFrontier,
@@ -461,7 +469,17 @@ function updateTitleChrome() {
   }
   $('#voltron-logo').hidden = !isTrace && state.activeModel === 'qwen4'
   $('#qwen-logo').hidden = isTrace || state.activeModel !== 'qwen4'
-  $('#active-model-stats').innerHTML = isTrace ? traceStatsHtml() : cat.statsHtml
+  const activeBt = state.activeBreakthrough ? breakthroughBySlug(state.activeBreakthrough) : null
+  if (!isTrace && activeBt && activeBt.modelId === state.activeModel && activeBt.tiers?.length) {
+    const tObj = activeBt.tiers.find(t => t.id === state.btTier) || activeBt.tiers[0]
+    $('#active-model-stats').innerHTML =
+      `<span><b>${esc(activeBt.creator)}</b> LookAtMyQuant</span><i></i><span><b>${esc(tObj.shortLabel || tObj.label)}</b> GPU RAM (0.5b+2b)</span><i></i><span><b>${esc(tObj.macro)}</b> BF16</span><i></i><span><b>${esc(tObj.m5TokS)}</b> M5 Max</span>`
+  } else if (!isTrace && activeBt && activeBt.modelId === state.activeModel && activeBt.fx?.badge) {
+    $('#active-model-stats').innerHTML =
+      `<span><b>${esc(activeBt.creator)}</b></span><i></i><span><b>${esc(activeBt.title)}</b></span><i></i><span>${esc(activeBt.deltaPill)}</span>`
+  } else {
+    $('#active-model-stats').innerHTML = isTrace ? traceStatsHtml() : cat.statsHtml
+  }
 
   const isVoltronModel = state.view === 'model' && state.activeModel === 'voltron'
   const isInkling = state.activeModel === 'inkling' && !isTrace
@@ -639,14 +657,24 @@ function mountActiveGraph({ keepLayer = false, preserveView = false } = {}) {
 
   if (state.activeModel === 'inkling') {
     const unrolled = state.inklingUnrolled
-    const g = makeInklingModelGraph(fleetData, voltronWeights, { unrolled })
+    const btSlug =
+      state.activeBreakthrough && breakthroughBySlug(state.activeBreakthrough)?.modelId === 'inkling'
+        ? state.activeBreakthrough
+        : null
+    const g = makeInklingModelGraph(fleetData, voltronWeights, {
+      unrolled,
+      breakthrough: btSlug,
+      btTier: state.btTier,
+    })
     scene.setGraph(g, {
       detailFactory: l => makeInklingLayerGraph(fleetData, voltronWeights, l, { unrolled }),
       homePose: { yaw: 0.44, pitch: 0.25, magnification: 1, x: 0, y: 0 },
       instant,
       preserveView,
     })
-    scene.labels.token(null, 'prompt', 'pass ×3')
+    const orbOut =
+      btSlug === 'inkling-lookatmyquant' ? '0.5b+2b' : btSlug === 'inkling-gsq-rco' ? '3.50 bpw' : 'pass ×3'
+    scene.labels.token(null, 'prompt', orbOut)
     if (keepLayer && state.view === 'layer') {
       const l = clamp(state.sel.layer || 1, 1, unrolled ? 48 : 24)
       scene.set('layer', pass, l, false, false, trace())
@@ -836,6 +864,9 @@ function renderCustomInspector() {
       mode: state.view === 'layer' ? 'layer' : 'model',
       tab: state.sheetTab,
       selectedPart: state.sel.part,
+      activeBreakthrough: state.activeBreakthrough,
+      btTier: state.btTier,
+      stamps: state.stamps,
       diffOn: !!state.sel.diffLayers,
       cartridge: state.cartridge,
       showAudio: state.showAudio,
@@ -851,6 +882,9 @@ function renderCustomInspector() {
       unrolled: state.inklingUnrolled,
       selectedLayer: state.sel.layer,
       selectedPart: state.sel.part,
+      activeBreakthrough: state.activeBreakthrough,
+      btTier: state.btTier,
+      stamps: state.stamps,
       mode: state.view === 'layer' ? 'layer' : 'model',
       tab: state.sheetTab,
       diffOn: !!state.sel.diffLayers,
@@ -861,6 +895,9 @@ function renderCustomInspector() {
       selectedModelId: state.netModelId,
       live: bridge.state,
       tab: state.sheetTab,
+      lbLane: state.lbLane,
+      ramTier: state.ramTier,
+      stamps: state.stamps,
     })
   } else {
     const cat = catalogById(state.activeModel)
@@ -870,6 +907,9 @@ function renderCustomInspector() {
         weights: voltronWeights,
         selectedLayer: state.sel.layer,
         selectedPart: state.sel.part,
+        activeBreakthrough: state.activeBreakthrough,
+        btTier: state.btTier,
+        stamps: state.stamps,
         mode: state.view === 'layer' ? 'layer' : 'model',
         tab: state.sheetTab,
         diffOn: !!state.sel.diffLayers,
@@ -1024,6 +1064,7 @@ function selectLayer(layerNum, { unfold = false, openSheet = true, flyFrom3D = f
   state.sel.layer = n
   state.sel.part = part
   state.sel.diffLayers = null
+  state.stamps = recordStamp({ modelId: state.activeModel, stage: 'layer' })
   if (!part) {
     scene.focusAfterMotion = null
     scene.clearSpotlight()
@@ -1108,12 +1149,66 @@ function stepLayer(dir) {
   selectLayer(next, { unfold: state.view === 'layer', openSheet: false })
 }
 
-function switchModel(modelId, { targetView = 'model', layer = null, snap = null, tab = null } = {}) {
+function activateBreakthrough(slug, { toggle = true, openSheet = true, btTier = null } = {}) {
+  const bt = breakthroughBySlug(slug)
+  if (!bt) return
+  const alreadyOn = state.activeBreakthrough === bt.slug && state.activeModel === bt.modelId
+  if (toggle && alreadyOn && !btTier) {
+    haptic('release')
+    state.activeBreakthrough = null
+    if (bt.fx?.mode === 'voltron-lora') {
+      state.cartridge = -1
+      state.showAudio = false
+    }
+    updateTitleChrome()
+    mountActiveGraph({ keepLayer: state.view === 'layer', preserveView: true })
+    renderCustomInspector()
+    syncUrlHash()
+    return
+  }
+  haptic('keep')
+  if (btTier) state.btTier = btTier
+  else if (bt.tiers?.length && !bt.tiers.some(t => t.id === state.btTier)) state.btTier = bt.tiers[0].id
+  state.stamps = recordStamp({ modelId: bt.modelId, stage: 'bench', breakthroughSlug: bt.slug })
+
+  const targetTab = bt.modelId === 'voltron' ? 'try' : bt.modelId === 'qwen4' ? 'layer' : 'bench'
+  if (state.activeModel !== bt.modelId || state.view === 'trace' || state.view === 'scale') {
+    state.activeBreakthrough = bt.slug
+    if (bt.fx?.mode === 'voltron-lora') {
+      state.cartridge = bt.fx.cartridge ?? 1
+      state.showAudio = !!bt.fx.showAudio
+    }
+    switchModel(bt.modelId, {
+      targetView: 'model',
+      snap: openSheet ? 'half' : null,
+      tab: targetTab,
+      keepBreakthrough: true,
+    })
+    return
+  }
+  state.activeBreakthrough = bt.slug
+  if (bt.fx?.mode === 'voltron-lora') {
+    state.cartridge = bt.fx.cartridge ?? 1
+    state.showAudio = !!bt.fx.showAudio
+  }
+  updateTitleChrome()
+  mountActiveGraph({ keepLayer: state.view === 'layer', preserveView: true })
+  if (bt.modelId !== 'qwen4') renderCustomInspector()
+  if (openSheet) glideSheet.to(snapOnSelect(glideSheet.snap))
+  syncUrlHash()
+}
+
+function switchModel(
+  modelId,
+  { targetView = 'model', layer = null, snap = null, tab = null, keepBreakthrough = false } = {},
+) {
   if (!MODEL_CATALOG.some(m => m.id === modelId)) return
   playing(false)
   state.activeModel = modelId
   state.sel.part = null
   state.sel.diffLayers = null
+  if (!keepBreakthrough) state.activeBreakthrough = null
+  state.stamps = recordStamp({ modelId, stage: targetView === 'layer' ? 'layer' : 'model' })
   const total = layerCountFor(modelId, state.inklingUnrolled)
   const defaultLayer =
     layer != null
@@ -1245,6 +1340,11 @@ const menus = attachMenus({
     syncUrlHash()
   },
   onShare: handleShareAction,
+  onRamTier: tierId => {
+    state.ramTier = tierId || 'all'
+    if (state.activeModel === 'network') renderCustomInspector()
+    syncUrlHash()
+  },
 })
 
 const dialog = makeDialog({ scene, playing, seek, read, navigate: changeView, choose })
@@ -2003,6 +2103,9 @@ document.addEventListener('click', e => {
     const nextTab = button.dataset.sheetTab
     const same = state.sheetTab === nextTab
     state.sheetTab = nextTab
+    if (nextTab === 'bench' || nextTab === 'try' || nextTab === 'layer') {
+      state.stamps = recordStamp({ modelId: state.activeModel, stage: nextTab })
+    }
     const sb = $('#sheet-body')
     if (sb) sb.scrollTop = 0
     if (glideSheet.snap === 'peek') glideSheet.to('half')
@@ -2012,6 +2115,38 @@ document.addEventListener('click', e => {
     } else {
       renderCustomInspector()
     }
+    syncUrlHash()
+    return
+  }
+  if (button.dataset.btSlug) {
+    activateBreakthrough(button.dataset.btSlug, { toggle: true, openSheet: true })
+    return
+  }
+  if (button.dataset.btTier) {
+    const slug = button.dataset.btFor || state.activeBreakthrough || 'inkling-lookatmyquant'
+    activateBreakthrough(slug, { toggle: false, openSheet: false, btTier: button.dataset.btTier })
+    return
+  }
+  if (button.dataset.openBt) {
+    activateBreakthrough(button.dataset.openBt, { toggle: false, openSheet: true })
+    return
+  }
+  if (button.hasAttribute('data-open-leaderboard')) {
+    haptic('keep')
+    switchModel('network', { targetView: 'model', snap: 'half', tab: 'fleet' })
+    return
+  }
+  if (button.dataset.lbLane) {
+    haptic('detent')
+    state.lbLane = button.dataset.lbLane
+    renderCustomInspector()
+    syncUrlHash()
+    return
+  }
+  if (button.dataset.lbTier) {
+    haptic('detent')
+    state.ramTier = button.dataset.lbTier
+    renderCustomInspector()
     syncUrlHash()
     return
   }
@@ -2363,6 +2498,20 @@ function applyRouteHash() {
     state.cartridge = r.lora != null ? r.lora : -1
     state.showAudio = r.audio != null ? r.audio : false
     state.inklingUnrolled = r.unrolled != null ? r.unrolled : false
+    state.activeBreakthrough = r.breakthrough || null
+    state.btTier = r.btTier || '0.6gb'
+    state.ramTier = r.ramTier || 'all'
+    state.lbLane = r.lbLane || 'reasoning'
+    if (state.activeBreakthrough) {
+      const btObj = breakthroughBySlug(state.activeBreakthrough)
+      if (btObj) {
+        state.stamps = recordStamp({
+          modelId: btObj.modelId,
+          stage: 'bench',
+          breakthroughSlug: btObj.slug,
+        })
+      }
+    }
     state.traceFrontier = r.traceT != null ? r.traceT : 420.0
     state.traceSpeed = r.traceSpeed != null ? r.traceSpeed : 1
     state.traceBenchFilter = r.traceBenchIdx != null ? r.traceBenchIdx : -1
@@ -2386,6 +2535,7 @@ function applyRouteHash() {
       layer: r.layer ?? null,
       snap: r.snap ?? 'peek',
       tab: r.tab ?? null,
+      keepBreakthrough: !!state.activeBreakthrough,
     })
 
     if (r.part) {

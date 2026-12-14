@@ -171,6 +171,23 @@ function makeBuilder(seed = 4219) {
       )
     }
   }
+  function gateBypass(a, b, count = 34, options = {}) {
+    const { alpha = 0.28, yArc = -3.35, from = a.color, to = b.color, spark = 0.45 } = options
+    const dx = b.x - a.x
+    for (let i = 0; i < count; i++) {
+      const fy = between(-0.44, 0.35),
+        fz = between(-0.46, 0.46)
+      const y2 = between(-0.47, -0.18),
+        z2 = between(-0.46, 0.46)
+      const u = endPoint(a, 1, fy, fz)
+      const v = endPoint(b, -1, y2, z2)
+      const dip = yArc + between(-0.22, 0.22)
+      const p = [u[0] + dx * 0.28, dip, u[2] + between(-0.18, 0.18)]
+      const q = [v[0] - dx * 0.28, dip, v[2] + between(-0.18, 0.18)]
+      const power = alpha * between(0.45, 1.35)
+      wire(a, b, u, p, q, v, from, to, power, between(0.16, 0.34), a.t ?? 0.18, b.t ?? 0.48, rand() < spark)
+    }
+  }
   function token(id, x, color, t, y = 0, z = 0) {
     const node = { id, x, y, z, d: 0.22, h: 0.25, w: 0.03, color, t }
     nodes.push(node)
@@ -231,6 +248,7 @@ function makeBuilder(seed = 4219) {
     bundle,
     verticalBundle,
     bypass,
+    gateBypass,
     token,
     loopArc,
     between,
@@ -511,11 +529,29 @@ export function makeVoltronLayerGraph(fleetData, weights, layerNum = 1) {
 
   const projs = []
   if (isConv) {
-    // ShortConv: in_proj splits into B, C, X gates (3 stacked cyan luminous plates)
-    const names = ['in_proj · B gate', 'in_proj · C gate', 'in_proj · X value']
-    const ys = [2.1, 0, -2.1]
-    for (let k = 0; k < 3; k++) {
-      const p = b.plate('proj-' + k, -6.9, ys[k], 0, 1.6, 2.2, cyan, {
+    // ShortConv: in_proj splits into B, X (into k=7 conv) and C gate (arches below conv to gate conv.out_proj)
+    const convSpecs = [
+      {
+        title: 'in_proj · B gate',
+        y: 2.1,
+        c: cyan,
+        body: 'First third of conv.in_proj [6,144 × 2,048]. Multiplicatively modulates X right before the 7-tap causal convolution (B ⊙ X).',
+      },
+      {
+        title: 'in_proj · X value',
+        y: 0,
+        c: blue,
+        body: 'Value slice of conv.in_proj [6,144 × 2,048]. Multiplied by B and filtered through the 7-tap depthwise ShortConv kernel.',
+      },
+      {
+        title: 'in_proj · C gate',
+        y: -2.1,
+        c: indigo,
+        body: 'Output-gate slice of conv.in_proj [6,144 × 2,048]. Bypasses the 7-tap kernel and gates conv output channel-by-channel into conv.out_proj: y = (C ⊙ conv1d(B ⊙ X)) · W_out.',
+      },
+    ]
+    convSpecs.forEach((cs, k) => {
+      const p = b.plate('proj-' + k, -6.9, cs.y, 0, 1.6, 2.2, cs.c, {
         rows: 24,
         cols: 16,
         t: 0.18,
@@ -523,15 +559,15 @@ export function makeVoltronLayerGraph(fleetData, weights, layerNum = 1) {
         explain: {
           eyebrow: `Layer ${two(layerNum)} · ShortConv`,
           meta: short(st.subs[0].params) + ' weights',
-          title: names[k],
-          body: 'Real crop from conv.in_proj.weight [6,144 × 2,048]. Projects residual stream into gated B, C, and X channels.',
+          title: cs.title,
+          body: cs.body,
           stat: `RMS ${st.subs[0].rms} · 3 × 2,048 channels`,
           weights: st.subs[0].params,
         },
       })
       projs.push(p)
       b.bundle(inNorm, p, 52, { spread: 0.22, alpha: 0.26 })
-    }
+    })
   } else {
     // Sliding / Full Attention: Q, K, V, Gate (4 stacked luminous plates)
     const metaSpec = [
@@ -633,7 +669,11 @@ export function makeVoltronLayerGraph(fleetData, weights, layerNum = 1) {
     },
   })
 
-  projs.forEach((p, k) => b.bundle(p, !isConv && k === 3 ? outProj : mixer, 44, { alpha: 0.25 }))
+  projs.forEach((p, k) => {
+    const isGateBypass = (isConv && k === 2) || (!isConv && k === 3)
+    if (isGateBypass) b.gateBypass(p, outProj, 36, { alpha: 0.28, yArc: -3.35 })
+    else b.bundle(p, mixer, 44, { alpha: 0.25 })
+  })
   b.bundle(mixer, outProj, 118, { cross: 0.28, alpha: 0.22 })
 
   const ffnNorm = b.plate('moeMix', 2.0, 0, 0, 4.75, 1.72, indigo, {
@@ -724,7 +764,7 @@ export function makeVoltronLayerGraph(fleetData, weights, layerNum = 1) {
   b.bypass(ffnNorm, collect, 1, 4, violet, 4.7)
 
   b.label(inNorm, 'RMSNorm', '', -1, { length: 40 })
-  b.label(projs[0], isConv ? 'B · C · X' : 'Q · K · V · Gate', '', 1, { length: 34 })
+  b.label(projs[0], isConv ? 'B · X · C' : 'Q · K · V · Gate', '', 1, { length: 34 })
   b.label(
     mixer,
     isConv ? 'ShortConv k=7' : kind === 'full_attention' ? 'Full attention' : 'Sliding-256',
@@ -753,40 +793,66 @@ export function makeVoltronLayerGraph(fleetData, weights, layerNum = 1) {
  * 3. Inkling-2-Mini (24 Unique Physical Blocks <-> 48 Unrolled Visits)
  *    Luminous Neural Atlas plates + 3 sweeping golden/cyan fiber-optic loop-back bundles!
  */
-export function makeInklingModelGraph(fleetData, weights, { unrolled = false } = {}) {
+export function makeInklingModelGraph(
+  fleetData,
+  weights,
+  { unrolled = false, breakthrough = null, btTier = '0.6gb' } = {},
+) {
   const b = makeBuilder(9102 + (unrolled ? 1 : 0))
   const ink = fleetData.meta.inkling
   const count = unrolled ? ink.visits : ink.uniqueBlocks
+  const isTrellis = breakthrough === 'inkling-lookatmyquant'
+  const isRco = breakthrough === 'inkling-gsq-rco'
+  const tierRamLabel =
+    btTier === 'all'
+      ? '8.33 GB'
+      : btTier === '3.4gb'
+        ? '3.40 GB'
+        : btTier === '1.6gb'
+          ? '1.62 GB'
+          : '617.6 MB'
 
   const start = b.token('token', -11.3, mint, -0.05)
-  const embed = b.plate('embed', -8.55, 0, 0, 4.45, 2.45, mint, {
-    w: 0.16,
+  const embed = b.plate('embed', -8.55, 0, 0, 4.45, 2.45, isRco ? '#46f5de' : mint, {
+    w: isTrellis ? 0.14 : 0.16,
     cols: 24,
     rows: 48,
     t: 0.02,
     cover: true,
     weights: weights?.derivedCrop(1, 48, 24),
     explain: {
-      eyebrow: 'Inkling-2-Mini · 3.2B',
-      meta: 'hidden = 2,304',
-      title: 'Embedding',
-      body: 'Maps input tokens into Inkling-2-Mini’s 2,304-dim residual stream before the 6-layer prelude.',
-      stat: '47.5 tok/s M5 MLX · 113–126 tok/s 3090/4090',
+      eyebrow: isTrellis
+        ? '@shinboson · LookAtMyQuant 0.5b+2b'
+        : isRco
+          ? 'ISTA-DASLab · GSQ-RCO (BF16 Embed)'
+          : 'Inkling-2-Mini · 26.4B MoE (5.4B active)',
+      meta: isRco ? '0.93 GB BF16 on disk' : 'hidden = 2,304',
+      title: isRco ? 'BF16 Token Embedding (Zero VRAM Penalty)' : 'Embedding',
+      body: isTrellis
+        ? 'Dense spine stays GPU-resident while 128 MoE experts store on disk (8.69 GB) as 0.5-bit rotated row-trellis + conditional 2-bit residual (identical logits across 617.6 MB → 8.33 GB GPU RAM cache tiers).'
+        : isRco
+          ? 'Kept at exact 16-bit BF16 on disk (0.93 GB) because llama.cpp keeps embeddings off GPU VRAM.'
+          : 'Maps input tokens into Inkling-2-Mini’s 2,304-dim residual stream before the 6-layer prelude.',
+      stat: isTrellis
+        ? `${tierRamLabel} GPU RAM · 95.7% macro BF16`
+        : '26.4B total / 5.4B active across 48 visits',
     },
   })
   const output = b.plate('output', 8.55, 0, 0, 4.45, 2.45, gold, {
-    w: 0.16,
+    w: isTrellis ? 0.14 : 0.16,
     cols: 24,
     rows: 48,
     t: 0.98,
     cover: true,
     weights: weights?.derivedCrop(2, 48, 24),
     explain: {
-      eyebrow: 'Inkling-2-Mini · 3.2B',
+      eyebrow: isTrellis ? '@shinboson · LookAtMyQuant' : 'Inkling-2-Mini · 26.4B MoE',
       meta: '48 visits / 24 blocks',
       title: 'LM head',
-      body: 'Produces next-token logits after 6 prelude + 12 core × 3 passes + 6 epilogue = 48 visits.',
-      stat: '2× effective depth per stored weight',
+      body: isTrellis
+        ? 'Produces identical logits & reasoning answers from 617.6 MB to 8.53 GB (79.0% MATH-500 · 96.3% HumanEval).'
+        : 'Produces next-token logits after 6 prelude + 12 core × 3 passes + 6 epilogue = 48 visits.',
+      stat: isTrellis ? '72.91% 6-suite macro (95.7% of BF16)' : '2× effective depth per stored weight',
     },
   })
   const end = b.token('next', 11.3, gold, 1.05)
@@ -799,12 +865,23 @@ export function makeInklingModelGraph(fleetData, weights, { unrolled = false } =
       isCore = i >= ink.coreStart && i < ink.coreEnd
       isGlobal = i % 6 === 5
       phaseLabel = i < ink.coreStart ? 'Prelude (1×)' : isCore ? 'Looped Core (3× passes)' : 'Epilogue (1×)'
-      color =
-        i < ink.coreStart
-          ? mint
+      color = isTrellis
+        ? isGlobal
+          ? gold
           : isCore
-            ? blend(cyan, blue, (i - 6) / 11)
-            : blend(violet, pink, (i - 18) / 5)
+            ? '#64d8ff'
+            : '#346888'
+        : isRco
+          ? isGlobal
+            ? gold
+            : isCore
+              ? blend('#c28bff', '#53a8ff', (i - 6) / 11)
+              : '#46f5de'
+          : i < ink.coreStart
+            ? mint
+            : isCore
+              ? blend(cyan, blue, (i - 6) / 11)
+              : blend(violet, pink, (i - 18) / 5)
     } else {
       const isPrelude = i < 6
       const isEpi = i >= 42
@@ -812,25 +889,72 @@ export function makeInklingModelGraph(fleetData, weights, { unrolled = false } =
       isCore = !isPrelude && !isEpi
       isGlobal = i % 6 === 5
       phaseLabel = isPrelude ? 'Prelude' : isEpi ? 'Epilogue' : `Core Pass ${passIdx + 1} / 3`
-      color = isPrelude ? mint : isEpi ? pink : [cyan, blue, gold][passIdx]
+      color = isTrellis
+        ? isGlobal
+          ? gold
+          : isCore
+            ? ['#5ee7ff', '#74b9ff', '#ffd580'][passIdx]
+            : '#3a6e8e'
+        : isPrelude
+          ? mint
+          : isEpi
+            ? pink
+            : [cyan, blue, gold][passIdx]
     }
+    const slabW = isTrellis
+      ? isGlobal
+        ? 0.056
+        : unrolled
+          ? 0.014
+          : 0.024
+      : isRco
+        ? isGlobal
+          ? 0.06
+          : 0.032
+        : unrolled
+          ? 0.025
+          : 0.048
     const face = b.plate('layer-' + (i + 1), x, 0, 0, isCore ? 5.85 : 5.3, isGlobal ? 2.45 : 2.15, color, {
       cols: unrolled ? 16 : 24,
       rows: unrolled ? 32 : 48,
-      w: unrolled ? 0.025 : 0.048,
-      opacity: isGlobal ? 0.96 : isCore ? 0.8 : 0.65,
+      w: slabW,
+      opacity: isTrellis ? (isGlobal ? 1 : isCore ? 0.72 : 0.48) : isGlobal ? 0.96 : isCore ? 0.8 : 0.65,
       layer: i + 1,
       t: 0.08 + (i / (count - 1)) * 0.84,
       dense: isGlobal,
       weights: weights?.derivedCrop(10 + (i % 24), unrolled ? 32 : 48, unrolled ? 16 : 24),
       explain: {
-        eyebrow: unrolled ? `Visit ${two(i + 1)} / 48` : `Physical Block ${two(i + 1)} / 24`,
-        meta: isGlobal ? 'Global Attn' : 'Sliding w=1024',
+        eyebrow: isTrellis
+          ? `LookAtMyQuant (${tierRamLabel}) · ${unrolled ? `Visit ${two(i + 1)}` : `Block ${two(i + 1)}`}`
+          : isRco
+            ? `GSQ-RCO 3.50 bpw · ${unrolled ? `Visit ${two(i + 1)}` : `Block ${two(i + 1)}`}`
+            : unrolled
+              ? `Visit ${two(i + 1)} / 48`
+              : `Physical Block ${two(i + 1)} / 24`,
+        meta: isTrellis
+          ? isGlobal
+            ? '2.5b Hot + Spine'
+            : '0.5b Cold + 2b Res'
+          : isRco
+            ? isGlobal
+              ? 'IQ4–Q8 Attn'
+              : 'IQ1–IQ3 MoE'
+            : isGlobal
+              ? 'Global Attn'
+              : 'Sliding w=1024',
         title: `Inkling-2-Mini · ${phaseLabel}`,
-        body: isCore
-          ? 'Part of the 12-layer looped core executed 3× sequentially with ShortConv k=4, sink/window KV (8 KV heads × 128), and MoE.'
-          : 'Single-pass boundary block framing the 3× looped reasoning core.',
-        stat: 'kvnloo/engram#4 · 40 sliding + 8 global visits',
+        body: isTrellis
+          ? 'Conditional expansion adds a 2-bit residual onto high-weight active experts (router weight > 0.8836, ~4 of 8), while cache presets (0.6gb → all) trade GPU RAM for NVMe/RAM streaming with identical logits.'
+          : isRco
+            ? 'Riemannian constrained search assigns non-uniform precision per tensor (99.2% base recovery at 11.43 GB IQ3_S).'
+            : isCore
+              ? 'Part of the 12-layer looped core executed 3× sequentially with pre-attn ShortConv k=4, 24Q/8KV sink/window attention, and 128-expert top-8 MoE.'
+              : 'Single-pass boundary block framing the 3× looped reasoning core.',
+        stat: isTrellis
+          ? `@shinboson · ${tierRamLabel} GPU · 95.7% BF16`
+          : isRco
+            ? 'ISTA-DASLab · 98.33% AIME25 · 86.20% GPQA-D'
+            : '26.4B MoE / 5.4B active · 40 sliding + 8 global visits',
       },
     })
     layers.push(face)
@@ -854,20 +978,36 @@ export function makeInklingModelGraph(fleetData, weights, { unrolled = false } =
   if (!unrolled) {
     const coreStart = layers[ink.coreStart]
     const coreEnd = layers[ink.coreEnd - 1]
-    b.loopArc(coreEnd, coreStart, 4.15, cyan, 12)
+    b.loopArc(coreEnd, coreStart, 4.15, isTrellis ? gold : cyan, 12)
     b.loopArc(coreEnd, coreStart, 4.75, gold, 14)
     b.loopArc(coreEnd, coreStart, 5.35, amber, 12)
-    b.label(layers[11], 'Core Loop × 3 Passes', '12 physical → 36 visits', 1, {
-      color: gold,
-      length: 58,
-      x: 0,
+    b.label(
+      layers[11],
+      isTrellis ? `LookAtMyQuant · ${tierRamLabel}` : isRco ? 'GSQ-RCO · 3.50 bpw' : 'Core Loop × 3 Passes',
+      isTrellis
+        ? '0.5b trellis + 2b hot · 95.7% BF16'
+        : isRco
+          ? '11.43 GB · 99.2% recovery'
+          : '12 physical → 36 visits',
+      1,
+      {
+        color: gold,
+        length: 58,
+        x: 0,
+      },
+    )
+    b.label(layers[2], isTrellis ? '0.5b Cold Stream' : 'Prelude', isTrellis ? 'NVMe / RAM' : '× 6', -1, {
+      color: isTrellis ? '#64d8ff' : mint,
+      length: 34,
     })
-    b.label(layers[2], 'Prelude', '× 6', -1, { color: mint, length: 34 })
-    b.label(layers[21], 'Epilogue', '× 6', -1, { color: violet, length: 34 })
+    b.label(layers[21], isTrellis ? '2.5b Hot Active' : 'Epilogue', isTrellis ? 'top ~4 exp' : '× 6', -1, {
+      color: isTrellis ? gold : violet,
+      length: 34,
+    })
   } else {
-    b.label(layers[11], 'Pass 1', '12 visits', 1, { color: cyan, length: 36 })
-    b.label(layers[23], 'Pass 2', '12 visits', 1, { color: blue, length: 36 })
-    b.label(layers[35], 'Pass 3', '12 visits', 1, { color: gold, length: 36 })
+    b.label(layers[11], 'Pass 1', isTrellis ? '0.5b+2b' : '12 visits', 1, { color: cyan, length: 36 })
+    b.label(layers[23], 'Pass 2', isTrellis ? tierRamLabel : '12 visits', 1, { color: blue, length: 36 })
+    b.label(layers[35], 'Pass 3', isTrellis ? '95.7% BF16' : '12 visits', 1, { color: gold, length: 36 })
   }
 
   b.label(start, 'Input', '', -1, { token: 'input', length: 40 })
@@ -916,11 +1056,11 @@ export function makeInklingLayerGraph(fleetData, weights, layerNum = 1, { unroll
     weights: crop(0),
     explain: {
       eyebrow: scopeLabel,
-      meta: 'd = 2,304 · Config schematic',
-      title: 'Block RMSNorm',
+      meta: 'd = 2,304 · attn_norm + attn_sconv (k=4)',
+      title: 'RMSNorm + Pre-Attn ShortConv (k=4)',
       body: isCore
-        ? 'Normalizes the 2,304-dim residual stream entering a shared 12-layer looped core block reused across 3 sequential passes.'
-        : 'Normalizes the 2,304-dim residual stream entering this single-pass boundary block.',
+        ? 'Normalizes the 2,304-dim residual stream and applies a 4-tap causal depthwise ShortConv (attn_sconv) before splitting into Q/K/V/Gate across 3 loop passes.'
+        : 'Normalizes the 2,304-dim residual stream and applies 4-tap pre-attention ShortConv (attn_sconv) in this single-pass boundary block.',
       stat: `Physical weight block ${two(physIdx + 1)} / 24`,
     },
   })
@@ -928,35 +1068,39 @@ export function makeInklingLayerGraph(fleetData, weights, layerNum = 1, { unroll
   const projs = [
     {
       id: 'proj-0',
-      y: 2.25,
-      h: 1.45,
-      c: mint,
-      title: 'ShortConv (k=4)',
-      note: '4-tap local causal convolution pre-mixing adjacent tokens before attention.',
+      y: 2.35,
+      h: 1.7,
+      c: cyan,
+      title: 'Query projection (wq_du · 24Q)',
+      note: '24 query heads × 128 dim [3,072 × 2,304] with L2 clipping & relative position projections.',
+      stat: '[3,072 × 2,304] · 24Q × 128',
     },
     {
       id: 'proj-1',
       y: 0.72,
-      h: 1.25,
-      c: cyan,
-      title: 'Query projection (16Q)',
-      note: '16 query heads × 128 dim with RoPE positional phase.',
+      h: 1.05,
+      c: blue,
+      title: 'Key projection (wk_dv + k_sconv · 8KV)',
+      note: '8 grouped KV key heads × 128 dim [1,024 × 2,304] with 4-tap key ShortConv.',
+      stat: '[1,024 × 2,304] · 3:1 GQA (8KV)',
     },
     {
       id: 'proj-2',
       y: -0.72,
       h: 1.05,
       c: blue,
-      title: 'Key projection (8KV)',
-      note: '8 KV heads × 128 dim feeding sink + w=1024 sliding KV cache.',
+      title: 'Value projection (wv_dv + v_sconv · 8KV)',
+      note: '8 grouped KV value heads × 128 dim [1,024 × 2,304] with 4-tap value ShortConv.',
+      stat: '[1,024 × 2,304] · 3:1 GQA (8KV)',
     },
     {
       id: 'proj-3',
-      y: -2.1,
-      h: 1.05,
+      y: -2.2,
+      h: 0.95,
       c: indigo,
-      title: 'Value projection (8KV)',
-      note: '8 value heads stored in the bounded sliding/global cache.',
+      title: 'Attention output gate (gate_attn)',
+      note: 'Bypasses softmax attention and multiplicatively gates the 24-head readout right before wo_ud.',
+      stat: '[3,072 × 2,304] · gates wo_ud',
     },
   ].map((ms, k) => {
     const p = b.plate(ms.id, -6.9, ms.y, 0, ms.h, 2.15, ms.c, {
@@ -969,10 +1113,10 @@ export function makeInklingLayerGraph(fleetData, weights, layerNum = 1, { unroll
         meta: 'Config schematic · exact shapes',
         title: ms.title,
         body: ms.note,
-        stat: `hidden 2,304 · 8 KV heads × 128`,
+        stat: ms.stat,
       },
     })
-    b.bundle(inNorm, p, k === 0 ? 52 : 36, { spread: 0.22, alpha: 0.26 })
+    b.bundle(inNorm, p, k === 0 ? 54 : 36, { spread: 0.22, alpha: 0.26 })
     return p
   })
 
@@ -984,14 +1128,13 @@ export function makeInklingLayerGraph(fleetData, weights, layerNum = 1, { unroll
     explain: {
       eyebrow: scopeLabel,
       meta: isGlobal ? 'Global Attn (8 of 48)' : 'Sliding w=1024 + Sink',
-      title: isGlobal ? 'Global GQA Attention' : 'Sliding-1024 Sink Attention',
+      title: isGlobal ? 'Global GQA Attention (24Q/8KV)' : 'Sliding-1024 + Sink Attention (24Q/8KV)',
       body: isGlobal
-        ? 'Full-sequence global attention checkpoint syncing long-range reasoning across loop passes.'
-        : 'Bounded 1,024-token sliding window plus attention-sink tokens keeping KV RAM tight during 3× looped depth.',
-      stat: '40 sliding + 8 global visits · 3.70 GB quantized',
+        ? 'Full-sequence 24Q/8KV global attention checkpoint (with attention sinks & log-scaling) syncing long-range reasoning across loop passes.'
+        : 'Bounded 1,024-token sliding window (24Q/8KV) plus learned attention sinks keeping KV RAM tight across 48 unrolled visits.',
+      stat: '40 sliding + 8 global visits · 24Q / 8KV × 128',
     },
   })
-  projs.forEach(p => b.bundle(p, mixer, 42, { alpha: 0.25 }))
 
   const outProj = b.plate('attnOut', -0.45, 0, 0, 4.8, 1.85, indigo, {
     t: 0.48,
@@ -1000,11 +1143,15 @@ export function makeInklingLayerGraph(fleetData, weights, layerNum = 1, { unroll
     weights: crop(6),
     explain: {
       eyebrow: scopeLabel,
-      meta: '[2,304 × 2,304]',
-      title: 'Attention output projection',
-      body: 'Projects all attention heads back into Inkling-2-Mini’s 2,304-dim residual stream.',
-      stat: '47.5 tok/s M5 MLX · 113–126 tok/s 3090/4090',
+      meta: '[2,304 × 3,072]',
+      title: 'Attention output projection (wo_ud)',
+      body: 'Combines gate_attn-modulated 24-head attention output (3,072 dims) back into the 2,304-dim residual stream.',
+      stat: '18.89 GB BF16 → 617.6 MB LookAtMyQuant GPU RAM',
     },
+  })
+  projs.forEach((p, k) => {
+    if (k === 3) b.gateBypass(p, outProj, 36, { alpha: 0.28, yArc: -3.35 })
+    else b.bundle(p, mixer, 42, { alpha: 0.25 })
   })
   b.bundle(mixer, outProj, 106, { cross: 0.28, alpha: 0.22 })
 
@@ -1015,10 +1162,10 @@ export function makeInklingLayerGraph(fleetData, weights, layerNum = 1, { unroll
     weights: crop(7),
     explain: {
       eyebrow: scopeLabel,
-      meta: isCore ? 'Reused ×3 passes' : 'Boundary MoE',
-      title: 'MoE Router & Norm',
-      body: 'Routes each token to active sparse experts inside this block — in the looped core, the same weights refine the state on passes 1, 2, and 3.',
-      stat: '3.2B physical weights → 48-layer effective depth',
+      meta: isCore ? '128 exp · top-8 · ×3 passes' : '128 exp · top-8 · boundary',
+      title: 'MLP Norm + ShortConv + 128-Expert Router',
+      body: 'Applies mlp_norm and mlp_sconv (k=4), then routes each token to top-8 of 128 experts (route_scale=8.0) — reused 3× in the looped core.',
+      stat: '26.4B total / 5.4B active across 48 visits',
     },
   })
   b.bundle(outProj, moeRouter, 88, { alpha: 0.28, cross: 0.48 })
@@ -1030,10 +1177,10 @@ export function makeInklingLayerGraph(fleetData, weights, layerNum = 1, { unroll
     weights: crop(8),
     explain: {
       eyebrow: scopeLabel,
-      meta: 'Config schematic',
-      title: 'Active MoE Gate (w1)',
-      body: 'SwiGLU gate projection for the routed expert bank.',
-      stat: 'Sparse MoE · 2× depth reuse',
+      meta: '128 × [1,152 × 2,304]',
+      title: 'Active MoE Gate (experts.w1)',
+      body: 'SwiGLU gate slice (softcap 4.0) for the 8 active routed experts out of 128.',
+      stat: 'Top-8 / 128 experts · intermediate 1,152',
     },
   })
   const w3 = b.plate('ffn-w3', 4.95, -1.6, -0.22, 2.3, 2.1, pink, {
@@ -1043,10 +1190,10 @@ export function makeInklingLayerGraph(fleetData, weights, layerNum = 1, { unroll
     weights: crop(9),
     explain: {
       eyebrow: scopeLabel,
-      meta: 'Config schematic',
-      title: 'Active MoE Up (w3)',
-      body: 'SwiGLU up projection multiplied elementwise with SiLU(w1).',
-      stat: 'Sparse MoE · shared physical block',
+      meta: '128 × [1,152 × 2,304]',
+      title: 'Active MoE Up (experts.w3)',
+      body: 'SwiGLU up slice (softcap 25.0) multiplied elementwise with gated w1 inside each active expert.',
+      stat: 'Top-8 / 128 experts · intermediate 1,152',
     },
   })
   const w2 = b.plate('ffn-w2', 7.65, 0, 0, 4.7, 2.05, amber, {
@@ -1056,9 +1203,9 @@ export function makeInklingLayerGraph(fleetData, weights, layerNum = 1, { unroll
     weights: crop(10),
     explain: {
       eyebrow: scopeLabel,
-      meta: 'Config schematic',
-      title: 'Expert Down Projection (w2)',
-      body: 'Contracts weighted expert outputs back to 2,304 dims.',
+      meta: '128 × [2,304 × 1,152]',
+      title: 'Expert Down Projection (experts.w2)',
+      body: 'Contracts the 8 active expert outputs (1,152 dims each) back to 2,304 dims weighted by router score.',
       stat: isCore ? 'Feeds next block or loops back to Block 07' : 'Feeds next sequential block',
     },
   })
@@ -1087,8 +1234,8 @@ export function makeInklingLayerGraph(fleetData, weights, layerNum = 1, { unroll
   b.bypass(inNorm, moeRouter, -1, 4, cyan, 4.55)
   b.bypass(moeRouter, collect, 1, 4, isCore ? gold : violet, 4.7)
 
-  b.label(inNorm, 'RMSNorm', '', -1, { length: 40 })
-  b.label(projs[0], 'Conv · Q · K · V', '', 1, { length: 34 })
+  b.label(inNorm, 'Norm + sconv', '', -1, { length: 40 })
+  b.label(projs[0], 'Q · K · V · Gate', '', 1, { length: 34 })
   b.label(mixer, isGlobal ? 'Global Attn' : 'Sliding-1024', '', -1, { length: 56 })
   b.label(outProj, 'Out proj', '', 1, { length: 34 })
   b.label(w1, 'MoE SwiGLU', 'w1 · w3', 1, { length: 34 })
@@ -1632,7 +1779,7 @@ export function makeSLMNetworkGraph(fleetData, weights, selectedId = 'voltron-1.
       colB: pink,
       side: 1,
       loop: true,
-      tag: '3.2B',
+      tag: '26.4B',
     },
     // Left flank: HobbyLM (Fuel Labs) & CUA-S1
     {

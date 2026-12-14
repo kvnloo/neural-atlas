@@ -93,6 +93,20 @@ export class CanvasRenderer {
       g.arc(x, y, radius, 0, 2 * Math.PI)
       g.fill()
     }
+    const spotLevel = state.spotlightLevel || 0
+    const spotIds = state.spotlightIds
+    const hasSpot = spotLevel > 0.01 && spotIds && spotIds.size > 0
+    const strongWireSpot = hasSpot && !!state.spotlightStrong
+    const neighborIds = new Set()
+    if (strongWireSpot) {
+      for (const graph of this.graphs) {
+        if (!graph.visible || graph.mode === 'model') continue
+        for (const wire of graph.cables) {
+          if (wire.source && spotIds.has(wire.source.id) && wire.target) neighborIds.add(wire.target.id)
+          if (wire.target && spotIds.has(wire.target.id) && wire.source) neighborIds.add(wire.source.id)
+        }
+      }
+    }
     g.globalCompositeOperation = 'lighter'
     g.lineWidth = 0.78
     for (const graph of this.graphs) {
@@ -100,12 +114,16 @@ export class CanvasRenderer {
       if (graph.draw2d) graph.draw2d(g, point, this.w, this.h)
       for (const wire of graph.cables) {
         const { a, b, c, d, gain } = wire.pose
+        const incident =
+          strongWireSpot &&
+          ((wire.source && spotIds.has(wire.source.id)) || (wire.target && spotIds.has(wire.target.id)))
+        const wMul = strongWireSpot ? (incident ? 1 + 0.55 * spotLevel : 1 - 0.88 * spotLevel) : 1
         const [x, y] = point(a),
           [x2, y2] = point(d)
         const [x1c, y1c] = point(b),
           [x2c, y2c] = point(c)
         g.strokeStyle = wire.phase < 0.5 ? wire.from : wire.to
-        g.globalAlpha = Math.min(1, wire.alpha * gain * 1.3)
+        g.globalAlpha = Math.min(1, wire.alpha * gain * 1.3 * wMul)
         g.beginPath()
         g.moveTo(x, y)
         g.bezierCurveTo(x1c, y1c, x2c, y2c, x2, y2)
@@ -122,15 +140,12 @@ export class CanvasRenderer {
         [-1, -1],
       ].map(([a, b]) => point([x, y + (b * h) / 2, z + (a * d) / 2]))
     }
-    const spotLevel = state.spotlightLevel || 0
-    const spotIds = state.spotlightIds
-    const hasSpot = spotLevel > 0.01 && spotIds && spotIds.size > 0
     const order = p =>
       p.id === state.hover
         ? 3
         : hasSpot && spotIds.has(p.id)
           ? 2
-          : p.id === state.selectedId || p.layer === state.current
+          : neighborIds.has(p.id) || p.id === state.selectedId || p.layer === state.current
             ? 1
             : 0
     this.plates.sort((a, b) => order(a.p) - order(b.p) || b.corners[0][2] - a.corners[0][2])
@@ -141,13 +156,14 @@ export class CanvasRenderer {
       for (const [x, y] of corners) path.lineTo(x, y)
       path.closePath()
       const spot = hasSpot && spotIds.has(p.id)
+      const neighbor = !spot && neighborIds.has(p.id)
       const lit =
         p.id === state.hover ||
         spot ||
         p.id === state.selectedId ||
         p.layer === state.current ||
         (!p.layer && state.current && Math.abs(p.t - state.phase) < 0.1)
-      const dimFactor = state.spotlightStrong ? 0.72 : 0.5
+      const dimFactor = state.spotlightStrong ? (neighbor ? 0.36 : 0.8) : 0.5
       const dim = hasSpot && !spot && p.id !== state.hover ? 1 - dimFactor * spotLevel : 1
       const [[a, b], [c, d], , [e, f]] = corners
       g.save()
@@ -175,8 +191,17 @@ export class CanvasRenderer {
       for (const d of graph.dots) dot(d.pose.p, d.color, d.radius / 2, d.intensity * 0.7 * d.pose.gain)
       for (const wire of graph.cables) {
         if (!wire.spark) continue
+        const incident =
+          strongWireSpot &&
+          ((wire.source && spotIds.has(wire.source.id)) || (wire.target && spotIds.has(wire.target.id)))
+        const wMul = strongWireSpot ? (incident ? 1 + 0.55 * spotLevel : 1 - 0.88 * spotLevel) : 1
         const t = (wire.phase + state.time * wire.speed) % 1
-        dot(curve(wire.pose, t), t < 0.5 ? wire.from : wire.to, 1.25, 0.82 * Math.min(1, wire.pose.gain))
+        dot(
+          curve(wire.pose, t),
+          t < 0.5 ? wire.from : wire.to,
+          1.25,
+          0.82 * Math.min(1.4, wire.pose.gain * wMul),
+        )
       }
     }
     g.setTransform(1, 0, 0, 1, 0, 0)
