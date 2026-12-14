@@ -805,6 +805,13 @@ export function makeInklingModelGraph(
   const isRco = breakthrough === 'inkling-gsq-rco'
   const isHalo = breakthrough === 'inkling-halo-bf16'
   const isHaloH200 = breakthrough === 'inkling-halo-h200'
+  const isHaloCynoder = breakthrough === 'inkling-halo-cynoder'
+  const isHaloIhansel = breakthrough === 'inkling-halo-ihansel'
+  const isHermesLora = breakthrough === 'inkling-hermes-adapted'
+  const isHarmonic = breakthrough === 'inkling-harmonic-84'
+  const isLoopSurgery = breakthrough === 'inkling-loop-surgery'
+  const isSelfSpec = breakthrough === 'inkling-selfspec'
+  const isDlsa = breakthrough === 'inkling-dlsa'
   const tierRamLabel =
     btTier === 'all'
       ? '8.33 GB'
@@ -814,65 +821,140 @@ export function makeInklingModelGraph(
           ? '1.62 GB'
           : '617.6 MB'
 
-  const start = b.token('token', -11.3, isHalo ? amber : isHaloH200 ? '#35d9ff' : mint, -0.05)
-  const embed = b.plate(
-    'embed',
-    -8.55,
-    0,
-    0,
-    4.45,
-    2.45,
-    isHalo ? amber : isHaloH200 ? '#35d9ff' : isRco ? '#46f5de' : mint,
-    {
-      w: isTrellis ? 0.14 : 0.16,
-      cols: 24,
-      rows: 48,
-      t: 0.02,
-      cover: true,
-      weights: weights?.derivedCrop(1, 48, 24),
-      explain: {
-        eyebrow: isTrellis
-          ? '@shinboson · LookAtMyQuant 0.5b+2b'
-          : isHalo
-            ? '@pranavkarra · Halo BF16 LoRA (5.09×)'
-            : isHaloH200
-              ? '@abhibuilds · Halo H200 LoRA (3.20×)'
-              : isRco
-                ? 'ISTA-DASLab · GSQ-RCO (BF16 Embed)'
-                : 'Inkling-2-Mini · 26.4B MoE (5.4B active)',
-        meta: isHalo
-          ? '240 LoRA params · 1× B200'
+  const startColor =
+    isHalo || isHaloCynoder
+      ? amber
+      : isHaloH200 || isDlsa
+        ? '#35d9ff'
+        : isHaloIhansel || isSelfSpec
+          ? '#4fd69a'
+          : isHarmonic
+            ? gold
+            : isLoopSurgery
+              ? '#ff6b6b'
+              : isHermesLora
+                ? '#c28bff'
+                : mint
+  const start = b.token('token', -11.3, startColor, -0.05)
+  const embed = b.plate('embed', -8.55, 0, 0, 4.45, 2.45, isRco ? '#46f5de' : startColor, {
+    w: isTrellis ? 0.14 : 0.16,
+    cols: 24,
+    rows: 48,
+    t: 0.02,
+    cover: true,
+    weights: weights?.derivedCrop(1, 48, 24),
+    explain: {
+      eyebrow: isTrellis
+        ? '@shinboson · LookAtMyQuant 0.5b+2b'
+        : isHalo
+          ? '@pranavkarra · Halo BF16 LoRA (5.09×)'
           : isHaloH200
-            ? '240 LoRA grads · 1× H200'
-            : isRco
-              ? '0.93 GB BF16 on disk'
-              : 'hidden = 2,304',
-        title: isHalo
-          ? 'UltraChat SFT Stream (1K–32K · Seed 42)'
+            ? '@abhibuilds · Halo H200 LoRA (3.20×)'
+            : isHaloCynoder
+              ? '@amw720386 (Cynoder) · Halo 9.72×'
+              : isHaloIhansel
+                ? '@ihansel · Halo B300 (4.22×)'
+                : isHermesLora
+                  ? '@harness-hub · AsyncGRPO Hermes LoRA'
+                  : isHarmonic
+                    ? '@rapid-mlx & @Tonykip · Period-3 Orbit 2'
+                    : isLoopSurgery
+                      ? '@NatanFreeman · Surgical loops2 Patch'
+                      : isSelfSpec
+                        ? '@tarat122 · Exact Self-Speculation'
+                        : isDlsa
+                          ? '@injaneity · D-LSA Sparse Router'
+                          : isRco
+                            ? 'ISTA-DASLab · GSQ-RCO (BF16 Embed)'
+                            : 'Inkling-2-Mini · 26.4B MoE (5.4B active)',
+      meta: isHalo
+        ? '240 LoRA params · 1× B200'
+        : isHaloH200
+          ? '240 LoRA grads · 1× H200'
+          : isHaloCynoder
+            ? '9.72× geomean · 1× RTX PRO 6000'
+            : isHaloIhansel
+              ? '13,501 tok/s · 1× B300'
+              : isHermesLora
+                ? 'Apache 2.0 PEFT LoRA'
+                : isHarmonic
+                  ? '4.04 MB Orbit-2 sidecar'
+                  : isLoopSurgery
+                    ? '22.2 MB · 10 slices (L17 & L23)'
+                    : isSelfSpec
+                      ? '6.3M Halo KV Bridge'
+                      : isDlsa
+                        ? '4.21 MB frozen router'
+                        : isRco
+                          ? '0.93 GB BF16 on disk'
+                          : 'hidden = 2,304',
+      title: isHalo
+        ? 'UltraChat SFT Stream (1K–32K · Seed 42)'
+        : isHaloH200
+          ? 'Hopper Static CUDA Graph SFT (1K–32K)'
+          : isHaloCynoder
+            ? 'RTX PRO 6000 Halo LoRA Kernel Stack'
+            : isHaloIhansel
+              ? 'B300 FP8 Frozen-Expert LoRA Stream'
+              : isHermesLora
+                ? 'Hermes Agent Tool-Use Trajectory'
+                : isHarmonic
+                  ? 'Period-3 Limit-Cycle Attractor (K=3→6)'
+                  : isLoopSurgery
+                    ? 'Head-Localized Repetition Surgery'
+                    : isSelfSpec
+                      ? 'Zero-Drafter Loop-1 Self-Speculation'
+                      : isDlsa
+                        ? 'Subquadratic Global Attention Index'
+                        : isRco
+                          ? 'BF16 Token Embedding (Zero VRAM Penalty)'
+                          : 'Embedding',
+      body: isTrellis
+        ? 'Dense spine stays GPU-resident while 128 MoE experts store on disk (8.69 GB) as 0.5-bit rotated row-trellis + conditional 2-bit residual (identical logits across 617.6 MB → 8.33 GB GPU RAM cache tiers).'
+        : isHalo
+          ? 'Paired Triton forward + FlashAttention-4 backward kernels with split-block BF16 experts push LoRA training from 3,139 to 15,990 tok/s (5.0944× geomean across 9 workloads; 32K fits at 14,671 tok/s).'
           : isHaloH200
-            ? 'Hopper Static CUDA Graph SFT (1K–32K)'
-            : isRco
-              ? 'BF16 Token Embedding (Zero VRAM Penalty)'
-              : 'Embedding',
-        body: isTrellis
-          ? 'Dense spine stays GPU-resident while 128 MoE experts store on disk (8.69 GB) as 0.5-bit rotated row-trellis + conditional 2-bit residual (identical logits across 617.6 MB → 8.33 GB GPU RAM cache tiers).'
-          : isHalo
-            ? 'Paired Triton forward + FlashAttention-4 backward kernels with split-block BF16 experts push LoRA training from 3,139 to 15,990 tok/s (5.0944× geomean across 9 workloads; 32K fits at 14,671 tok/s).'
-            : isHaloH200
-              ? 'Hopper Split-FA3 (_SplitFA3FarAndMerge), Selective GC (84% cap), Static CUDA Graphs, Fused SwiGLU, and MoEWeightedUnpermute inv_map.contiguous() push 1× H200 LoRA SFT from 2,427 to 7,772 tok/s (3.203× geomean; 32K×1 fits at 7,282 tok/s in 123.2 GiB).'
-              : isRco
-                ? 'Kept at exact 16-bit BF16 on disk (0.93 GB) because llama.cpp keeps embeddings off GPU VRAM.'
-                : 'Maps input tokens into Inkling-2-Mini’s 2,304-dim residual stream before the 6-layer prelude.',
-        stat: isTrellis
-          ? `${tierRamLabel} GPU RAM · 95.7% macro BF16`
-          : isHalo
-            ? '5.09× BF16 on 1× B200 · 7/7 Halo checks'
-            : isHaloH200
-              ? '3.20× on 1× H200 · 241/241 Gate-1 tests'
-              : '26.4B total / 5.4B active across 48 visits',
-      },
+            ? 'Hopper Split-FA3 (_SplitFA3FarAndMerge), Selective GC (84% cap), Static CUDA Graphs, Fused SwiGLU, and MoEWeightedUnpermute inv_map.contiguous() push 1× H200 LoRA SFT from 2,427 to 7,772 tok/s (3.203× geomean; 32K×1 fits at 7,282 tok/s in 123.2 GiB).'
+            : isHaloCynoder
+              ? 'Achieves 9.72× geometric mean LoRA training speedup on 1× RTX PRO 6000 vs Halo 1.3.0 across 7 shapes (3/3 repeats passing all loss windows) while unlocking 16K and 32K sequences that OOM on base.'
+              : isHaloIhansel
+                ? 'Deduplicates work across 48 layer visits, splits attention at the learned-bias boundary, and stores frozen MoE experts in FP8 to reach 13,501 tok/s (4.2187× geomean) on 1× B300 with −40.8 GiB saved at 49K batches.'
+                : isHermesLora
+                  ? 'TRL AsyncGRPO LoRA tuned directly inside Hermes Agent lifts SWE-bench Pro (hard 51) pass@3 from 72.0% to 84.0% (+12.0 pp) while cutting output tokens 37% and tool calls 25%.'
+                  : isHarmonic
+                    ? 'Exploits Inkling-2-Mini’s Period-3 harmonic attractor (10/10 cycles, p < 0.001) to scale test-time latent depth from 48 to 84 effective layers (K=3→6) with a 4.04 MB zero-drift Orbit-2 sidecar.'
+                    : isLoopSurgery
+                      ? 'Pinpoints Inkling’s phrase-repetition loops to 10 weight slices in attention heads 12–17 of layers 17 & 23, slashing held-out loop rate from 78.9% to 20.9% with only 0.031 nats/tok clean-text drift.'
+                      : isSelfSpec
+                        ? 'Loop 1 drafts tokens internally while Loops 2–3 verify (1.92×–1.96× lossless on 435 paired items); adding a 6.3M KV Bridge lets confident tokens skip Loops 2–3 for 2.00× at stock accuracy (46/50) and 2.26× at 45/50.'
+                        : isDlsa
+                          ? 'A 4.21 MB (0.008% of backbone) self-supervised router distilled in 3.1 min on 36 unlabeled FineWeb-Edu docs routes all 8 logical global attention passes via BF16 Triton local + far-field sparse kernels.'
+                          : isRco
+                            ? 'Kept at exact 16-bit BF16 on disk (0.93 GB) because llama.cpp keeps embeddings off GPU VRAM.'
+                            : 'Maps input tokens into Inkling-2-Mini’s 2,304-dim residual stream before the 6-layer prelude.',
+      stat: isTrellis
+        ? `${tierRamLabel} GPU RAM · 95.7% macro BF16`
+        : isHalo
+          ? '5.09× BF16 on 1× B200 · 7/7 Halo checks'
+          : isHaloH200
+            ? '3.20× on 1× H200 · 241/241 Gate-1 tests'
+            : isHaloCynoder
+              ? '9.72× on 1× RTX PRO 6000 · 16K/32K fit'
+              : isHaloIhansel
+                ? '4.22× on 1× B300 · 0.296% max loss Δ'
+                : isHermesLora
+                  ? '84.0% SWE-Pro pass@3 · −37% tokens'
+                  : isHarmonic
+                    ? '48 → 84 layers · 74.2 tok/s 4-bit MLX'
+                    : isLoopSurgery
+                      ? '78.9% → 20.9% loops · 0.031 nats/tok Δ'
+                      : isSelfSpec
+                        ? '1.92× lossless · 2.26× w/ 6.3M KV Bridge'
+                        : isDlsa
+                          ? '4.21 MB frozen · beats dense 4/4 · 12× @ 1M'
+                          : '26.4B total / 5.4B active across 48 visits',
     },
-  )
+  })
   const output = b.plate(
     'output',
     8.55,
@@ -925,39 +1007,72 @@ export function makeInklingModelGraph(
   for (let i = 0; i < count; i++) {
     const x = -6.25 + (i / (count - 1)) * 12.5
     let phaseLabel, color, isGlobal, isCore
+    const isSurgicalBlock = !unrolled && (i === 16 || i === 22)
     if (!unrolled) {
       isCore = i >= ink.coreStart && i < ink.coreEnd
       isGlobal = i % 6 === 5
       phaseLabel = i < ink.coreStart ? 'Prelude (1×)' : isCore ? 'Looped Core (3× passes)' : 'Epilogue (1×)'
-      color = isTrellis
-        ? isGlobal
-          ? gold
-          : isCore
-            ? '#64d8ff'
-            : '#346888'
-        : isHalo
+      color = isLoopSurgery
+        ? isSurgicalBlock
+          ? '#ff6b6b'
+          : '#2d3f5a'
+        : isDlsa
           ? isGlobal
-            ? '#ff7c3a'
-            : isCore
-              ? blend(amber, gold, (i - 6) / 11)
-              : cyan
-          : isHaloH200
-            ? isGlobal
-              ? '#4fd69a'
-              : isCore
-                ? blend('#35d9ff', '#4fd69a', (i - 6) / 11)
-                : '#2c82a8'
-            : isRco
-              ? isGlobal
-                ? gold
-                : isCore
-                  ? blend('#c28bff', '#53a8ff', (i - 6) / 11)
-                  : '#46f5de'
-              : i < ink.coreStart
-                ? mint
-                : isCore
-                  ? blend(cyan, blue, (i - 6) / 11)
-                  : blend(violet, pink, (i - 18) / 5)
+            ? '#35d9ff'
+            : '#273a52'
+          : isHarmonic
+            ? isCore
+              ? blend(gold, '#35d9ff', (i - 6) / 11)
+              : '#365872'
+            : isSelfSpec
+              ? isCore
+                ? blend('#4fd69a', '#c28bff', (i - 6) / 11)
+                : '#3a6e66'
+              : isHermesLora
+                ? isCore
+                  ? blend('#c28bff', '#46f5de', (i - 6) / 11)
+                  : '#41557a'
+                : isHaloCynoder
+                  ? isGlobal
+                    ? '#ffe2aa'
+                    : isCore
+                      ? blend('#d8b77c', '#ff9c59', (i - 6) / 11)
+                      : '#5b4d3c'
+                  : isHaloIhansel
+                    ? isGlobal
+                      ? gold
+                      : isCore
+                        ? blend('#4fd69a', '#35d9ff', (i - 6) / 11)
+                        : '#2a5a68'
+                    : isTrellis
+                      ? isGlobal
+                        ? gold
+                        : isCore
+                          ? '#64d8ff'
+                          : '#346888'
+                      : isHalo
+                        ? isGlobal
+                          ? '#ff7c3a'
+                          : isCore
+                            ? blend(amber, gold, (i - 6) / 11)
+                            : cyan
+                        : isHaloH200
+                          ? isGlobal
+                            ? '#4fd69a'
+                            : isCore
+                              ? blend('#35d9ff', '#4fd69a', (i - 6) / 11)
+                              : '#2c82a8'
+                          : isRco
+                            ? isGlobal
+                              ? gold
+                              : isCore
+                                ? blend('#c28bff', '#53a8ff', (i - 6) / 11)
+                                : '#46f5de'
+                            : i < ink.coreStart
+                              ? mint
+                              : isCore
+                                ? blend(cyan, blue, (i - 6) / 11)
+                                : blend(violet, pink, (i - 18) / 5)
     } else {
       const isPrelude = i < 6
       const isEpi = i >= 42
@@ -965,106 +1080,248 @@ export function makeInklingModelGraph(
       isCore = !isPrelude && !isEpi
       isGlobal = i % 6 === 5
       phaseLabel = isPrelude ? 'Prelude' : isEpi ? 'Epilogue' : `Core Pass ${passIdx + 1} / 3`
-      color = isTrellis
-        ? isGlobal
-          ? gold
-          : isCore
-            ? ['#5ee7ff', '#74b9ff', '#ffd580'][passIdx]
-            : '#3a6e8e'
-        : isHalo
+      color = isLoopSurgery
+        ? i === 16 || i === 28 || i === 40 || i === 46
+          ? '#ff6b6b'
+          : '#2d3f5a'
+        : isDlsa
           ? isGlobal
-            ? '#ff7c3a'
-            : isCore
-              ? [cyan, amber, gold][passIdx]
-              : '#ff9e54'
-          : isHaloH200
-            ? isGlobal
+            ? '#35d9ff'
+            : '#273a52'
+          : isSelfSpec
+            ? passIdx === 0
               ? '#4fd69a'
               : isCore
-                ? ['#35d9ff', '#4fd69a', gold][passIdx]
-                : '#2c82a8'
-            : isPrelude
-              ? mint
-              : isEpi
-                ? pink
-                : [cyan, blue, gold][passIdx]
+                ? '#c28bff'
+                : '#3a6e66'
+            : isHarmonic
+              ? isCore
+                ? [gold, '#ff9c59', '#35d9ff'][passIdx]
+                : '#365872'
+              : isHermesLora
+                ? isCore
+                  ? ['#c28bff', '#46f5de', gold][passIdx]
+                  : '#41557a'
+                : isHaloCynoder
+                  ? isGlobal
+                    ? '#ffe2aa'
+                    : isCore
+                      ? ['#d8b77c', amber, gold][passIdx]
+                      : '#5b4d3c'
+                  : isHaloIhansel
+                    ? isGlobal
+                      ? gold
+                      : isCore
+                        ? ['#4fd69a', '#35d9ff', gold][passIdx]
+                        : '#2a5a68'
+                    : isTrellis
+                      ? isGlobal
+                        ? gold
+                        : isCore
+                          ? ['#5ee7ff', '#74b9ff', '#ffd580'][passIdx]
+                          : '#3a6e8e'
+                      : isHalo
+                        ? isGlobal
+                          ? '#ff7c3a'
+                          : isCore
+                            ? [cyan, amber, gold][passIdx]
+                            : '#ff9e54'
+                        : isHaloH200
+                          ? isGlobal
+                            ? '#4fd69a'
+                            : isCore
+                              ? ['#35d9ff', '#4fd69a', gold][passIdx]
+                              : '#2c82a8'
+                          : isPrelude
+                            ? mint
+                            : isEpi
+                              ? pink
+                              : [cyan, blue, gold][passIdx]
     }
-    const slabW = isTrellis
-      ? isGlobal
-        ? 0.056
-        : unrolled
-          ? 0.014
-          : 0.024
-      : isRco
+    const slabW = isLoopSurgery
+      ? isSurgicalBlock
+        ? 0.085
+        : 0.028
+      : isDlsa
         ? isGlobal
-          ? 0.06
-          : 0.032
-        : unrolled
-          ? 0.025
-          : 0.048
-    const face = b.plate('layer-' + (i + 1), x, 0, 0, isCore ? 5.85 : 5.3, isGlobal ? 2.45 : 2.15, color, {
-      cols: unrolled ? 16 : 24,
-      rows: unrolled ? 32 : 48,
-      w: slabW,
-      opacity: isTrellis ? (isGlobal ? 1 : isCore ? 0.72 : 0.48) : isGlobal ? 0.96 : isCore ? 0.8 : 0.65,
-      layer: i + 1,
-      t: 0.08 + (i / (count - 1)) * 0.84,
-      dense: isGlobal,
-      weights: weights?.derivedCrop(10 + (i % 24), unrolled ? 32 : 48, unrolled ? 16 : 24),
-      explain: {
-        eyebrow: isTrellis
-          ? `LookAtMyQuant (${tierRamLabel}) · ${unrolled ? `Visit ${two(i + 1)}` : `Block ${two(i + 1)}`}`
-          : isHalo
-            ? `Halo BF16 LoRA (5.09×) · ${unrolled ? `Visit ${two(i + 1)}` : `Block ${two(i + 1)}`}`
-            : isHaloH200
-              ? `Halo H200 LoRA (3.20×) · ${unrolled ? `Visit ${two(i + 1)}` : `Block ${two(i + 1)}`}`
-              : isRco
-                ? `GSQ-RCO 3.50 bpw · ${unrolled ? `Visit ${two(i + 1)}` : `Block ${two(i + 1)}`}`
-                : unrolled
-                  ? `Visit ${two(i + 1)} / 48`
-                  : `Physical Block ${two(i + 1)} / 24`,
-        meta: isTrellis
+          ? 0.075
+          : 0.028
+        : isTrellis
           ? isGlobal
-            ? '2.5b Hot + Spine'
-            : '0.5b Cold + 2b Res'
-          : isHalo
+            ? 0.056
+            : unrolled
+              ? 0.014
+              : 0.024
+          : isRco
             ? isGlobal
-              ? 'FA4 Bwd + Rel-Bias'
-              : 'Skip Interior Masks'
-            : isHaloH200
+              ? 0.06
+              : 0.032
+            : unrolled
+              ? 0.025
+              : 0.048
+    const plateOp = isLoopSurgery
+      ? isSurgicalBlock
+        ? 1
+        : 0.34
+      : isDlsa
+        ? isGlobal
+          ? 1
+          : 0.36
+        : isTrellis
+          ? isGlobal
+            ? 1
+            : isCore
+              ? 0.72
+              : 0.48
+          : isGlobal
+            ? 0.96
+            : isCore
+              ? 0.8
+              : 0.65
+    const face = b.plate(
+      'layer-' + (i + 1),
+      x,
+      0,
+      0,
+      isCore || isSurgicalBlock ? 5.85 : 5.3,
+      isGlobal || isSurgicalBlock ? 2.45 : 2.15,
+      color,
+      {
+        cols: unrolled ? 16 : 24,
+        rows: unrolled ? 32 : 48,
+        w: slabW,
+        opacity: plateOp,
+        layer: i + 1,
+        t: 0.08 + (i / (count - 1)) * 0.84,
+        dense: isGlobal || isSurgicalBlock,
+        weights: weights?.derivedCrop(10 + (i % 24), unrolled ? 32 : 48, unrolled ? 16 : 24),
+        explain: {
+          eyebrow: isTrellis
+            ? `LookAtMyQuant (${tierRamLabel}) · ${unrolled ? `Visit ${two(i + 1)}` : `Block ${two(i + 1)}`}`
+            : isHalo
+              ? `Halo BF16 LoRA (5.09×) · ${unrolled ? `Visit ${two(i + 1)}` : `Block ${two(i + 1)}`}`
+              : isHaloH200
+                ? `Halo H200 LoRA (3.20×) · ${unrolled ? `Visit ${two(i + 1)}` : `Block ${two(i + 1)}`}`
+                : isHaloCynoder
+                  ? `Halo RTX PRO 6000 (9.72×) · ${unrolled ? `Visit ${two(i + 1)}` : `Block ${two(i + 1)}`}`
+                  : isHaloIhansel
+                    ? `Halo B300 (4.22×) · ${unrolled ? `Visit ${two(i + 1)}` : `Block ${two(i + 1)}`}`
+                    : isHermesLora
+                      ? `Hermes AsyncGRPO LoRA · ${unrolled ? `Visit ${two(i + 1)}` : `Block ${two(i + 1)}`}`
+                      : isHarmonic
+                        ? `Period-3 Harmonic (48→84) · ${unrolled ? `Visit ${two(i + 1)}` : `Block ${two(i + 1)}`}`
+                        : isLoopSurgery
+                          ? isSurgicalBlock
+                            ? `Surgical Patch Target · Block ${two(i + 1)} (Heads 12–17)`
+                            : `Untouched Block ${two(i + 1)} / 24`
+                          : isSelfSpec
+                            ? `Self-Spec + 6.3M KV Bridge · ${unrolled ? `Visit ${two(i + 1)}` : `Block ${two(i + 1)}`}`
+                            : isDlsa
+                              ? isGlobal
+                                ? `D-LSA Sparse Global Pass · ${unrolled ? `Visit ${two(i + 1)}` : `Block ${two(i + 1)}`}`
+                                : `Frozen Local Block ${two(i + 1)}`
+                              : isRco
+                                ? `GSQ-RCO 3.50 bpw · ${unrolled ? `Visit ${two(i + 1)}` : `Block ${two(i + 1)}`}`
+                                : unrolled
+                                  ? `Visit ${two(i + 1)} / 48`
+                                  : `Physical Block ${two(i + 1)} / 24`,
+          meta: isLoopSurgery
+            ? isSurgicalBlock
+              ? '10 weight slices · −58 pp loops'
+              : 'Frozen untouched'
+            : isDlsa
               ? isGlobal
-                ? 'Split-FA3 + Rel-Bias'
-                : 'CUDA Graph + Sel-GC'
-              : isRco
-                ? isGlobal
-                  ? 'IQ4–Q8 Attn'
-                  : 'IQ1–IQ3 MoE'
-                : isGlobal
-                  ? 'Global Attn'
-                  : 'Sliding w=1024',
-        title: `Inkling-2-Mini · ${phaseLabel}`,
-        body: isTrellis
-          ? 'Conditional expansion adds a 2-bit residual onto high-weight active experts (router weight > 0.8836, ~4 of 8), while cache presets (0.6gb → all) trade GPU RAM for NVMe/RAM streaming with identical logits.'
-          : isHalo
-            ? 'Skips redundant interior masks in sliding-window Triton forward, shares one relative-bias projection in FA4 backward (+13.6% attn speed), and splits short BF16 MoE expert groups across two thread blocks with CUDA Graph replay.'
-            : isHaloH200
-              ? 'Hopper Split-FA3 (_SplitFA3FarAndMerge) splits far-block attention on H200, Selective GC caps checkpoint memory at 84%, Static CUDA Graphs cut Python launch overhead, and fused SwiGLU + contiguous inv_map rescue 32K×1 from OOM.'
-              : isRco
-                ? 'Riemannian constrained search assigns non-uniform precision per tensor (99.2% base recovery at 11.43 GB IQ3_S).'
-                : isCore
-                  ? 'Part of the 12-layer looped core executed 3× sequentially with pre-attn ShortConv k=4, 24Q/8KV sink/window attention, and 128-expert top-8 MoE.'
-                  : 'Single-pass boundary block framing the 3× looped reasoning core.',
-        stat: isTrellis
-          ? `@shinboson · ${tierRamLabel} GPU · 95.7% BF16`
-          : isHalo
-            ? '@pranavkarra · 5.0944× BF16 · 15,990 tok/s B200'
-            : isHaloH200
-              ? '@abhibuilds · 3.2030× H200 · 7,772 tok/s · 32K fit'
-              : isRco
-                ? 'ISTA-DASLab · 98.33% AIME25 · 86.20% GPQA-D'
-                : '26.4B MoE / 5.4B active · 40 sliding + 8 global visits',
+                ? '4.21 MB D-LSA Router'
+                : 'Frozen Sliding w=1024'
+              : isHarmonic
+                ? isCore
+                  ? 'Orbit-2 · K=6 passes'
+                  : 'Boundary pass'
+                : isSelfSpec
+                  ? isCore
+                    ? 'Loop-1 Draft + KV Bridge'
+                    : 'Boundary pass'
+                  : isHermesLora
+                    ? 'AsyncGRPO LoRA ΔW'
+                    : isHaloCynoder
+                      ? '9.72× LoRA · 16K/32K'
+                      : isHaloIhansel
+                        ? 'FP8 Experts + Bias Split'
+                        : isTrellis
+                          ? isGlobal
+                            ? '2.5b Hot + Spine'
+                            : '0.5b Cold + 2b Res'
+                          : isHalo
+                            ? isGlobal
+                              ? 'FA4 Bwd + Rel-Bias'
+                              : 'Skip Interior Masks'
+                            : isHaloH200
+                              ? isGlobal
+                                ? 'Split-FA3 + Rel-Bias'
+                                : 'CUDA Graph + Sel-GC'
+                              : isRco
+                                ? isGlobal
+                                  ? 'IQ4–Q8 Attn'
+                                  : 'IQ1–IQ3 MoE'
+                                : isGlobal
+                                  ? 'Global Attn'
+                                  : 'Sliding w=1024',
+          title: `Inkling-2-Mini · ${phaseLabel}`,
+          body: isLoopSurgery
+            ? isSurgicalBlock
+              ? 'One of the two surgical target blocks (Layers 17 & 23, attention heads 12–17) where 10 targeted weight offsets slash held-out repetition loops from 78.9% to 20.9% at 0.031 nats/tok clean drift.'
+              : 'Left completely untouched by the 22.2 MB loops2 surgical weight patch.'
+            : isDlsa
+              ? isGlobal
+                ? 'Routed by the 4.21 MB frozen D-LSA sparse index (exact local + far-field sparse Triton kernel), beating dense global attention on 4/4 benchmarks and scaling 12× faster at 1M context.'
+                : 'Sliding-window layer kept completely frozen by D-LSA.'
+              : isHarmonic
+                ? 'Runs along Inkling’s Period-3 harmonic limit-cycle attractor (K=3 → K=6 = 84 effective layers) via the 4.04 MB zero-drift Orbit-2 sidecar.'
+                : isSelfSpec
+                  ? 'Loop 1 drafts tokens internally for Loops 2–3 (1.92× lossless); confident tokens skip Loops 2–3 while the 6.3M KV Bridge fills their attention cache (2.00×–2.26×).'
+                  : isHermesLora
+                    ? 'Apache 2.0 AsyncGRPO LoRA tuned for Hermes Agent tool loops (+12.0 pp SWE-bench Pro pass@3, −37% output tokens, −25% tool calls).'
+                    : isHaloCynoder
+                      ? '9.72× geometric mean LoRA speedup on 1× RTX PRO 6000 across 7 shapes (passing all Halo 1.3.0 loss windows) while fitting 16K & 32K sequences.'
+                      : isHaloIhansel
+                        ? 'Eliminates repeated work across 48 visits, splits attention at the learned-bias boundary, and stores frozen MoE experts in FP8 (13,501 tok/s on 1× B300).'
+                        : isTrellis
+                          ? 'Conditional expansion adds a 2-bit residual onto high-weight active experts (router weight > 0.8836, ~4 of 8), while cache presets (0.6gb → all) trade GPU RAM for NVMe/RAM streaming with identical logits.'
+                          : isHalo
+                            ? 'Skips redundant interior masks in sliding-window Triton forward, shares one relative-bias projection in FA4 backward (+13.6% attn speed), and splits short BF16 MoE expert groups across two thread blocks with CUDA Graph replay.'
+                            : isHaloH200
+                              ? 'Hopper Split-FA3 (_SplitFA3FarAndMerge) splits far-block attention on H200, Selective GC caps checkpoint memory at 84%, Static CUDA Graphs cut Python launch overhead, and fused SwiGLU + contiguous inv_map rescue 32K×1 from OOM.'
+                              : isRco
+                                ? 'Riemannian constrained search assigns non-uniform precision per tensor (99.2% base recovery at 11.43 GB IQ3_S).'
+                                : isCore
+                                  ? 'Part of the 12-layer looped core executed 3× sequentially with pre-attn ShortConv k=4, 24Q/8KV sink/window attention, and 128-expert top-8 MoE.'
+                                  : 'Single-pass boundary block framing the 3× looped reasoning core.',
+          stat: isLoopSurgery
+            ? '@NatanFreeman · 78.9% → 20.9% loops · 22.2 MB'
+            : isDlsa
+              ? '@injaneity · 4.21 MB · beats dense 4/4 · 12× @ 1M'
+              : isHarmonic
+                ? '@rapid-mlx & @Tonykip · 48 → 84 layers · 74.2 tok/s'
+                : isSelfSpec
+                  ? '@tarat122 · 1.92× lossless · 2.26× KV Bridge'
+                  : isHermesLora
+                    ? '@harness-hub · 84.0% SWE-Pro · −37% tokens'
+                    : isHaloCynoder
+                      ? '@amw720386 · 9.72× RTX PRO 6000 · 16K/32K fit'
+                      : isHaloIhansel
+                        ? '@ihansel · 4.22× B300 · 13,501 tok/s'
+                        : isTrellis
+                          ? `@shinboson · ${tierRamLabel} GPU · 95.7% BF16`
+                          : isHalo
+                            ? '@pranavkarra · 5.0944× BF16 · 15,990 tok/s B200'
+                            : isHaloH200
+                              ? '@abhibuilds · 3.2030× H200 · 7,772 tok/s · 32K fit'
+                              : isRco
+                                ? 'ISTA-DASLab · 98.33% AIME25 · 86.20% GPQA-D'
+                                : '26.4B MoE / 5.4B active · 40 sliding + 8 global visits',
+        },
       },
-    })
+    )
     layers.push(face)
   }
 
@@ -1082,7 +1339,7 @@ export function makeInklingModelGraph(
   b.bundle(layers[count - 1], output, 190, { alpha: 0.22, from: pink, to: gold, spread: 0.4, cross: 0.6 })
   b.bundle(output, end, 128, { alpha: 0.26, spread: 0.26, cross: 0.88 })
 
-  // In 24 Physical mode, draw 3 luminous golden/cyan fiber-optic return-loop bundles arching over layers 7..18!
+  // In 24 Physical mode, draw luminous fiber-optic return-loop bundles arching over layers 7..18!
   if (!unrolled) {
     const coreStart = layers[ink.coreStart]
     const coreEnd = layers[ink.coreEnd - 1]
@@ -1090,11 +1347,28 @@ export function makeInklingModelGraph(
       coreEnd,
       coreStart,
       4.15,
-      isHalo ? '#ff7c3a' : isHaloH200 ? '#35d9ff' : isTrellis ? gold : cyan,
+      isHalo || isHaloCynoder
+        ? '#ff7c3a'
+        : isHaloH200 || isDlsa
+          ? '#35d9ff'
+          : isSelfSpec || isHaloIhansel
+            ? '#4fd69a'
+            : isLoopSurgery
+              ? '#ff6b6b'
+              : isHermesLora
+                ? '#c28bff'
+                : isTrellis || isHarmonic
+                  ? gold
+                  : cyan,
       12,
     )
-    b.loopArc(coreEnd, coreStart, 4.75, isHaloH200 ? '#4fd69a' : gold, 14)
-    b.loopArc(coreEnd, coreStart, 5.35, isHaloH200 ? '#74b9ff' : amber, 12)
+    b.loopArc(coreEnd, coreStart, 4.75, isHaloH200 ? '#4fd69a' : isSelfSpec ? '#c28bff' : gold, 14)
+    b.loopArc(coreEnd, coreStart, 5.35, isHaloH200 ? '#74b9ff' : isHarmonic ? '#35d9ff' : amber, 12)
+    if (isHarmonic) {
+      // Double-orbit Period-3 harmonic arcs (K=3 -> K=6 = 84 effective layers!)
+      b.loopArc(coreEnd, coreStart, 5.95, gold, 10)
+      b.loopArc(coreEnd, coreStart, 6.5, '#35d9ff', 10)
+    }
     b.label(
       layers[11],
       isTrellis
@@ -1103,45 +1377,178 @@ export function makeInklingModelGraph(
           ? 'Halo BF16 · 5.09× on 1× B200'
           : isHaloH200
             ? 'Halo H200 · 3.20× on 1× H200'
-            : isRco
-              ? 'GSQ-RCO · 3.50 bpw'
-              : 'Core Loop × 3 Passes',
+            : isHaloCynoder
+              ? 'Halo 9.72× · RTX PRO 6000'
+              : isHaloIhansel
+                ? 'Halo B300 · 4.22× (13.5k tok/s)'
+                : isHermesLora
+                  ? 'Hermes AsyncGRPO LoRA'
+                  : isHarmonic
+                    ? 'Period-3 Harmonic · 48 → 84L'
+                    : isLoopSurgery
+                      ? 'loops2 Surgical Patch'
+                      : isSelfSpec
+                        ? 'Self-Spec + 6.3M KV Bridge'
+                        : isDlsa
+                          ? 'D-LSA Sparse Router · 4.21 MB'
+                          : isRco
+                            ? 'GSQ-RCO · 3.50 bpw'
+                            : 'Core Loop × 3 Passes',
       isTrellis
         ? '0.5b trellis + 2b hot · 95.7% BF16'
         : isHalo
           ? '3,139 → 15,990 tok/s · 240 LoRA'
           : isHaloH200
             ? '2,427 → 7,772 tok/s · 32K fit'
-            : isRco
-              ? '11.43 GB · 99.2% recovery'
-              : '12 physical → 36 visits',
+            : isHaloCynoder
+              ? '7 shapes · unlocks 16K & 32K'
+              : isHaloIhansel
+                ? 'FP8 frozen experts · −40.8 GiB'
+                : isHermesLora
+                  ? '84.0% SWE-Pro (+12pp) · −37% tok'
+                  : isHarmonic
+                    ? 'K=3→6 · 4.04 MB · 74.2 tok/s MLX'
+                    : isLoopSurgery
+                      ? '78.9% → 20.9% loops · 0.031 nats Δ'
+                      : isSelfSpec
+                        ? '1.92× lossless · 2.26× KV Bridge'
+                        : isDlsa
+                          ? '8 global visits · beats dense 4/4'
+                          : isRco
+                            ? '11.43 GB · 99.2% recovery'
+                            : '12 physical → 36 visits',
       1,
       {
-        color: isHalo ? '#ff9e54' : isHaloH200 ? '#4fd69a' : gold,
+        color: isLoopSurgery
+          ? '#ff6b6b'
+          : isDlsa
+            ? '#35d9ff'
+            : isSelfSpec || isHaloIhansel
+              ? '#4fd69a'
+              : isHermesLora
+                ? '#c28bff'
+                : isHalo || isHaloCynoder
+                  ? '#ff9e54'
+                  : isHaloH200
+                    ? '#4fd69a'
+                    : gold,
         length: 58,
         x: 0,
       },
     )
-    b.label(
-      layers[2],
-      isTrellis ? '0.5b Cold Stream' : isHalo ? 'Triton + FA4' : isHaloH200 ? 'Split-FA3' : 'Prelude',
-      isTrellis ? 'NVMe / RAM' : isHalo ? 'skip masks' : isHaloH200 ? 'CUDA graphs' : '× 6',
-      -1,
-      {
-        color: isTrellis ? '#64d8ff' : isHalo ? cyan : isHaloH200 ? '#35d9ff' : mint,
-        length: 34,
-      },
-    )
-    b.label(
-      layers[21],
-      isTrellis ? '2.5b Hot Active' : isHalo ? 'BF16 Split MoE' : isHaloH200 ? 'Sel-GC + SwiGLU' : 'Epilogue',
-      isTrellis ? 'top ~4 exp' : isHalo ? '32K fit' : isHaloH200 ? '123.2 GiB 32K' : '× 6',
-      -1,
-      {
-        color: isTrellis ? gold : isHalo ? '#ff7c3a' : isHaloH200 ? '#4fd69a' : violet,
-        length: 34,
-      },
-    )
+    if (isLoopSurgery) {
+      b.label(layers[16], 'Block 17 · Heads 12–17', 'surgical offset', -1, { color: '#ff6b6b', length: 34 })
+      b.label(layers[22], 'Block 23 · Heads 12–17', '22.2 MB · 10 slices', 1, {
+        color: '#ff9c59',
+        length: 36,
+      })
+    } else if (isDlsa) {
+      b.label(layers[5], 'Global B06', 'D-LSA sparse', -1, { color: '#35d9ff', length: 34 })
+      b.label(layers[17], 'Global B18 & B24', '12× @ 1M ctx', -1, { color: '#46f5de', length: 34 })
+    } else {
+      b.label(
+        layers[2],
+        isTrellis
+          ? '0.5b Cold Stream'
+          : isHalo
+            ? 'Triton + FA4'
+            : isHaloH200
+              ? 'Split-FA3'
+              : isHaloCynoder
+                ? '16K & 32K Fit'
+                : isHaloIhansel
+                  ? '48-Visit Dedup'
+                  : isHermesLora
+                    ? 'Hermes Agent'
+                    : isHarmonic
+                      ? 'Orbit-2 Sidecar'
+                      : isSelfSpec
+                        ? 'Loop-1 Drafter'
+                        : 'Prelude',
+        isTrellis
+          ? 'NVMe / RAM'
+          : isHalo
+            ? 'skip masks'
+            : isHaloH200
+              ? 'CUDA graphs'
+              : isHaloCynoder
+                ? '3/3 loss pass'
+                : isHaloIhansel
+                  ? 'bias-edge split'
+                  : isHermesLora
+                    ? '−25% calls'
+                    : isHarmonic
+                      ? '4.04 MB'
+                      : isSelfSpec
+                        ? '1.92× lossless'
+                        : '× 6',
+        -1,
+        {
+          color: isTrellis
+            ? '#64d8ff'
+            : isHalo || isHaloCynoder
+              ? cyan
+              : isHaloH200
+                ? '#35d9ff'
+                : isSelfSpec || isHaloIhansel
+                  ? '#4fd69a'
+                  : isHermesLora
+                    ? '#c28bff'
+                    : mint,
+          length: 34,
+        },
+      )
+      b.label(
+        layers[21],
+        isTrellis
+          ? '2.5b Hot Active'
+          : isHalo
+            ? 'BF16 Split MoE'
+            : isHaloH200
+              ? 'Sel-GC + SwiGLU'
+              : isHaloCynoder
+                ? '9.72× Geomean'
+                : isHaloIhansel
+                  ? 'FP8 Experts'
+                  : isHermesLora
+                    ? 'TRL AsyncGRPO'
+                    : isHarmonic
+                      ? '10/10 Cycles'
+                      : isSelfSpec
+                        ? '6.3M KV Bridge'
+                        : 'Epilogue',
+        isTrellis
+          ? 'top ~4 exp'
+          : isHalo
+            ? '32K fit'
+            : isHaloH200
+              ? '123.2 GiB 32K'
+              : isHaloCynoder
+                ? 'RTX PRO 6000'
+                : isHaloIhansel
+                  ? '−40.8 GiB @ 49K'
+                  : isHermesLora
+                    ? '42 → 31 min'
+                    : isHarmonic
+                      ? 'p < 0.001'
+                      : isSelfSpec
+                        ? '2.00×–2.26×'
+                        : '× 6',
+        -1,
+        {
+          color: isTrellis
+            ? gold
+            : isHalo || isHaloCynoder
+              ? '#ff7c3a'
+              : isHaloH200 || isHaloIhansel
+                ? '#4fd69a'
+                : isSelfSpec
+                  ? '#c28bff'
+                  : violet,
+          length: 34,
+        },
+      )
+    }
   } else {
     b.label(
       layers[11],

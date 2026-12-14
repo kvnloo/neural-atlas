@@ -20,6 +20,11 @@ import {
 } from '../src/fleet/sheet.js'
 import { componentsForLayer, findComponent, cropStats, cellInfoAt } from '../src/fleet/components.js'
 import {
+  extractPublicRadarCandidates,
+  normalizePublicUrl,
+  cleanPublicTitle,
+} from '../scripts/sync_radar_candidates.mjs'
+import {
   COMMUNITY_BREAKTHROUGHS,
   LEADERBOARD_ROWS,
   RAM_TIERS,
@@ -664,6 +669,83 @@ test('community breakthroughs, creator deep links (#c/...), Pareto Crowns, and F
     breakthrough: 'inkling-gsq-rco',
   })
   assert.ok(gRco.labels.some(l => l.title.includes('GSQ-RCO')))
+
+  // 7 verified Inkling-2-Mini ecosystem breakthroughs & distinct 3D lenses
+  for (const [slug, alias, expectedLabel] of [
+    ['inkling-halo-cynoder', 'amw720386', 'Halo 9.72×'],
+    ['inkling-halo-ihansel', 'ihansel', 'Halo B300'],
+    ['inkling-hermes-adapted', 'harness-hub', 'Hermes AsyncGRPO'],
+    ['inkling-harmonic-84', 'rapid-mlx', 'Period-3 Harmonic'],
+    ['inkling-loop-surgery', 'natanfreeman', 'Block 17 · Heads 12–17'],
+    ['inkling-selfspec', 'tarat122', 'Self-Spec'],
+    ['inkling-dlsa', 'injaneity', 'D-LSA Sparse Router'],
+  ]) {
+    const bt = breakthroughBySlug(slug)
+    assert.ok(bt && bt.modelId === 'inkling', `Missing breakthrough ${slug}`)
+    assert.equal(breakthroughBySlug(alias)?.slug, slug, `Alias ${alias} must resolve to ${slug}`)
+    assert.equal(parseRoute(`#c/${slug}`, { meta }).breakthrough, slug)
+    assert.equal(parseRoute(`#c/${slug}`, { meta }).model, 'inkling')
+    const g = makeInklingModelGraph({ meta }, null, { unrolled: false, breakthrough: slug })
+    assert.ok(
+      g.labels.some(l => l.title.includes(expectedLabel)),
+      `3D lens for ${slug} missing expected label "${expectedLabel}"`,
+    )
+    const gUnrolled = makeInklingModelGraph({ meta }, null, { unrolled: true, breakthrough: slug })
+    assert.equal(gUnrolled.plates.length, 50)
+  }
+  // Surgical loop patch specifically spotlights physical Block 17 & Block 23
+  const gSurg = makeInklingModelGraph({ meta }, null, {
+    unrolled: false,
+    breakthrough: 'inkling-loop-surgery',
+  })
+  assert.ok(gSurg.labels.some(l => l.title.includes('Block 23 · Heads 12–17')))
+  // Harmonic Period-3 lens adds double-orbit arcs (5 loop arcs vs 3 standard)
+  const gBaseInk = makeInklingModelGraph({ meta }, null, { unrolled: false })
+  const gHarm = makeInklingModelGraph({ meta }, null, {
+    unrolled: false,
+    breakthrough: 'inkling-harmonic-84',
+  })
+  assert.ok(gHarm.cables.length > gBaseInk.cables.length, 'Harmonic lens must add Orbit-2 loop arcs')
+
+  // Public-safe Research Radar exporter strips internal lanes/IDs and deduplicates tracked breakthroughs
+  const radarOut = extractPublicRadarCandidates({
+    total_items: 1136,
+    top_10: [
+      {
+        id: 'eee6995b',
+        score: 90.75,
+        lane: 't_39b69797 (inkling2_hardbench_climb)',
+        title: 'harness-hub/Inkling-2-Mini-hermes-adapted · Hugging Face',
+        url: 'https://huggingface.co/harness-hub/inkling-2-mini-hermes-adapted',
+      },
+      {
+        id: '330f4b34',
+        score: 86.58,
+        lane: 't_39b69797',
+        title: 'https://huggingface.co/spaces/ihansel/halo-opt-inkling/raw/main/index.html',
+        url: 'https://huggingface.co/spaces/ihansel/halo-opt-inkling/raw/main/index.html',
+      },
+      {
+        id: '012e58e4',
+        score: 83.14,
+        lane: 't_39b69797',
+        title: 'kozhash/inkling2-dynamic-loop-router · Hugging Face',
+        url: 'https://huggingface.co/kozhash/inkling2-dynamic-loop-router',
+      },
+      {
+        id: 'bad1',
+        score: 50,
+        title: '/Users/secret/private t_12345678',
+        url: 'http://127.0.0.1:11530/internal',
+      },
+    ],
+  })
+  assert.equal(radarOut.trackedCount, 2)
+  assert.equal(radarOut.newCandidateCount, 1)
+  assert.equal(radarOut.newCandidates[0].url, 'https://huggingface.co/kozhash/inkling2-dynamic-loop-router')
+  assert.equal(radarOut.newCandidates[0].lane, undefined)
+  assert.equal(normalizePublicUrl('http://127.0.0.1:8080/x'), null)
+  assert.equal(cleanPublicTitle('/Users/kvn/secret'), null)
 
   // Edge crown NEVER compares HF download counts against measured tok/s
   assert.equal(crowns1g.edge.id, 'inkling-lamq-all')
