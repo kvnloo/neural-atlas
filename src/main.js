@@ -76,6 +76,9 @@ import {
   TIMELINE_NODES,
   filterTimelineNodes,
   stickyTimelineSnap,
+  stickyTimelineSnapDisplay,
+  authoredToDisplay,
+  displayToAuthored,
   timelineChildrenOf,
   timelineNodeById,
 } from './fleet/timeline.js'
@@ -557,7 +560,7 @@ function updateLayerHeader() {
     const total = state.inklingUnrolled ? 48 : 24
     const l = clamp(state.sel.layer || 1, 1, total)
     const isGlobal = (l - 1) % 6 === 5
-    nameEl.textContent = `${state.inklingUnrolled ? 'Visit' : 'Block'} ${two(l)} / ${total} · Inkling-2-Mini`
+    nameEl.textContent = `${state.inklingUnrolled ? 'Visit' : 'Block'} ${two(l)} / ${total}`
     statsEl.innerHTML = `<span><b>${isGlobal ? 'Global Attn' : 'Sliding w=1024'}</b></span><i></i><span><b>ShortConv</b> k=4</span><i></i><span><b>2,304</b> hidden · <b>3×</b> looped core</span>`
   } else {
     const cat = catalogById(state.activeModel)
@@ -565,7 +568,7 @@ function updateLayerHeader() {
     if (a) {
       const l = clamp(state.sel.layer || 1, 1, a.layers)
       nameEl.textContent = `Layer ${two(l)} / ${a.layers} · ${a.labelAt(l - 1)}`
-      statsEl.innerHTML = `<span><b>${esc(cat.name)}</b></span><i></i><span><b>d = ${a.dim}</b></span><i></i><span>Config schematic · exact shapes</span>`
+      statsEl.innerHTML = `<span><b>d = ${a.dim}</b></span><i></i><span>Config schematic · exact shapes</span>`
     }
   }
 }
@@ -2262,6 +2265,12 @@ function tlDomainMeta(id) {
   return TIMELINE_DOMAINS.find(d => d.id === id) || TIMELINE_DOMAINS[0]
 }
 
+// <900px: evenly spaced 1200px tape; authored pos <-> display pos conversions live in fleet/timeline.js
+const TL_TAPE_PX = 1200
+const tlMobileMQ = window.matchMedia ? window.matchMedia('(max-width: 899px)') : { matches: false }
+const isTlMobile = () => !!tlMobileMQ.matches
+const tlX = pos => (isTlMobile() ? authoredToDisplay(pos) : pos)
+
 function renderTimelineArcsSvg(activeNode) {
   const activeId = activeNode?.id
   const parentSet = new Set(activeNode?.parents || [])
@@ -2276,8 +2285,8 @@ function renderTimelineArcsSvg(activeNode) {
     for (const pid of child.parents) {
       const parent = byId.get(pid)
       if (!parent) continue
-      const x1 = +(parent.pos * 1000).toFixed(1)
-      const x2 = +(child.pos * 1000).toFixed(1)
+      const x1 = +(tlX(parent.pos) * 1000).toFixed(1)
+      const x2 = +(tlX(child.pos) * 1000).toFixed(1)
       const span = Math.abs(x2 - x1)
       const lift = clamp(24 + span * 0.24, 26, 94)
       const cx1 = +(x1 + (x2 - x1) * 0.28).toFixed(1)
@@ -2307,7 +2316,6 @@ function renderTimelineCardHtml(node) {
       <div class="tl-card-badges">
         <span class="tl-year-badge">${esc(node.yearLabel)}</span>
         <span class="tl-dom-pill" style="--dc:${dom.color}"><i aria-hidden="true"></i>${esc(dom.label)}</span>
-        <span class="tl-weight-pill ${node.weight === 'major' ? 'is-major' : ''}">${node.weight === 'major' ? '◆ Major · Hard stick' : '· Breakthrough · Soft stick'}</span>
       </div>
       <h2 class="tl-title">${esc(node.title)}</h2>
       <div class="tl-who">${esc(node.who)}</div>
@@ -2364,10 +2372,15 @@ function updateTimelineLive({ rebuildCard = true } = {}) {
   if (!active) return
   state.timelineNodeId = active.id
   const dom = tlDomainMeta(active.domain)
-  const pct = (clamp(state.timelinePos, 0, 1) * 100).toFixed(3) + '%'
+  const pct = (clamp(tlX(state.timelinePos), 0, 1) * 100).toFixed(3) + '%'
 
   const rail = timelineOverlay.querySelector('.tl-rail')
   if (rail) {
+    const stage = timelineOverlay.querySelector('.tl-stage')
+    if (stage && isTlMobile()) {
+      const tapeX = rail.clientWidth / 2 - clamp(tlX(state.timelinePos), 0, 1) * TL_TAPE_PX
+      stage.style.setProperty('--tape-x', tapeX.toFixed(1) + 'px')
+    } else stage?.style.removeProperty('--tape-x')
     rail.style.setProperty('--tl-pos', pct)
     rail.style.setProperty('--tl-col', dom.color)
   }
@@ -2376,8 +2389,6 @@ function updateTimelineLive({ rebuildCard = true } = {}) {
     cursor.classList.toggle('is-hard', state.timelineStick === 'hard')
     cursor.classList.toggle('is-soft', state.timelineStick === 'soft')
     cursor.classList.toggle('is-locked', !!state.timelineLocked)
-    const cyr = cursor.querySelector('.tl-cursor-yr')
-    if (cyr) cyr.textContent = active.yearLabel
   }
   const parentSet = new Set(active.parents)
   const childSet = new Set(timelineChildrenOf(active.id).map(c => c.id))
@@ -2398,10 +2409,10 @@ function updateTimelineLive({ rebuildCard = true } = {}) {
     )
     stickEl.textContent =
       state.timelineStick === 'hard'
-        ? `◆ ${active.yearLabel} · Hard stick (${idx + 1}/${visible.length})`
+        ? `◆ Hard stick · ${idx + 1}/${visible.length}`
         : state.timelineStick === 'soft'
-          ? `· ${active.yearLabel} · Soft stick (${idx + 1}/${visible.length})`
-          : `${active.yearLabel} · Scrubbing (${idx + 1}/${visible.length})`
+          ? `· Soft stick · ${idx + 1}/${visible.length}`
+          : `Scrubbing · ${idx + 1}/${visible.length}`
     stickEl.classList.toggle('is-hard', state.timelineStick === 'hard')
   }
 
@@ -2419,7 +2430,7 @@ function renderTimelineOverlay() {
   const active = timelineNodeById(state.timelineNodeId) || visible[0] || TIMELINE_NODES[0]
   if (active) state.timelineNodeId = active.id
   const dom = tlDomainMeta(active?.domain)
-  const pct = (clamp(state.timelinePos, 0, 1) * 100).toFixed(3) + '%'
+  const pct = (clamp(tlX(state.timelinePos), 0, 1) * 100).toFixed(3) + '%'
 
   timelineOverlay.innerHTML = `<div class="tl-shell">
       <header class="tl-head">
@@ -2467,7 +2478,7 @@ function renderTimelineOverlay() {
               const isAnchor = anchorSet.has(n.id)
               const isMobAnchor = mobileAnchorSet.has(n.id)
               const shortYr = n.id === 'inkling-frontier-2026' ? "'26" : n.yearLabel
-              return `<button type="button" class="tl-tick ${n.weight === 'major' ? 'is-major' : 'is-minor'}${isAnchor ? ' is-anchor' : ''}${isMobAnchor ? ' is-mob-anchor' : ''}" data-tl-tick="${n.id}" style="left:${(n.pos * 100).toFixed(2)}%;--dc:${nd.color}" title="${esc(n.yearLabel)} · ${esc(n.title)}">
+              return `<button type="button" class="tl-tick ${n.weight === 'major' ? 'is-major' : 'is-minor'}${isAnchor ? ' is-anchor' : ''}${isMobAnchor ? ' is-mob-anchor' : ''}" data-tl-tick="${n.id}" style="left:${(tlX(n.pos) * 100).toFixed(2)}%;--dc:${nd.color}" title="${esc(n.yearLabel)} · ${esc(n.title)}">
                 <i class="tl-stem" aria-hidden="true"></i>
                 <i class="tl-node-dot" aria-hidden="true"></i>
                 <span class="tl-tick-yr">${esc(shortYr)}</span>
@@ -2475,7 +2486,6 @@ function renderTimelineOverlay() {
             }).join('')}
           </div>
           <div class="tl-cursor ${state.timelineStick === 'hard' ? 'is-hard' : 'is-soft'} ${state.timelineLocked ? 'is-locked' : ''}" aria-hidden="true">
-            <span class="tl-cursor-yr">${esc(active?.yearLabel || '2017')}</span>
             <i class="tl-cursor-halo"></i>
             <i class="tl-cursor-core"></i>
           </div>
@@ -2539,7 +2549,9 @@ function stepTimeline(dir) {
 function scrubTimelineToRaw(rawPos) {
   const visible = filterTimelineNodes(state.timelineDomain)
   const clamped = clamp(rawPos, 0, 1)
-  const snap = stickyTimelineSnap(clamped, visible)
+  const snap = isTlMobile()
+    ? stickyTimelineSnapDisplay(authoredToDisplay(clamped), visible)
+    : stickyTimelineSnap(clamped, visible)
   state.timelineRawPos = clamped
   state.timelinePos = snap.visualPos
   state.timelineStick = snap.stickKind
@@ -2566,6 +2578,7 @@ function bindTimelineRail() {
   }
 
   let dragStartX = 0
+  let dragStartDisp = 0
   let didDrag = false
   let downTickId = null
 
@@ -2573,10 +2586,11 @@ function bindTimelineRail() {
     if (e.button > 0) return
     tlDragId = e.pointerId
     dragStartX = e.clientX
+    dragStartDisp = authoredToDisplay(state.timelineRawPos)
     didDrag = false
     downTickId = e.target.closest('[data-tl-tick]')?.dataset?.tlTick || null
     rail.setPointerCapture?.(e.pointerId)
-    if (!downTickId) {
+    if (!downTickId && !isTlMobile()) {
       rail.classList.add('is-dragging')
       scrubTimelineToRaw(posFromEvent(e))
     }
@@ -2587,7 +2601,13 @@ function bindTimelineRail() {
       didDrag = true
       rail.classList.add('is-dragging')
     }
-    if (didDrag || !downTickId) {
+    if (isTlMobile()) {
+      // left drag advances time, right drag reverses it
+      if (didDrag) {
+        const disp = clamp(dragStartDisp - (e.clientX - dragStartX) / TL_TAPE_PX, 0, 1)
+        scrubTimelineToRaw(displayToAuthored(disp))
+      }
+    } else if (didDrag || !downTickId) {
       scrubTimelineToRaw(posFromEvent(e))
     }
   })
@@ -2623,7 +2643,10 @@ function bindTimelineRail() {
       const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY
       // Dual-weight physical wheel resistance: hard-sticky on major shifts, gentle on minor
       const resist = state.timelineLocked ? (state.timelineStick === 'hard' ? 0.42 : 0.74) : 1.0
-      scrubTimelineToRaw(state.timelineRawPos + delta * 0.00058 * resist)
+      if (isTlMobile()) {
+        const disp = authoredToDisplay(state.timelineRawPos) + delta * 0.0004 * resist
+        scrubTimelineToRaw(displayToAuthored(clamp(disp, 0, 1)))
+      } else scrubTimelineToRaw(state.timelineRawPos + delta * 0.00058 * resist)
       clearTimeout(tlWheelTimer)
       tlWheelTimer = setTimeout(() => {
         const active = timelineNodeById(state.timelineNodeId)
@@ -2671,6 +2694,9 @@ function closeTimeline({ syncHash = true } = {}) {
 
 timelineOverlay?.addEventListener('click', e => {
   if (e.target === timelineOverlay) closeTimeline({ syncHash: true })
+})
+tlMobileMQ.addEventListener?.('change', () => {
+  if (state.timelineOpen) renderTimelineOverlay()
 })
 
 // =========================================================================

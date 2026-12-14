@@ -345,7 +345,7 @@ export const MODEL_CATALOG = Object.freeze([
         i === 0
           ? 'Causal GQA + dense SwiGLU opening layer anchoring token representations.'
           : 'Causal attention + sparse routed MoE experts delivering 71.0% real-world CUA stage-0.5 grounding.',
-      statAt: () => '1.0B total · HobbyLM family · local MLX/CPU',
+      statAt: i => (i === 0 ? 'Causal GQA · dense FFN' : 'Causal GQA · routed experts'),
       highlights: [
         { idx: 4, title: 'Causal GQA', sub: 'RoPE', side: -1, color: '#4fd69a' },
         { idx: 11, title: 'Sparse MoE', sub: '1.0B', side: 1, color: '#53a8ff' },
@@ -438,7 +438,7 @@ export const MODEL_CATALOG = Object.freeze([
           : 'Attends candidate UI actions (fill, check, click, skip) directly against encoded screen context in a single forward pass.',
       statAt: i =>
         i === 0
-          ? '706,048 params total · 2.8 MB on disk'
+          ? '4 heads · d=128 · byte context'
           : 'Single-pass closed-option logits · optional SigLIP-224 vision',
       highlights: [
         { idx: 0, title: 'Byte Encoder', sub: 'd=128 · 4H', side: 1, color: '#ff9c59' },
@@ -519,7 +519,7 @@ export const MODEL_CATALOG = Object.freeze([
         i % 5 === 4
           ? 'Compressed Convolutional Attention with learnable residual stream scaling that stabilizes deep 40-layer norms.'
           : 'Latent-space CCA cuts KV cache & prefill cost, followed by Zyphra’s non-linear EDA + 3-layer MLP MoE router (~760M active).',
-      statAt: () => '8.3B total · ~760M active/tok · Gemma-3 vocab',
+      statAt: i => (i % 5 === 4 ? 'CCA · residual scalar gate' : 'CCA · 3-layer MLP router'),
       highlights: [
         { idx: 8, title: 'Latent CCA', sub: 'compressed KV', side: -1, color: '#ff7aa8' },
         { idx: 28, title: 'ZAYA Router', sub: 'non-linear MoE', side: 1, color: '#b17aff' },
@@ -600,7 +600,7 @@ export const MODEL_CATALOG = Object.freeze([
       labelAt: () => 'Dense GQA (14Q / 2KV) + SwiGLU',
       bodyAt: () =>
         'Compact textbook transformer block: 14 query / 2 KV GQA heads (d=896, head_dim=64) with SwiGLU FFN and RoPE.',
-      statAt: () => '494M total · tied embed/LM head · 380 MB Q4',
+      statAt: () => '14Q / 2KV heads · d=896 · SwiGLU',
       highlights: [
         { idx: 6, title: 'Dense GQA', sub: '14Q / 2KV', side: -1, color: '#6ea8ff' },
         { idx: 17, title: '24L Uniform', sub: 'd=896', side: 1, color: '#a38bff' },
@@ -682,7 +682,7 @@ export const MODEL_CATALOG = Object.freeze([
       labelAt: i => (i % 6 === 5 ? 'GQA Block (+ CUA-S1 LoRA target)' : 'Dense GQA + SwiGLU Block'),
       bodyAt: () =>
         'Always-on Studio local-slm layer (2.73 GB Q4_K_M). Shared frozen backbone for CUA-S1-4B rank-16 text & vision-merger LoRAs.',
-      statAt: () => '4.2B · 248k vocab · Studio :11530 loopback',
+      statAt: () => 'Dense GQA · SwiGLU · shared backbone',
       highlights: [
         { idx: 10, title: 'Local SLM', sub: '2.73 GB', side: -1, color: '#53a8ff' },
         { idx: 26, title: 'CUA-S1 LoRA', sub: 'r=16 base', side: 1, color: '#ff9c59' },
@@ -768,7 +768,7 @@ export const MODEL_CATALOG = Object.freeze([
       labelAt: () => 'High-Width 27B Verifier Layer',
       bodyAt: () =>
         '4-bit MLX dense verifier block paired with mlx-dspark parallel speculative verification for lossless 4× Apple Silicon decode.',
-      statAt: () => '27B · ~16 GB UMA · lossless DSpark verification',
+      statAt: () => 'Dense GQA · SwiGLU · 4-bit verifier',
       highlights: [
         { idx: 8, title: '4-bit UMA', sub: '~16 GB', side: -1, color: '#7a7cff' },
         { idx: 23, title: 'DSpark Verify', sub: 'up to 4×', side: 1, color: '#ffd580' },

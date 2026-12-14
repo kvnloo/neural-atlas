@@ -482,3 +482,59 @@ export function organizeModels(models, { sort = 'family', tag = 'all', minReside
     return 0
   })
 }
+
+/**
+ * Mobile tape layout: authored `pos` is year-proportional, so the 22 nodes
+ * cluster (nearest gap 0.03). On narrow screens ticks, arcs, snap and taps all
+ * work in an evenly spaced "display" space instead; these helpers convert
+ * between the two with a monotone piecewise-linear map through every node.
+ */
+export function timelineDisplayPositions(nodes = TIMELINE_NODES) {
+  const sorted = [...nodes].sort((a, b) => a.pos - b.pos)
+  const n = sorted.length
+  return sorted.map((node, i) => ({ id: node.id, pos: node.pos, display: n > 1 ? i / (n - 1) : 0.5 }))
+}
+
+function mapThrough(value, xs, ys) {
+  const n = xs.length
+  if (n === 0) return value
+  if (n === 1) return ys[0]
+  if (value <= xs[0]) return ys[0]
+  if (value >= xs[n - 1]) return ys[n - 1]
+  let i = 1
+  while (i < n - 1 && value > xs[i]) i++
+  const span = xs[i] - xs[i - 1]
+  const t = span > 0 ? (value - xs[i - 1]) / span : 0
+  return ys[i - 1] + (ys[i] - ys[i - 1]) * t
+}
+
+export function authoredToDisplay(pos, nodes = TIMELINE_NODES) {
+  const t = timelineDisplayPositions(nodes)
+  return mapThrough(
+    pos,
+    t.map(r => r.pos),
+    t.map(r => r.display),
+  )
+}
+
+export function displayToAuthored(display, nodes = TIMELINE_NODES) {
+  const t = timelineDisplayPositions(nodes)
+  return mapThrough(
+    display,
+    t.map(r => r.display),
+    t.map(r => r.pos),
+  )
+}
+
+/** stickyTimelineSnap in display space; returns authored visualPos too. */
+export function stickyTimelineSnapDisplay(rawDisplay, visible, all = TIMELINE_NODES) {
+  const shown = visible.map(n => ({ ...n, pos: authoredToDisplay(n.pos, all) }))
+  const snap = stickyTimelineSnap(rawDisplay, shown)
+  const activeNode = snap.activeNode ? timelineNodeById(snap.activeNode.id) : null
+  return {
+    ...snap,
+    activeNode,
+    visualDisplay: snap.visualPos,
+    visualPos: displayToAuthored(snap.visualPos, all),
+  }
+}

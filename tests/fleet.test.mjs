@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import {
+  authoredToDisplay,
+  displayToAuthored,
+  stickyTimelineSnapDisplay,
+  TIMELINE_NODES as TL_ALL,
+} from '../src/fleet/timeline.js'
+import * as audit from './e2e/army/sweep-audit.mjs'
 import { decodeFleetBinary, buildSectorLayout } from '../src/fleet/data.js'
 import { MODEL_CATALOG, LM_FAMILIES, allNetworkModels, catalogById } from '../src/fleet/catalog.js'
 import {
@@ -930,4 +937,77 @@ test('minimal model organizer sorts by time/RAM/params/depth, filters by tech ta
   })
   assert.ok(shareTl.title.includes('1948'))
   assert.ok(shareTl.url.endsWith('#timeline/shannon-1948'))
+})
+
+test('mobile timeline display space is evenly spaced and round-trips authored pos', () => {
+  const sorted = [...TL_ALL].sort((a, b) => a.pos - b.pos)
+  const n = sorted.length
+  sorted.forEach((node, i) => {
+    assert.ok(Math.abs(authoredToDisplay(node.pos) - i / (n - 1)) < 1e-9)
+    assert.ok(Math.abs(displayToAuthored(i / (n - 1)) - node.pos) < 1e-9)
+  })
+  for (const p of [sorted[0].pos, 0.2, 0.5, 0.77, sorted[n - 1].pos]) {
+    assert.ok(Math.abs(displayToAuthored(authoredToDisplay(p)) - p) < 1e-9, 'round trip ' + p)
+  }
+  // monotone
+  let prev = -1
+  for (let p = 0; p <= 1; p += 0.01) {
+    const d = authoredToDisplay(p)
+    assert.ok(d >= prev)
+    prev = d
+  }
+  // tape gap >= 50px on 1200px
+  assert.ok(1200 / (n - 1) >= 50)
+  const snap = stickyTimelineSnapDisplay(authoredToDisplay(sorted[10].pos), filterTimelineNodes('all'))
+  assert.equal(snap.activeNode.id, sorted[10].id)
+})
+
+test('sweep-audit: colour, contrast, pixels, outcome, shift, repetition, overlap, recall', () => {
+  const white = audit.parseColor('rgb(255, 255, 255)')
+  const black = audit.parseColor('rgba(0,0,0,1)')
+  assert.ok(Math.abs(audit.contrastRatio(white, black) - 21) < 0.01)
+  assert.equal(audit.requiredContrast(14, 400), 4.5)
+  assert.equal(audit.requiredContrast(24, 400), 3)
+  assert.equal(audit.requiredContrast(19, 700), 3)
+  const mix = audit.compositeColor({ r: 255, g: 0, b: 0, a: 0.5 }, { r: 0, g: 0, b: 0, a: 1 })
+  assert.ok(Math.abs(mix.r - 127.5) < 0.01)
+  assert.equal(audit.hasPixelVariation(new Uint8Array(4 * 5000).fill(9)), false)
+  const noisy = new Uint8Array(4 * 5000).map((_, i) => (i * 37) % 251)
+  assert.equal(audit.hasPixelVariation(noisy), true)
+  assert.equal(audit.controlOutcome({ hash: '#a' }, { hash: '#a' }).ok, false)
+  assert.deepEqual(audit.controlOutcome({ hash: '#a' }, { hash: '#b' }).changed, ['hash'])
+  const mk = ys => ys.map(y => ({ rects: { head: { y } }, overlayH: 844, scrollH: 844 }))
+  assert.equal(audit.checkLayoutShift(mk([0, 0, 0.4]), { tolerance: 0.5 }).ok, true)
+  assert.equal(audit.checkLayoutShift(mk([0, 3]), { tolerance: 1 }).ok, false)
+  assert.equal(audit.checkLayoutShift([], {}).ok, false)
+  assert.equal(audit.checkGlobalRepetition(['Layer 3 · FooModel'], ['FooModel']).ok, false)
+  assert.equal(audit.checkGlobalRepetition(['Layer 3 · local'], ['FooModel']).ok, true)
+  assert.equal(
+    audit.checkTickOverlap([
+      { id: 'a', left: 0, right: 40 },
+      { id: 'b', left: 30, right: 70 },
+    ]).ok,
+    false,
+  )
+  assert.equal(
+    audit.checkTickOverlap([
+      { id: 'a', left: 0, right: 40 },
+      { id: 'b', left: 60, right: 90 },
+    ]).ok,
+    true,
+  )
+  const seeds = [{ seed: 's', detector: 'd', selector: '#x' }]
+  assert.equal(audit.canaryRecall(seeds, [{ seed: 's', detector: 'd', selector: '#x' }]).ok, true)
+  assert.equal(audit.canaryRecall(seeds, [{ seed: 's', detector: 'd', selector: '#y' }]).ok, false)
+  assert.equal(typeof audit.auditDOM, 'function')
+})
+
+test('catalog tip text does not repeat model identity or install lines', () => {
+  for (const m of MODEL_CATALOG.filter(x => x.id !== 'network')) {
+    const lines = [0, 1, 2, 3, 4, 5].flatMap(i => [m.statAt?.(i), m.bodyAt?.(i)].filter(Boolean))
+    for (const t of lines) {
+      assert.ok(!String(t).toLowerCase().includes(String(m.name).toLowerCase()), m.id + ' repeats name: ' + t)
+      if (m.tryCmd) assert.ok(!String(t).includes(m.tryCmd), m.id + ' repeats install')
+    }
+  }
 })

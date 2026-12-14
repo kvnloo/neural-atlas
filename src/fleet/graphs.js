@@ -280,10 +280,10 @@ export function makeVoltronModelGraph(fleetData, weights, { cartridge = -1, show
 
   const start = b.token('token', -11.3, mint, -0.05)
   start.explain = {
-    eyebrow: 'Voltron-1.3-mini',
+    eyebrow: 'Input',
     meta: '128,000 vocab',
     title: 'Input token',
-    body: 'Tokenized into Voltron-1.3-mini’s 128k LFM3 vocabulary shared with LFM3-Audio-2B.',
+    body: 'Each token ID is looked up as a 2,048-dim vector.',
     stat: '1 token ID → 2,048-dim stream',
   }
 
@@ -298,7 +298,7 @@ export function makeVoltronModelGraph(fleetData, weights, { cartridge = -1, show
       eyebrow: 'Model view',
       meta: short(v.embedStats.params) + ' weights',
       title: 'Token embedding',
-      body: 'Real strided BF16 crop from model.embed_tokens.weight [128,000 × 2,048] in voltron-1.3-mini-v3-bf16.',
+      body: 'Real strided BF16 crop from model.embed_tokens.weight [128,000 × 2,048].',
       stat: `RMS ${v.embedStats.rms} · max |w| ${v.embedStats.maxAbs}`,
       weights: v.embedStats.params,
     },
@@ -316,18 +316,18 @@ export function makeVoltronModelGraph(fleetData, weights, { cartridge = -1, show
       meta: short(v.headStats.params) + ' weights',
       title: 'LM head',
       body: 'Real strided BF16 crop from lm_head.weight [128,000 × 2,048]. Scores every next token.',
-      stat: `RMS ${v.headStats.rms} · 216,014 tok/s (v6e-4 B=2048)`,
+      stat: `RMS ${v.headStats.rms} · max |w| ${v.headStats.maxAbs}`,
       weights: v.headStats.params,
     },
   })
 
   const end = b.token('next', 11.3, gold, 1.05)
   end.explain = {
-    eyebrow: 'Voltron-1.3-mini',
-    meta: 'Exact BF16 · e764b6c2',
+    eyebrow: 'Readout',
+    meta: 'After layer 24',
     title: 'Next token readout',
-    body: 'Greedy / sampled next token emitted after all 24 hybrid layers (mean KL 0.000375 across TPU/MLX).',
-    stat: '317.7 tok/s B=1 · 6,146 tok/s B=64 (M5 MLX)',
+    body: 'The next token is sampled from the LM head scores.',
+    stat: 'Greedy or sampled · 2,048-dim in',
   }
 
   const layers = []
@@ -828,7 +828,7 @@ export function makeInklingModelGraph(
           ? '@pranavkarra · Halo BF16 LoRA (5.09×)'
           : isRco
             ? 'ISTA-DASLab · GSQ-RCO (BF16 Embed)'
-            : 'Inkling-2-Mini · 26.4B MoE (5.4B active)',
+            : 'Input embedding',
       meta: isHalo ? '240 LoRA params · 1× B200' : isRco ? '0.93 GB BF16 on disk' : 'hidden = 2,304',
       title: isHalo
         ? 'UltraChat SFT Stream (1K–32K · Seed 42)'
@@ -841,12 +841,12 @@ export function makeInklingModelGraph(
           ? 'Paired Triton forward + FlashAttention-4 backward kernels with split-block BF16 experts push LoRA training from 3,139 to 15,990 tok/s (5.0944× geomean across 9 workloads; 32K fits at 14,671 tok/s).'
           : isRco
             ? 'Kept at exact 16-bit BF16 on disk (0.93 GB) because llama.cpp keeps embeddings off GPU VRAM.'
-            : 'Maps input tokens into Inkling-2-Mini’s 2,304-dim residual stream before the 6-layer prelude.',
+            : 'Maps input tokens into the 2,304-dim residual stream before the 6-layer prelude.',
       stat: isTrellis
         ? `${tierRamLabel} GPU RAM · 95.7% macro BF16`
         : isHalo
           ? '5.09× BF16 on 1× B200 · 7/7 Halo checks'
-          : '26.4B total / 5.4B active across 48 visits',
+          : 'Shared 2,304-dim stream · 48 visits',
     },
   })
   const output = b.plate('output', 8.55, 0, 0, 4.45, 2.45, isHalo ? '#ff7c3a' : gold, {
@@ -861,7 +861,7 @@ export function makeInklingModelGraph(
         ? '@shinboson · LookAtMyQuant'
         : isHalo
           ? '@pranavkarra · Halo opt-inkling'
-          : 'Inkling-2-Mini · 26.4B MoE',
+          : 'Output head',
       meta: isHalo ? '3,139 → 15,990 tok/s' : '48 visits / 24 blocks',
       title: isHalo ? 'BF16 Loss & Gradient Parity' : 'LM head',
       body: isTrellis
@@ -981,7 +981,7 @@ export function makeInklingModelGraph(
               : isGlobal
                 ? 'Global Attn'
                 : 'Sliding w=1024',
-        title: `Inkling-2-Mini · ${phaseLabel}`,
+        title: phaseLabel,
         body: isTrellis
           ? 'Conditional expansion adds a 2-bit residual onto high-weight active experts (router weight > 0.8836, ~4 of 8), while cache presets (0.6gb → all) trade GPU RAM for NVMe/RAM streaming with identical logits.'
           : isHalo
@@ -997,7 +997,7 @@ export function makeInklingModelGraph(
             ? '@pranavkarra · 5.0944× BF16 · 15,990 tok/s B200'
             : isRco
               ? 'ISTA-DASLab · 98.33% AIME25 · 86.20% GPQA-D'
-              : '26.4B MoE / 5.4B active · 40 sliding + 8 global visits',
+              : '40 sliding + 8 global visits',
       },
     })
     layers.push(face)
@@ -1204,7 +1204,7 @@ export function makeInklingLayerGraph(fleetData, weights, layerNum = 1, { unroll
       body: isGlobal
         ? 'Full-sequence 24Q/8KV global attention checkpoint (with attention sinks & log-scaling) syncing long-range reasoning across loop passes.'
         : 'Bounded 1,024-token sliding window (24Q/8KV) plus learned attention sinks keeping KV RAM tight across 48 unrolled visits.',
-      stat: '40 sliding + 8 global visits · 24Q / 8KV × 128',
+      stat: '24Q / 8KV × 128 heads',
     },
   })
 
@@ -1237,7 +1237,7 @@ export function makeInklingLayerGraph(fleetData, weights, layerNum = 1, { unroll
       meta: isCore ? '128 exp · top-8 · ×3 passes' : '128 exp · top-8 · boundary',
       title: 'MLP Norm + ShortConv + 128-Expert Router',
       body: 'Applies mlp_norm and mlp_sconv (k=4), then routes each token to top-8 of 128 experts (route_scale=8.0) — reused 3× in the looped core.',
-      stat: '26.4B total / 5.4B active across 48 visits',
+      stat: 'Top-8 of 128 experts per visit',
     },
   })
   b.bundle(outProj, moeRouter, 88, { alpha: 0.28, cross: 0.48 })
@@ -1344,11 +1344,11 @@ export function makeFamilyModelGraph(spec, weights) {
 
   const start = b.token('token', startX, a.colA, -0.05)
   start.explain = {
-    eyebrow: spec.familyLabel,
-    meta: spec.badge,
-    title: `${spec.name} · ${a.inLabel || 'Input'}`,
-    body: spec.whySpecial,
-    stat: spec.headline,
+    eyebrow: 'Input',
+    meta: `d = ${a.dim}`,
+    title: a.inLabel || 'Input',
+    body: `Each input unit becomes a ${a.dim.toLocaleString('en-US')}-dim vector.`,
+    stat: `d = ${a.dim}`,
   }
 
   const embed = b.plate('embed', embedX, 0, 0, isTiny ? 3.8 : 4.55, isTiny ? 2.15 : 2.5, a.colA, {
@@ -1359,11 +1359,11 @@ export function makeFamilyModelGraph(spec, weights) {
     cover: true,
     weights: weights?.derivedCrop((a.seed % 17) + 1, 48, 24),
     explain: {
-      eyebrow: `${spec.familyLabel} · Entry`,
-      meta: `d = ${a.dim}`,
+      eyebrow: 'Model view',
+      meta: 'Config schematic',
       title: a.embedTitle || 'Embedding',
-      body: spec.howItWorks,
-      stat: `${N} layers · ${spec.name}`,
+      body: 'Looks up the vector for each input unit before layer 01.',
+      stat: `Derived crop · d = ${a.dim}`,
     },
   })
 
@@ -1375,21 +1375,21 @@ export function makeFamilyModelGraph(spec, weights) {
     cover: true,
     weights: weights?.derivedCrop((a.seed % 19) + 2, 48, 24),
     explain: {
-      eyebrow: `${spec.familyLabel} · Readout`,
-      meta: spec.status,
+      eyebrow: 'Model view',
+      meta: 'Config schematic',
       title: a.outTitle || 'LM head',
-      body: spec.whySpecial,
-      stat: `Try locally: ${spec.tryCmd}`,
+      body: 'Scores every candidate output from the final hidden state.',
+      stat: `Derived crop · d = ${a.dim}`,
     },
   })
 
   const end = b.token('next', endX, gold, 1.05)
   end.explain = {
-    eyebrow: spec.familyLabel,
-    meta: spec.name,
+    eyebrow: 'Readout',
+    meta: `d = ${a.dim}`,
     title: a.outLabel || 'Next token',
-    body: spec.howItWorks,
-    stat: spec.badge,
+    body: 'The chosen output feeds back in for the next step.',
+    stat: 'After final layer',
   }
 
   const layers = []
@@ -1413,8 +1413,9 @@ export function makeFamilyModelGraph(spec, weights) {
       kind,
       weights: weights?.derivedCrop((a.seed % 11) + i + 5, N > 28 ? 36 : 48, N > 28 ? 18 : 24),
       explain: {
-        eyebrow: `${spec.familyLabel} · Layer ${two(i + 1)} / ${N}`,
-        meta: spec.name,
+        eyebrow: `Layer ${two(i + 1)} / ${N}`,
+        meta:
+          kind === 'moe' ? 'Sparse MoE' : kind === 'full' || kind === 'option' ? 'Key layer' : 'Dense block',
         title: a.labelAt(i),
         body: a.bodyAt(i),
         stat: a.statAt(i),
@@ -1457,7 +1458,7 @@ export function makeFamilyModelGraph(spec, weights) {
 
   b.label(start, a.inLabel || 'Input', '', -1, { token: 'input', length: 40 })
   b.label(embed, a.embedTitle || 'Embedding', '', 1, { length: 38 })
-  b.label(layers[Math.floor(N / 2)], spec.familyLabel, `× ${N}`, 1, {
+  b.label(layers[Math.floor(N / 2)], 'Layer stack', `× ${N}`, 1, {
     length: 44,
     color: a.colB,
     id: 'stack',
@@ -1499,7 +1500,7 @@ export function makeFamilyLayerGraph(spec, weights, layerNum = 1) {
   const kind = a.kindAt(i)
   const b = makeBuilder((a.seed || 6400) + layerNum * 31)
   const crop = k => weights?.derivedCrop(((a.seed || 7) + i * 5 + k) % 24, 24, 16)
-  const eyebrow = `${spec.name} · Layer ${two(layerNum)} / ${total}`
+  const eyebrow = `Layer ${two(layerNum)} / ${total}`
   const isCua = spec.id === 'cua-s1'
   const isZaya = spec.id === 'zaya'
   const isMoe = kind === 'moe' || isZaya
@@ -1615,7 +1616,7 @@ export function makeFamilyLayerGraph(spec, weights, layerNum = 1) {
         meta: 'Config schematic · exact shapes',
         title: ms.title,
         body: ms.note,
-        stat: `d = ${a.dim} · ${spec.familyLabel}`,
+        stat: `d = ${a.dim} · exact shapes`,
       },
     })
     b.bundle(inNorm, p, 48, { spread: 0.22, alpha: 0.26 })
@@ -1658,7 +1659,7 @@ export function makeFamilyLayerGraph(spec, weights, layerNum = 1) {
       body: isZaya
         ? 'Lifts CCA attention readout back to d=2,048 with learnable residual scaling.'
         : `Combines attention heads back into the ${a.dim.toLocaleString('en-US')}-dim residual stream.`,
-      stat: spec.badge,
+      stat: `[${a.dim} × ${a.dim}] · residual add`,
     },
   })
   b.bundle(mixer, outProj, 108, { cross: 0.28, alpha: 0.22 })
@@ -1698,7 +1699,7 @@ export function makeFamilyLayerGraph(spec, weights, layerNum = 1) {
       body: isMoe
         ? 'Active routed SwiGLU experts selected for this token.'
         : 'SiLU-gated expansion layer inside the feed-forward block.',
-      stat: spec.headline,
+      stat: `SiLU gate · d = ${a.dim}`,
     },
   })
   const w3 = b.plate('ffn-w3', 4.95, -1.55, -0.22, 2.35, 2.1, pink, {
@@ -1713,7 +1714,7 @@ export function makeFamilyLayerGraph(spec, weights, layerNum = 1) {
       body: isMoe
         ? 'Parallel up-projection inside the active sparse experts.'
         : 'Elementwise multiplier paired with SiLU(w1).',
-      stat: `Config schematic · d = ${a.dim}`,
+      stat: `Elementwise product · d = ${a.dim}`,
     },
   })
   const w2 = b.plate('ffn-w2', 7.65, 0, 0, 4.7, 2.05, amber, {
@@ -1726,7 +1727,7 @@ export function makeFamilyLayerGraph(spec, weights, layerNum = 1) {
       meta: isMoe ? 'Weighted Expert Sum' : 'SwiGLU Down (w2)',
       title: isMoe ? 'Expert Down & Merge (w2)' : 'FFN Down projection (w2)',
       body: `Contracts expanded hidden features back to ${a.dim.toLocaleString('en-US')} dimensions.`,
-      stat: `Try locally: ${spec.tryCmd}`,
+      stat: `Projects back to d = ${a.dim}`,
     },
   })
   const collect = b.plate('collect', 10.3, 0, 0, 4.65, 1.85, gold, {

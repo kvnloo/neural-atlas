@@ -252,7 +252,7 @@ export function layerHeaderInfo({
         color: comp.color,
         title: `L${two(selectedLayer)} · ${comp.title}`,
         sub: `${comp.shapeText} · ${comp.paramsText} · ${comp.provenance}`,
-        status: `${cat.name} · Component ${comp.index + 1}/${comp.total}`,
+        status: `Component ${comp.index + 1}/${comp.total}`,
       }
     }
   }
@@ -314,7 +314,7 @@ export function layerHeaderInfo({
       color: sparse(l) ? '#b17aff' : '#53a8ff',
       title: `Layer ${two(l)} / ${N} · ${layerName(l)}`,
       sub: pass ? `Token "${clean(pass.text)}" · ID ${pass.id} · 256 experts` : '40L Sparse MoE Reference',
-      status: pass ? `"${clean(pass.text)}" · Qwen4 trace` : 'Qwen4 recorded trace',
+      status: pass ? `"${clean(pass.text)}" · recorded trace` : 'Recorded trace',
     }
   }
   if (activeModel === 'inkling') {
@@ -348,7 +348,7 @@ export function layerHeaderInfo({
           ? tierObj
             ? `${tierObj.label} · ${tierObj.m5TokS} M5 · ${tierObj.macro} BF16`
             : bt.deltaPill
-          : `${isGlobal ? 'Global Attn' : 'Sliding w=1024 + Sink'} · 26.4B MoE (5.4B active)`,
+          : `${isGlobal ? 'Global Attn' : 'Sliding w=1024 + Sink'}`,
       status:
         bt && bt.modelId === 'inkling'
           ? `◆ ${bt.creator} · ${bt.fx?.badge || bt.deltaPill}`
@@ -361,11 +361,9 @@ export function layerHeaderInfo({
   return {
     color: bt && bt.modelId === activeModel ? '#ffd580' : cat.familyColor,
     title: `Layer ${two(l)} / ${a.layers} · ${a.labelAt(l - 1)}`,
-    sub: `${cat.familyLabel} · d=${a.dim} · ${cat.badge}`,
+    sub: `d=${a.dim} · ${a.kindAt(l - 1) === 'moe' ? 'sparse MoE' : 'dense block'}`,
     status:
-      bt && bt.modelId === activeModel
-        ? `◆ ${bt.creator} · ${bt.fx?.badge || bt.title}`
-        : cat.statusPill || cat.badge,
+      bt && bt.modelId === activeModel ? `◆ ${bt.creator} · ${bt.fx?.badge || bt.title}` : 'Config schematic',
   }
 }
 
@@ -1032,7 +1030,7 @@ export function familyModelInspector({
         ? activeBt.metrics.map(m => ({ k: m.k, v: m.v, sub: m.sub || '', pct: m.pct }))
         : exp?.metrics || []
     return `<div class="deck-card span-2">
-        <div class="ins-line"><span class="eyebrow">${esc(spec.familyLabel)} · Verified Records</span><span class="deck-prov schematic">${esc(spec.status)}</span></div>
+        <div class="ins-line"><span class="eyebrow">Verified records</span><span class="deck-prov schematic">${esc(spec.status)}</span></div>
         <div class="trace-beat-title">${esc(exp?.headline || spec.headline)}</div>
         <p class="trace-beat-body">${esc(exp?.summary || spec.whySpecial)}</p>
         <div class="exp-metric-list">
@@ -1070,7 +1068,7 @@ export function familyModelInspector({
 
   if (tab === 'try') {
     return `<div class="deck-card span-2">
-        <div class="ins-line"><span class="eyebrow">Play with ${esc(spec.name)}</span><span class="note">${esc(spec.familyLabel)}</span></div>
+        <div class="ins-line"><span class="eyebrow">Play with it</span><span class="note">Local run</span></div>
         <div class="trace-beat-title">${esc(spec.headline)}</div>
         <p class="trace-beat-body">${esc(spec.whySpecial)}</p>
         <div style="margin-top:10px">${repoButtonsHtml(spec.repos, spec.tryCmd)}</div>
@@ -1204,7 +1202,7 @@ export function familyModelInspector({
 
   return `<div class="deck-card">
       <div class="ins-line">
-        <span class="eyebrow">${esc(spec.familyLabel)} · L${two(lNum)}/${a.layers}</span>
+        <span class="eyebrow">Layer stack · L${two(lNum)}/${a.layers}</span>
         <span class="deck-prov schematic">Config schematic · exact shapes</span>
       </div>
       <div class="trace-beat-title">${esc(curLabel)}</div>
@@ -1242,7 +1240,7 @@ export function familyModelInspector({
       </div>
     </div>
     <div class="deck-card">
-      <div class="ins-line"><span class="eyebrow">${esc(spec.name)} Overview</span><span class="note">${esc(spec.status)}</span></div>
+      <div class="ins-line"><span class="eyebrow">Overview</span><span class="note">${esc(spec.status)}</span></div>
       <p class="trace-beat-body">${esc(spec.whySpecial)}</p>
       <div class="vector-preview" style="margin-top:8px">
         <span class="ins-line"><span class="ins-title">Illustrative layer texture</span><span class="mini-link">d = ${a.dim}</span></span>
