@@ -50,7 +50,7 @@ Selectors are real; owners are the module that writes the text.
 | `#player`, `#trace-player`, `#trace-restart`, `#trace-play`, `#trace-t`, `#trace-scrub`, `#trace-legend`, `#sentence`, `#token-count`, `#token-unit`, `#elapsed`, `#marks`, `#knob`, `#scrub`, `#speed`, `#unit`, `#unit-name`, `#now`, `#now-dot`, `#now-text`, `#recording-label` | main.js + panels.js `traceInspector` | While trace plays | trace | Dynamic-Trace |
 | `#inspector` | panels.js | Per selection | all | inspector host |
 | `#timeline-overlay` | main.js `renderTimelineOverlay` | Open / closed | timeline | Timeline |
-| `#popover`, `#modal` | menus.js, main.js | Open / closed | all | popover, dialog |
+| `#popover-backdrop`, `#popover`, `#modal` | menus.js, main.js | Open / closed (focus blur modal for models) | all | backdrop, dialog/popover, dialog |
 | `#announce` | main.js | Screen-reader live region | all | Dynamic (visually hidden) |
 
 ## src/main.js — runtime surfaces
@@ -69,7 +69,7 @@ Selectors are real; owners are the module that writes the text.
 
 | Surface | Selector | Lifecycle | Scope |
 | --- | --- | --- | --- |
-| Model picker | `#popover` + `[data-popup=models]` | Open; sort `[data-picker-sort]` (time, RAM, params, depth, family), RAM tiers `[data-picker-tier]`, tags `[data-picker-tag]`, `[data-open-timeline]` | Action; rows are Global identity for **other** models only |
+| Model picker | `#popover-backdrop` + `#popover.is-models` + `[data-popup=models]` | Focus modal (`role=dialog aria-modal=true`, `#app` inert); centered ≥ 900 px, bottom-anchored thumb sheet ≤ 899 px; `.pop-list` in center; bottom `.pop-dock` holds sort `[data-picker-sort]`, RAM tiers `[data-ram-tier]`, architecture tags `[data-picker-tag]`, `[data-open-timeline]`, and `[data-close-popover]` | Action; rows are Global identity for **other** models only |
 | Layers menu | `[data-popup=layers]` | Open | Action |
 | LoRA / examples menus | `[data-popup=lora]`, `[data-popup=examples]` | Open | Action |
 

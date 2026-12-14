@@ -200,6 +200,8 @@ h4 {
   gap: 11px;
   font: 650 21px var(--head);
   letter-spacing: -0.047em;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .brand svg {
   filter: drop-shadow(0 0 11px #51eee222);
@@ -1062,7 +1064,7 @@ h1 {
   border: 1px solid #344052;
   background: #121925;
   box-shadow: 0 16px 45px #0009;
-  z-index: 12;
+  z-index: 32;
 }
 .popover .eyebrow {
   display: block;

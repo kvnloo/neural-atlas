@@ -264,9 +264,44 @@ try {
   assert.ok((await page.locator('.crown-spotlight').innerText()).includes('LookAtMyQuant'))
   await page.screenshot({ path: `${outDir}/04e-leaderboard-1gb-crown-1440.png` })
 
-  // Test RAM-tier Pareto Crown, Sort/Tag Organizer, and Maximize Sticky Timeline inside #model-picker!
+  // Test RAM-tier Pareto Crown, Sort/Tag Organizer, Focus-Blur Modal & Bottom Dock inside #model-picker!
   await page.locator('#model-picker').click()
-  await page.waitForTimeout(160)
+  await page.waitForTimeout(200)
+  assert.equal(await page.locator('#popover-backdrop').isVisible(), true, 'Focus blur backdrop must appear')
+  assert.equal(
+    await page.evaluate(
+      () =>
+        document.body.classList.contains('has-model-focus') &&
+        document.querySelector('#app').inert === true &&
+        document.querySelector('#popover').getAttribute('aria-modal') === 'true',
+    ),
+    true,
+    'Model picker must engage modal focus isolation',
+  )
+  const desktopDockCheck = await page.evaluate(() => {
+    const list = document.querySelector('#popover .pop-list').getBoundingClientRect()
+    const dock = document.querySelector('#popover .pop-dock').getBoundingClientRect()
+    const cta = document.querySelector('#popover .pop-timeline-cta')
+    return {
+      listBottom: list.bottom,
+      dockTop: dock.top,
+      topCloseVis: getComputedStyle(document.querySelector('#popover .pop-close-top')).display !== 'none',
+      dockCloseVis: getComputedStyle(document.querySelector('#popover .pop-close-dock')).display !== 'none',
+      grabVis: getComputedStyle(document.querySelector('#popover .pop-grab')).display !== 'none',
+      ctaOverflow: cta.scrollWidth - cta.clientWidth,
+    }
+  })
+  assert.ok(
+    desktopDockCheck.dockTop >= desktopDockCheck.listBottom - 2,
+    `Expected bottom-docked controls below list, got dockTop=${desktopDockCheck.dockTop} listBottom=${desktopDockCheck.listBottom}`,
+  )
+  assert.equal(desktopDockCheck.topCloseVis, true, 'Desktop modal must show top close button')
+  assert.equal(desktopDockCheck.dockCloseVis, false, 'Desktop modal must hide mobile dock close button')
+  assert.equal(desktopDockCheck.grabVis, false, 'Desktop modal must hide mobile drag grabber')
+  assert.ok(
+    desktopDockCheck.ctaOverflow <= 1,
+    `Desktop timeline CTA overflowed by ${desktopDockCheck.ctaOverflow}px`,
+  )
   assert.equal(await page.locator('#popover .pop-tier-btn[data-ram-tier="1gb"].active').count(), 1)
   assert.ok(
     (await page.locator('#popover button[data-val="inkling"]').innerText()).includes('◆'),
@@ -291,6 +326,8 @@ try {
   // Click Maximize Timeline button -> verify interactive sticky X-axis timeline (1900 -> Dec 2026)
   await page.locator('#popover [data-open-timeline]').click()
   await page.waitForTimeout(260)
+  assert.equal(await page.locator('#popover-backdrop').isHidden(), true)
+  assert.equal(await page.evaluate(() => document.querySelector('#app').inert), false)
   assert.equal(await page.locator('#timeline-overlay').isVisible(), true)
   assert.equal(await page.locator('.tl-tick').count(), 29)
   // Click 2017 Transformer major landmark & verify SVG parent/child arcs + hard stick state
@@ -546,6 +583,77 @@ try {
     'peek',
     'Mobile touch swipe DOWN inside #sheet-body must fold half -> peek',
   )
+  // Verify mobile brand stays single-line even with live visitor pill shown
+  await touchPage.evaluate(() => {
+    const vp = document.querySelector('#visitor-pill')
+    const vc = document.querySelector('#visitor-count')
+    if (vp && vc) {
+      vc.textContent = '98'
+      vp.hidden = false
+    }
+  })
+  await touchPage.waitForTimeout(120)
+  const brandBox = await touchPage.locator('.brand span').boundingBox()
+  assert.ok(
+    brandBox.height <= 30,
+    `Expected single-line Neural Atlas brand on 390px phone, got height=${brandBox.height}px`,
+  )
+  await touchPage.screenshot({ path: `${outDir}/09b-mobile-nav-single-line-390.png` })
+
+  // Verify mobile focus-blur model picker anchors to bottom thumb zone & dismisses on backdrop tap
+  await touchPage.locator('#model-picker').click()
+  await touchPage.waitForTimeout(260)
+  const mobilePickerGeom = await touchPage.evaluate(() => {
+    const pop = document.querySelector('#popover').getBoundingClientRect()
+    const list = document.querySelector('#popover .pop-list').getBoundingClientRect()
+    const dock = document.querySelector('#popover .pop-dock').getBoundingClientRect()
+    const closeDock = document.querySelector('#popover .pop-close-dock').getBoundingClientRect()
+    const cta = document.querySelector('#popover .pop-timeline-cta')
+    return {
+      popTop: pop.top,
+      popBottom: pop.bottom,
+      listBottom: list.bottom,
+      dockTop: dock.top,
+      dockBottom: dock.bottom,
+      closeH: closeDock.height,
+      topCloseVis: getComputedStyle(document.querySelector('#popover .pop-close-top')).display !== 'none',
+      ctaOverflow: cta.scrollWidth - cta.clientWidth,
+      backdropVisible: !document.querySelector('#popover-backdrop').hidden,
+      hasFocus: document.body.classList.contains('has-model-focus'),
+    }
+  })
+  assert.equal(mobilePickerGeom.backdropVisible, true, 'Mobile backdrop must be visible')
+  assert.equal(mobilePickerGeom.hasFocus, true, 'Mobile focus class must be active')
+  assert.equal(mobilePickerGeom.topCloseVis, false, 'Mobile sheet must hide top-corner close button')
+  assert.ok(
+    mobilePickerGeom.popTop >= 90,
+    `Expected blurred backdrop headroom at top, got top=${mobilePickerGeom.popTop}`,
+  )
+  assert.ok(
+    mobilePickerGeom.popBottom >= 825,
+    `Expected bottom-anchored sheet, got bottom=${mobilePickerGeom.popBottom}`,
+  )
+  assert.ok(
+    mobilePickerGeom.dockTop >= mobilePickerGeom.listBottom - 2,
+    'Controls dock must sit below model list',
+  )
+  assert.ok(
+    mobilePickerGeom.closeH >= 44,
+    `Expected >=44px mobile close button, got ${mobilePickerGeom.closeH}`,
+  )
+  assert.ok(
+    mobilePickerGeom.ctaOverflow <= 1,
+    `Mobile timeline CTA overflowed by ${mobilePickerGeom.ctaOverflow}px`,
+  )
+  await touchPage.screenshot({ path: `${outDir}/09c-mobile-picker-focus-390.png` })
+  await touchPage.mouse.click(195, 22)
+  await touchPage.waitForTimeout(220)
+  assert.equal(
+    await touchPage.locator('#popover').isHidden(),
+    true,
+    'Tapping blurred backdrop must close picker',
+  )
+  assert.equal(await touchPage.evaluate(() => document.body.classList.contains('has-model-focus')), false)
   await touchCtx.close()
 
   // 10. Live loopback bridge E2E (same-origin http://127.0.0.1:4185/)

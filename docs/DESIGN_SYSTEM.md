@@ -40,7 +40,9 @@ Mixer accents (attention / MoE / SSM / conv / norm) are defined per graph in `gr
 - **One structural surface** per view. Inside it use hairlines and spacing, not nested boxed cards.
 - **Containment.** Scrolling or animated regions use `contain: layout paint` (`.timeline-overlay`, `.tl-shell`, `.tl-stage`).
 - **Fixed budgets.** The timeline is `position: fixed; inset: 0; height: 100dvh; overflow: hidden` with `grid-template-rows: auto minmax(0, 1fr) auto`: a 48 px header row, a card that scrolls internally only on tiny screens, and a fixed bottom rail. Header, rail and overlay heights never change while scrubbing.
-- **Safe thumb zone.** The rail and Prev / Next sit at the bottom with `env(safe-area-inset-bottom)` padding.
+- **Safe thumb zone.** The timeline rail and Prev / Next, plus the model picker's Sort / RAM / Architecture Tag filters, Research Timeline CTA, and mobile Close button, sit docked at the bottom with `env(safe-area-inset-bottom)` padding.
+- **Focus isolation (Model Picker).** Opening `#popover.is-models` displays a full-screen frosted dark blur backdrop (`#popover-backdrop`, `z-index: 38`), hides competing page chrome (`.navbar`, `.stage-top`, `.stage-foot`, `#sheet`) while leaving the 3D scene softly blurred behind the scrim, marks `#app` `inert` + `aria-hidden="true"`, and traps keyboard focus inside the `role="dialog" aria-modal="true"` picker (`z-index: 40`). Centered spotlight modal at ≥ 900 px; bottom-anchored swipe-to-dismiss focus sheet at ≤ 899 px.
+- **Mobile header stability.** `.brand` stays single-line (`white-space: nowrap; flex-shrink: 0`) on narrow viewports so `Neural Atlas` never wraps onto two lines beside the visitor pill and tool icons.
 - **Targets.** Every control has a 44 × 44 px hit area (`--hit`). Visually smaller icon buttons (`button.square`, `.deck-snap-btn`) expand their hit area with a centred `::after` under `(pointer: coarse), (max-width: 899px)`; layout is unchanged.
 - **Active rails** (`.tl-rail`, scrubbers) use `touch-action: none` so a horizontal drag is never taken by the browser.
 
