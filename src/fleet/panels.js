@@ -360,14 +360,15 @@ export function layerHeaderInfo({
   const cat = catalogById(activeModel)
   const a = cat.archSpec
   const l = Math.max(1, Math.min(a.layers, selectedLayer || 1))
+  const btMatch = bt && bt.modelId === activeModel
   return {
-    color: bt && bt.modelId === activeModel ? '#ffd580' : cat.familyColor,
-    title: `Layer ${two(l)} / ${a.layers} · ${a.labelAt(l - 1)}`,
-    sub: `${cat.familyLabel} · d=${a.dim} · ${cat.badge}`,
-    status:
-      bt && bt.modelId === activeModel
-        ? `◆ ${bt.creator} · ${bt.fx?.badge || bt.title}`
-        : cat.statusPill || cat.badge,
+    color: btMatch ? (bt.slug === 'muse-glimmer-halo-bf16' ? amber : '#ffd580') : cat.familyColor,
+    title:
+      btMatch && view === 'model'
+        ? `${bt.creator} · ${bt.title}`
+        : `Layer ${two(l)} / ${a.layers} · ${a.labelAt(l - 1)}`,
+    sub: btMatch && view === 'model' ? bt.deltaPill : `${cat.familyLabel} · d=${a.dim} · ${cat.badge}`,
+    status: btMatch ? `◆ ${bt.creator} · ${bt.fx?.badge || bt.title}` : cat.statusPill || cat.badge,
   }
 }
 
@@ -1029,14 +1030,15 @@ export function familyModelInspector({
     const exp = spec.experiments
     const bts = breakthroughsForModel(spec.id)
     const activeBt = activeBreakthrough ? breakthroughBySlug(activeBreakthrough) : null
+    const btFocused = activeBt && activeBt.modelId === spec.id
     const extraMetrics =
-      activeBt && activeBt.modelId === spec.id && activeBt.metrics?.length
+      btFocused && activeBt.metrics?.length
         ? activeBt.metrics.map(m => ({ k: m.k, v: m.v, sub: m.sub || '', pct: m.pct }))
         : exp?.metrics || []
     return `<div class="deck-card span-2">
-        <div class="ins-line"><span class="eyebrow">${esc(spec.familyLabel)} · Verified Records</span><span class="deck-prov schematic">${esc(spec.status)}</span></div>
-        <div class="trace-beat-title">${esc(exp?.headline || spec.headline)}</div>
-        <p class="trace-beat-body">${esc(exp?.summary || spec.whySpecial)}</p>
+        <div class="ins-line"><span class="eyebrow">${esc(btFocused ? `${activeBt.creator} · ${activeBt.title}` : `${spec.familyLabel} · Verified Records`)}</span><span class="deck-prov schematic">${esc(btFocused ? activeBt.provenance : spec.status)}</span></div>
+        <div class="trace-beat-title">${esc(btFocused ? activeBt.deltaPill : exp?.headline || spec.headline)}</div>
+        <p class="trace-beat-body">${esc(btFocused ? activeBt.harness : exp?.summary || spec.whySpecial)}</p>
         <div class="exp-metric-list">
           ${extraMetrics
             .map(

@@ -40,6 +40,12 @@ export const LM_FAMILIES = Object.freeze([
     blurb: 'Dense 0.5B–27B local lanes up to 40L 256-expert sparse MoE',
   },
   {
+    id: 'meta',
+    name: 'Meta · Muse Glimmer',
+    color: '#4a9eff',
+    blurb: '52L sliding-window RoPE + full NoPE ultra-GQA (32Q/2KV, 202k vocab) multimodal decoders',
+  },
+  {
     id: 'fleet',
     name: 'Zer0 · SLM Network',
     color: '#46f5de',
@@ -814,13 +820,112 @@ export const MODEL_CATALOG = Object.freeze([
     ],
   },
   {
+    id: 'muse-glimmer-30b',
+    netId: 'muse-glimmer-30b',
+    family: 'meta',
+    familyLabel: 'Meta · Muse Glimmer',
+    familyColor: '#4a9eff',
+    name: 'Muse-Glimmer-30B',
+    badge: '30B · 52L Sliding/NoPE',
+    status: 'ACTIVE',
+    paramsB: 30.0,
+    sizeGb: 17.5,
+    year: 2026.9,
+    yearLabel: 'Dec 2026',
+    complexity: 52,
+    tags: ['lora', 'quant'],
+    statsHtml:
+      '<span><b>30B</b> dense · <b>52</b> layers</span><i></i><span><b>39</b> Sliding (w=2048 RoPE)</span><i></i><span><b>13</b> Full (NoPE)</span><i></i><span><b>32Q/2KV</b> · <b>202k</b> vocab</span>',
+    orbs: ['prompt', '202k head'],
+    headline: '52-layer 39:13 Sliding-RoPE / Full-NoPE ultra-GQA decoder with 2.034× BF16 Halo LoRA SFT',
+    whySpecial:
+      'Meta’s 30B multimodal decoder pairs 39 sliding-window (w=2048, RoPE θ=500k) layers with 13 periodic full-attention NoPE layers, 32Q/2KV ultra-GQA, 4× (1+w) RMSNorms, per-head QK-Norm, and a sigmoid attention output gate. @clasher11102 pushed pure BF16 LoRA SFT to 7,689 tok/s (2.034×) on 1× B200.',
+    howItWorks:
+      'Every 4th layer (L04, L08, …, L52) switches from sliding RoPE to full NoPE attention. Open Records to toggle @clasher11102’s Halo BF16 52-layer knapsack + Triton Philox LoRA lens, or click any of the 52 layers to inspect its 4-norm + sigmoid-gate + 19,968 SwiGLU internals.',
+    tryCmd: 'git clone -b opt-meta-submission https://github.com/Arshgill01/halo',
+    statusPill: '2.03× Halo BF16 · 52L (32Q/2KV)',
+    experiments: {
+      headline: 'White Circle Halo opt-meta · Pure BF16 LoRA SFT (1× B200)',
+      summary:
+        'meta-models/Muse-Glimmer-30B (52L, d=6,656, 19,968 SwiGLU, 202,048 vocab) optimized by @clasher11102 in 2 new files + 4-line hook with zero quantization: 2.034× geomean speedup across all 11 B200 sweep points (7/7 correctness checks).',
+      metrics: [
+        {
+          k: 'Geomean Speedup (11 sweep pts)',
+          v: '2.034× (3,781 → 7,689 tok/s)',
+          sub: '1× B200 · 100% pure BF16 · 1.64×–3.54× across 3 repeats',
+          pct: 94,
+        },
+        {
+          k: '1K × 1 Step Time (52L Live)',
+          v: '550 → 155 ms (3.54×)',
+          sub: '+6.8 GiB allocated · frees >110 GiB idle B200 HBM',
+          pct: 96,
+        },
+        {
+          k: 'Triton Philox Dropout Wall Fix',
+          v: '−168 KiB/tok/layer saved',
+          sub: '7-round Philox regen in backward + 52L knapsack + CUDA graph ≤8k',
+          pct: 90,
+        },
+        {
+          k: 'Architecture Topology',
+          v: '39 Sliding RoPE + 13 Full NoPE',
+          sub: '32Q/2KV ultra-GQA · 4× (1+w) RMSNorm · sigmoid gate · 202k head',
+          pct: 85,
+        },
+      ],
+      links: [
+        { label: '@clasher11102 2.03× Halo BF16', hash: '#c/muse-glimmer-halo-bf16' },
+        { label: 'Full NoPE Sync Layer (L04)', hash: '#muse-glimmer-30b/layer/4' },
+        { label: 'Mid-Stack Knapsack (L28)', hash: '#muse-glimmer-30b/layer/28' },
+        { label: 'Final NoPE Block (L52)', hash: '#muse-glimmer-30b/layer/52' },
+      ],
+    },
+    repos: [
+      { label: 'Muse-Glimmer-30B (HF)', url: 'https://huggingface.co/meta-models/Muse-Glimmer-30B' },
+      {
+        label: '@clasher11102 Halo Space',
+        url: 'https://huggingface.co/spaces/BrightyBrainiac/halo-opt-meta',
+      },
+      { label: 'Halo opt-meta Code', url: 'https://github.com/Arshgill01/halo/tree/opt-meta-submission' },
+      { label: 'Unsloth GGUF', url: 'https://huggingface.co/unsloth/Muse-Glimmer-30B-GGUF' },
+    ],
+    archSpec: {
+      seed: 5230,
+      layers: 52,
+      dim: 6656,
+      colA: '#4a9eff',
+      colB: '#46f5de',
+      accent: '#ffc36b',
+      kindAt: i => (i % 4 === 3 ? 'full' : 'dense'),
+      labelAt: i =>
+        i % 4 === 3 ? 'Full NoPE Attention (32Q/2KV · Global)' : 'Sliding RoPE Attention (w=2048 · 32Q/2KV)',
+      bodyAt: i =>
+        i % 4 === 3
+          ? 'Every 4th layer disables RoPE (NoPE, rope_theta=0) for global 131K context sync with 32Q/2KV ultra-GQA, weightless QK-Norm, sigmoid output gate, 4× (1+w) RMSNorms, and 19,968-wide SwiGLU.'
+          : 'Local sliding-window attention (w=2048, RoPE θ=500k) with 32Q/2KV GQA, per-head QK-Norm, sigmoid attention output gate, and 7 LoRA-adapted projections (r=64).',
+      statAt: i =>
+        i % 4 === 3
+          ? 'd=6,656 · 32Q/2KV Full NoPE · 19,968 SwiGLU'
+          : 'd=6,656 · 32Q/2KV Sliding w=2048 · RoPE θ=500k',
+      highlights: [
+        { idx: 3, title: 'NoPE Sync', sub: '13 full', side: -1, color: '#ffc36b' },
+        { idx: 27, title: '32Q / 2KV', sub: '52L stack', side: 1, color: '#46f5de' },
+      ],
+      embedTitle: '202k Embedding',
+      outTitle: '202k LM Head',
+      inLabel: 'Prompt',
+      outLabel: 'Softcap 20',
+    },
+  },
+  {
     id: 'network',
     netId: null,
     family: 'fleet',
     familyLabel: 'Zer0 · SLM Network',
     familyColor: '#46f5de',
     name: 'SLM Network',
-    badge: '11 Models · 6 Families · :8749',
+    badge: '12 Models · 7 Families · :8749',
     status: 'LIVE',
     paramsB: null,
     sizeGb: null,
@@ -981,6 +1086,22 @@ export function allNetworkModels(fleetData) {
       familyLabel: 'Qwen · Alibaba',
       familyColor: '#a38bff',
       repos: catalogById('qwen4').repos,
+    },
+    {
+      id: 'muse-glimmer-30b',
+      name: 'Muse-Glimmer-30B',
+      paramsB: 30.0,
+      sizeGb: 17.5,
+      atlas: 'muse-glimmer-30b',
+      status: 'ACTIVE',
+      family: 'meta',
+      familyLabel: 'Meta · Muse Glimmer',
+      familyColor: '#4a9eff',
+      arch: '52L 39-Sliding RoPE / 13-Full NoPE · 32Q/2KV · 202k vocab',
+      speed: '7,689 tok/s (2.034× BF16 LoRA SFT on 1× B200 via @clasher11102)',
+      route: '30B multimodal decoder & Halo opt-meta BF16 kernel track',
+      reuse: 'Distinct Meta Muse Glimmer backbone (4× RMSNorm + sigmoid gate)',
+      repos: catalogById('muse-glimmer-30b').repos,
     },
   ]
 

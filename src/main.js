@@ -824,14 +824,19 @@ function mountActiveGraph({ keepLayer = false, preserveView = false } = {}) {
 
   const cat = catalogById(state.activeModel)
   if (cat?.archSpec) {
-    const g = makeFamilyModelGraph(cat, voltronWeights)
+    const btSlug =
+      state.activeBreakthrough && breakthroughBySlug(state.activeBreakthrough)?.modelId === state.activeModel
+        ? state.activeBreakthrough
+        : null
+    const g = makeFamilyModelGraph(cat, voltronWeights, { breakthrough: btSlug })
     scene.setGraph(g, {
       detailFactory: l => makeFamilyLayerGraph(cat, voltronWeights, l),
       homePose: { yaw: 0.48, pitch: 0.25, magnification: 1, x: 0, y: 0 },
       instant,
       preserveView,
     })
-    if (cat.orbs) scene.labels.token(null, cat.orbs[0], cat.orbs[1])
+    const orbOut = btSlug === 'muse-glimmer-halo-bf16' ? '2.03× B200' : cat.orbs?.[1]
+    if (cat.orbs) scene.labels.token(null, cat.orbs[0], orbOut)
     if (keepLayer && state.view === 'layer') {
       const l = clamp(state.sel.layer || 1, 1, cat.archSpec.layers)
       scene.set('layer', pass, l, false, false, trace())

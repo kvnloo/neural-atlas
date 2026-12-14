@@ -680,6 +680,71 @@ export const COMMUNITY_BREAKTHROUGHS = Object.freeze([
       bitNote: 'Compresses 256-expert Qwen4-35B-A3B to fit inside 16 GB unified memory',
     },
   },
+
+  // ── META · MUSE-GLIMMER-30B (52L 39-Sliding RoPE + 13-Full NoPE · 32Q/2KV · 202k vocab) ──
+  {
+    slug: 'muse-glimmer-halo-bf16',
+    modelId: 'muse-glimmer-30b',
+    taskClass: 'reasoning',
+    kind: 'finetune',
+    creator: '@clasher11102',
+    creatorName: 'BrightyBrainiac (Arshgill01)',
+    title: 'Halo BF16 Muse Glimmer 30B (2.03× on 1× B200)',
+    trick: 'Triton Philox LoRA dropout + 52L knapsack + fused norms/QK-RoPE',
+    deltaPill: '3,781 → 7,689 tok/s (2.034× BF16) · 550 → 155 ms (1k×1)',
+    minGb: null,
+    diskGb: null,
+    primaryMetric: {
+      name: 'BF16 LoRA Speedup',
+      value: 2.034,
+      unit: '×',
+      baseline: '3,781 tok/s Halo baseline (1× B200, 11 points)',
+    },
+    metrics: [
+      {
+        k: 'Geomean Speedup (11 points)',
+        v: '2.034× (3,781 → 7,689 tok/s)',
+        sub: '1× NVIDIA B200 · 100% pure BF16 · 1.64×–3.54× across 3 repeats (~36 vs 73 B200-hrs/1B tok)',
+        pct: 94,
+      },
+      {
+        k: '1K × 1 Step Time (52L Live)',
+        v: '550 → 155 ms (3.54×)',
+        sub: '+6.8 GiB peak alloc keeping all 52 layers live (base left >110 GiB B200 HBM idle)',
+        pct: 96,
+      },
+      {
+        k: 'Dropout Wall & Knapsack Plan',
+        v: '−168 KiB/tok/layer saved',
+        sub: '7-round Triton Philox bwd mask regen + CUDA graph ≤8k + async pinned-RAM MLP offload',
+        pct: 91,
+      },
+      {
+        k: 'Correctness & Patch Surface',
+        v: '7/7 Halo checks × 11 pts',
+        sub: '2 new files + 4-line hook · compacted 202k head rows · commit cc19cf05',
+        pct: 99,
+      },
+    ],
+    provenance: 'self-reported',
+    harness:
+      'White Circle Halo Competition opt-meta (muse-glimmer-30b-sft-lora-1gpu, commit cc19cf05) · 1× NVIDIA B200 · 100% pure BF16 · 11 sweep points × 3 repeats (all 7 correctness checks passed)',
+    retrieved: RETRIEVED_DATE,
+    links: [
+      { label: 'HF Space', url: 'https://huggingface.co/spaces/BrightyBrainiac/halo-opt-meta' },
+      { label: 'X', url: 'https://x.com/clasher11102/status/2132374257170870278' },
+      { label: 'GitHub', url: 'https://github.com/Arshgill01/halo/tree/opt-meta-submission' },
+      { label: 'Explorer', url: 'https://halo-performance-atlas.lovable.app' },
+    ],
+    tryCmd: 'git clone -b opt-meta-submission https://github.com/Arshgill01/halo',
+    fx: {
+      mode: 'halo-meta',
+      label: 'Halo BF16 52L Knapsack + Triton Philox (2.034× B200)',
+      badge: '2.03× BF16 · 7,689 tok/s',
+      bitNote:
+        'Regenerates LoRA dropout masks in backward via 7-round Triton Philox (saving 168 KiB/tok/layer), fuses 4× (1+w) RMSNorms + QK-RoPE + sigmoid gate, compacts masked 202k head rows, and runs a dynamic 52-layer knapsack planner',
+    },
+  },
 ])
 
 export function breakthroughsForModel(modelId) {

@@ -1424,59 +1424,84 @@ export function makeInklingLayerGraph(fleetData, weights, layerNum = 1, { unroll
  *     ZAYA1-8B, Qwen2.5-0.5B, Qwen3.5-4B, Qwen3.8-27B) — luminous Neural Atlas plates +
  *     silky Bezier fiber bundles + educational per-layer tooltips.
  */
-export function makeFamilyModelGraph(spec, weights) {
+export function makeFamilyModelGraph(spec, weights, { breakthrough = null } = {}) {
   const a = spec.archSpec
   const b = makeBuilder(a.seed || 6400)
   const N = a.layers
   const isTiny = N <= 4
+  const isMuseHalo = breakthrough === 'muse-glimmer-halo-bf16' && spec.id === 'muse-glimmer-30b'
 
   const startX = isTiny ? -8.4 : -11.2
   const embedX = isTiny ? -5.3 : -8.45
   const outX = isTiny ? 5.3 : 8.45
   const endX = isTiny ? 8.4 : 11.2
 
-  const start = b.token('token', startX, a.colA, -0.05)
+  const start = b.token('token', startX, isMuseHalo ? amber : a.colA, -0.05)
   start.explain = {
-    eyebrow: spec.familyLabel,
-    meta: spec.badge,
-    title: `${spec.name} · ${a.inLabel || 'Input'}`,
-    body: spec.whySpecial,
-    stat: spec.headline,
+    eyebrow: isMuseHalo ? '@clasher11102 · Halo BF16 (2.034×)' : spec.familyLabel,
+    meta: isMuseHalo ? '1× B200 · Pure BF16' : spec.badge,
+    title: isMuseHalo ? '11-Point SFT Sweep (1K–16K · 3 Repeats)' : `${spec.name} · ${a.inLabel || 'Input'}`,
+    body: isMuseHalo
+      ? 'Pure BF16 LoRA SFT across all 52 layers (zero quantization, 2 files + 4-line hook): 3,781 → 7,689 tok/s/GPU (2.034× geomean, 1.64×–3.54×).'
+      : spec.whySpecial,
+    stat: isMuseHalo ? '550 → 155 ms at 1K×1 (+6.8 GiB) · 7/7 checks' : spec.headline,
   }
 
-  const embed = b.plate('embed', embedX, 0, 0, isTiny ? 3.8 : 4.55, isTiny ? 2.15 : 2.5, a.colA, {
-    w: 0.17,
-    cols: 24,
-    rows: 48,
-    t: 0.02,
-    cover: true,
-    weights: weights?.derivedCrop((a.seed % 17) + 1, 48, 24),
-    explain: {
-      eyebrow: `${spec.familyLabel} · Entry`,
-      meta: `d = ${a.dim}`,
-      title: a.embedTitle || 'Embedding',
-      body: spec.howItWorks,
-      stat: `${N} layers · ${spec.name}`,
+  const embed = b.plate(
+    'embed',
+    embedX,
+    0,
+    0,
+    isTiny ? 3.8 : 4.55,
+    isTiny ? 2.15 : 2.5,
+    isMuseHalo ? amber : a.colA,
+    {
+      w: 0.17,
+      cols: 24,
+      rows: 48,
+      t: 0.02,
+      cover: true,
+      weights: weights?.derivedCrop((a.seed % 17) + 1, 48, 24),
+      explain: {
+        eyebrow: isMuseHalo ? '@clasher11102 · Triton Philox + CUDA Graph' : `${spec.familyLabel} · Entry`,
+        meta: isMuseHalo ? '−168 KiB/tok/layer' : `d = ${a.dim}`,
+        title: isMuseHalo ? 'Fused Norms + QK-RoPE + Philox LoRA' : a.embedTitle || 'Embedding',
+        body: isMuseHalo
+          ? 'Regenerates rank-64 LoRA dropout masks in backward with 7-round Triton Philox instead of saving 168 KiB/tok/layer of dropped inputs & byte masks, unlocking dynamic 52-layer live residency.'
+          : spec.howItWorks,
+        stat: isMuseHalo ? '2.034× geomean on 1× B200 · 7 LoRA projs/L' : `${N} layers · ${spec.name}`,
+      },
     },
-  })
+  )
 
-  const output = b.plate('output', outX, 0, 0, isTiny ? 3.8 : 4.55, isTiny ? 2.15 : 2.5, gold, {
-    w: 0.17,
-    cols: 24,
-    rows: 48,
-    t: 0.98,
-    cover: true,
-    weights: weights?.derivedCrop((a.seed % 19) + 2, 48, 24),
-    explain: {
-      eyebrow: `${spec.familyLabel} · Readout`,
-      meta: spec.status,
-      title: a.outTitle || 'LM head',
-      body: spec.whySpecial,
-      stat: `Try locally: ${spec.tryCmd}`,
+  const output = b.plate(
+    'output',
+    outX,
+    0,
+    0,
+    isTiny ? 3.8 : 4.55,
+    isTiny ? 2.15 : 2.5,
+    isMuseHalo ? '#46f5de' : gold,
+    {
+      w: 0.17,
+      cols: 24,
+      rows: 48,
+      t: 0.98,
+      cover: true,
+      weights: weights?.derivedCrop((a.seed % 19) + 2, 48, 24),
+      explain: {
+        eyebrow: isMuseHalo ? '@clasher11102 · 202k Vocab Head Compaction' : `${spec.familyLabel} · Readout`,
+        meta: isMuseHalo ? '3,781 → 7,689 tok/s' : spec.status,
+        title: isMuseHalo ? 'Compacted 202k LM Head (Masked Prompt Skip)' : a.outTitle || 'LM head',
+        body: isMuseHalo
+          ? 'Compacts masked prompt rows before the 202,048-token output head while keeping exact BF16 parity across all 7 Halo correctness checks on all 11 sweep points.'
+          : spec.whySpecial,
+        stat: isMuseHalo ? '550 → 155 ms (1k×1) · ~36 vs 73 B200-hrs/1B tok' : `Try locally: ${spec.tryCmd}`,
+      },
     },
-  })
+  )
 
-  const end = b.token('next', endX, gold, 1.05)
+  const end = b.token('next', endX, isMuseHalo ? '#46f5de' : gold, 1.05)
   end.explain = {
     eyebrow: spec.familyLabel,
     meta: spec.name,
@@ -1492,13 +1517,22 @@ export function makeFamilyModelGraph(spec, weights) {
     const x = -spanHalf + f * (spanHalf * 2)
     const kind = a.kindAt(i)
     const accent = kind === 'full' || kind === 'option' || (kind === 'moe' && i % 4 === 0)
-    const col = accent ? blend(a.colB, a.accent, 0.45) : blend(a.colA, a.colB, f)
+    const isOffloadBand = isMuseHalo && i >= 12 && i < 40 && !accent
+    const col = isMuseHalo
+      ? accent
+        ? '#46f5de'
+        : isOffloadBand
+          ? blend('#4a9eff', '#4fd69a', (i - 12) / 28)
+          : blend(amber, gold, f)
+      : accent
+        ? blend(a.colB, a.accent, 0.45)
+        : blend(a.colA, a.colB, f)
     const h = isTiny ? 4.4 : accent ? 5.95 : 5.55
     const d = isTiny ? 2.2 : accent ? 2.5 : 2.25
     const face = b.plate('layer-' + (i + 1), x, 0, 0, h, d, col, {
       cols: N > 28 ? 18 : 24,
       rows: N > 28 ? 36 : 48,
-      w: N > 28 ? 0.026 : isTiny ? 0.14 : 0.044,
+      w: N > 44 ? 0.02 : N > 28 ? 0.026 : isTiny ? 0.14 : 0.044,
       opacity: accent ? 0.96 : 0.72,
       layer: i + 1,
       t: 0.08 + f * 0.84,
@@ -1506,11 +1540,21 @@ export function makeFamilyModelGraph(spec, weights) {
       kind,
       weights: weights?.derivedCrop((a.seed % 11) + i + 5, N > 28 ? 36 : 48, N > 28 ? 18 : 24),
       explain: {
-        eyebrow: `${spec.familyLabel} · Layer ${two(i + 1)} / ${N}`,
-        meta: spec.name,
+        eyebrow: isMuseHalo
+          ? `Halo BF16 Knapsack (2.03×) · Layer ${two(i + 1)} / ${N}`
+          : `${spec.familyLabel} · Layer ${two(i + 1)} / ${N}`,
+        meta: isMuseHalo
+          ? accent
+            ? 'NoPE + Fused Norm'
+            : isOffloadBand
+              ? 'Async Pinned MLP'
+              : 'Live HBM + Philox'
+          : spec.name,
         title: a.labelAt(i),
-        body: a.bodyAt(i),
-        stat: a.statAt(i),
+        body: isMuseHalo
+          ? 'Dynamic 52-layer knapsack keeps activations live in B200 HBM (or async-offloads up to 28 MLP gate/up pairs at short max-batch) while 7-round Triton Philox regenerates LoRA dropout masks in backward and fused Triton kernels cover 4× (1+w) RMSNorms, QK-RoPE, and sigmoid gate.'
+          : a.bodyAt(i),
+        stat: isMuseHalo ? '@clasher11102 · 2.034× B200 · −168 KiB/tok/L' : a.statAt(i),
       },
     })
     layers.push(face)
@@ -1550,16 +1594,27 @@ export function makeFamilyModelGraph(spec, weights) {
 
   b.label(start, a.inLabel || 'Input', '', -1, { token: 'input', length: 40 })
   b.label(embed, a.embedTitle || 'Embedding', '', 1, { length: 38 })
-  b.label(layers[Math.floor(N / 2)], spec.familyLabel, `× ${N}`, 1, {
-    length: 44,
-    color: a.colB,
-    id: 'stack',
-    x: 0,
-  })
-  b.label(output, a.outTitle || 'LM head', '', 1, { length: 38 })
-  for (const hl of a.highlights || []) {
-    const target = layers[Math.min(N - 1, Math.max(0, hl.idx))]
-    if (target) b.label(target, hl.title, hl.sub, hl.side, { length: 34, color: hl.color })
+  b.label(
+    layers[Math.floor(N / 2)],
+    isMuseHalo ? '52L Knapsack · 2.034× B200' : spec.familyLabel,
+    isMuseHalo ? '3,781 → 7,689 tok/s · BF16' : `× ${N}`,
+    1,
+    {
+      length: isMuseHalo ? 56 : 44,
+      color: isMuseHalo ? gold : a.colB,
+      id: 'stack',
+      x: 0,
+    },
+  )
+  b.label(output, isMuseHalo ? '202k Compact Head' : a.outTitle || 'LM head', '', 1, { length: 38 })
+  if (isMuseHalo) {
+    b.label(layers[7], 'Triton Philox', '−168 KiB/tok', -1, { length: 34, color: amber })
+    b.label(layers[35], 'Fused Norms + RoPE', '155 ms 1k×1', -1, { length: 34, color: '#46f5de' })
+  } else {
+    for (const hl of a.highlights || []) {
+      const target = layers[Math.min(N - 1, Math.max(0, hl.idx))]
+      if (target) b.label(target, hl.title, hl.sub, hl.side, { length: 34, color: hl.color })
+    }
   }
   b.label(end, a.outLabel || 'Next token', '', -1, { token: 'output', length: 40 })
 
@@ -1986,7 +2041,20 @@ export function makeSLMNetworkGraph(fleetData, weights, selectedId = 'voltron-1.
       side: 1,
       tag: '706K',
     },
-    // Right flank: Zyphra · ZAYA
+    // Right flank: Meta · Muse Glimmer & Zyphra · ZAYA
+    {
+      id: 'muse-glimmer-30b',
+      x: 8.5,
+      y: 2.35,
+      z: 0.15,
+      sheets: 6,
+      h: 1.72,
+      d: 1.2,
+      colA: '#4a9eff',
+      colB: '#46f5de',
+      side: 1,
+      tag: '30B',
+    },
     {
       id: 'zaya',
       x: 8.2,
