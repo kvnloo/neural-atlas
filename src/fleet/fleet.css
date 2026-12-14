@@ -2332,6 +2332,25 @@ dialog[open]::backdrop {
   border-color: var(--teal);
   color: #ffffff;
 }
+.fth-secondary {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(110, 140, 178, 0.36);
+  background: rgba(16, 26, 42, 0.72);
+  color: var(--sub);
+  font: 500 11px var(--mono);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.fth-secondary:hover {
+  border-color: rgba(140, 176, 220, 0.65);
+  color: #ffffff;
+}
 .fth-close {
   flex: none;
   display: grid;
@@ -2693,6 +2712,10 @@ dialog[open]::backdrop {
   height: 76px;
   cursor: ew-resize;
   touch-action: none;
+  outline: none;
+}
+.tl-rail:focus,
+.tl-rail:focus-visible {
   outline: none;
 }
 .tl-rail:focus-visible .tl-track {
@@ -3064,6 +3087,7 @@ dialog[open]::backdrop {
 }
 .tl-card-cta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin-top: auto;
@@ -3093,7 +3117,8 @@ dialog[open]::backdrop {
   color: #ffffff;
   transform: translateY(-1px);
 }
-.tl-copy-btn {
+.tl-copy-btn,
+.tl-paper-btn {
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -3105,6 +3130,11 @@ dialog[open]::backdrop {
   background: rgba(14, 22, 36, 0.9);
   color: var(--sub);
   font: 500 11.5px var(--mono);
+  text-decoration: none;
+}
+.tl-paper-btn:hover {
+  border-color: rgba(100, 176, 255, 0.65);
+  color: #ffffff;
 }
 .tl-copy-btn:hover,
 .tl-copy-btn.copied {

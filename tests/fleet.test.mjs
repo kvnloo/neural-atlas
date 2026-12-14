@@ -45,8 +45,11 @@ import {
   TIMELINE_NODES,
   MODEL_SORT_MODES,
   MODEL_TECH_TAGS,
+  authoredToDisplay,
+  displayToAuthored,
   filterTimelineNodes,
   organizeModels,
+  resolveConceptModelTarget,
   stickyTimelineSnap,
   timelineChildrenOf,
   timelineNodeById,
@@ -66,6 +69,7 @@ import {
   makeInklingLayerGraph,
   makeFamilyModelGraph,
   makeFamilyLayerGraph,
+  makeConceptSpecimenGraph,
 } from '../src/fleet/graphs.js'
 import { arrange, prepare } from '../src/unfold.js'
 
@@ -896,13 +900,22 @@ test('minimal model organizer sorts by time/RAM/params/depth, filters by tech ta
     ['cua-s1'],
   )
 
-  // 2. Timeline DAG integrity (chronological, acyclic parent links, valid exploreHash routes, all domains represented)
+  // 2. Timeline DAG integrity (chronological, acyclic parent links, verified paper URLs, valid exploreHash routes)
+  assert.ok(TIMELINE_NODES.length >= 29, 'Expected >=29 NN & research milestones including AlexNet 2012')
+  assert.ok(timelineNodeById('alexnet-2012'), 'Missing AlexNet 2012 milestone')
+  assert.ok(timelineNodeById('lenet-1998'), 'Missing LeNet-5 1998 milestone')
+  assert.ok(timelineNodeById('bahdanau-2014'), 'Missing Bahdanau Attention 2014 milestone')
+  assert.ok(timelineNodeById('vit-scaling-2020'), 'Missing ViT & Scaling Laws 2020 milestone')
+  assert.ok(timelineNodeById('ddpm-2020'), 'Missing DDPM Diffusion 2020 milestone')
+
   const domainsSeen = new Set()
   let prevPos = -1
   for (const n of TIMELINE_NODES) {
     assert.ok(n.pos > prevPos, `Timeline pos not strictly ascending at ${n.id}`)
     prevPos = n.pos
     domainsSeen.add(n.domain)
+    assert.match(n.paperUrl || '', /^https:\/\//, `Missing verified HTTPS paperUrl on ${n.id}`)
+    assert.ok(n.paperTitle && n.paperVenue, `Missing paperTitle/paperVenue on ${n.id}`)
     for (const pid of n.parents) {
       const parent = timelineNodeById(pid)
       assert.ok(parent, `Missing parent ${pid} on ${n.id}`)
@@ -910,6 +923,11 @@ test('minimal model organizer sorts by time/RAM/params/depth, filters by tech ta
     }
     const parsedExplore = parseRoute(n.exploreHash, { meta })
     assert.ok(parsedExplore && typeof parsedExplore === 'object', `Invalid exploreHash on ${n.id}`)
+    if (n.concept) {
+      const gConcept = makeConceptSpecimenGraph(n, null)
+      assert.ok(gConcept.plates.length >= 1, `Concept specimen ${n.id} must render at least 1 plate`)
+      assert.equal(gConcept.conceptId, n.id)
+    }
   }
   for (const d of TIMELINE_DOMAINS) {
     if (d.id !== 'all') assert.ok(domainsSeen.has(d.id), `Missing timeline nodes for domain ${d.id}`)
@@ -917,21 +935,61 @@ test('minimal model organizer sorts by time/RAM/params/depth, filters by tech ta
   assert.ok(timelineChildrenOf('transformer-2017').length >= 4)
   assert.ok(filterTimelineNodes('physics').every(n => n.domain === 'physics'))
 
+  // 2b. Standalone #concept/<id> routing & contextual "See this technology in <previousModel>" resolver
+  const rConcept = parseRoute('#concept/tensors-1900?from=inkling', { meta })
+  assert.equal(rConcept.view, 'concept')
+  assert.equal(rConcept.conceptId, 'tensors-1900')
+  assert.equal(rConcept.fromModel, 'inkling')
+  assert.equal(
+    serializeRoute({
+      view: 'concept',
+      conceptId: 'tensors-1900',
+      timelineReturnModel: 'inkling',
+      sheetSnap: 'peek',
+      sheetTab: 'primitive',
+    }),
+    '#concept/tensors-1900?from=inkling',
+  )
+  const tInk = resolveConceptModelTarget(timelineNodeById('tensors-1900'), 'inkling', MODEL_CATALOG)
+  assert.equal(tInk.exact, true)
+  assert.equal(tInk.modelId, 'inkling')
+  assert.equal(tInk.modelName, 'Inkling-2-Mini')
+  assert.ok(tInk.hash.startsWith('#inkling/layer/'))
+
+  const tMuse = resolveConceptModelTarget(timelineNodeById('alexnet-2012'), 'muse-glimmer-30b', MODEL_CATALOG)
+  assert.equal(tMuse.modelId, 'muse-glimmer-30b')
+  assert.ok(tMuse.hash.startsWith('#muse-glimmer-30b/layer/'))
+
+  const tMoeFallback = resolveConceptModelTarget(
+    timelineNodeById('sparse-moe-2024'),
+    'qwen-0.5b',
+    MODEL_CATALOG,
+  )
+  assert.equal(tMoeFallback.exact, false)
+  assert.equal(tMoeFallback.modelId, 'inkling')
+  assert.equal(tMoeFallback.priorModelId, 'qwen-0.5b')
+
+  // Evenly spaced display <-> authored round-trip stays strictly monotone
+  for (const n of TIMELINE_NODES) {
+    const rt = displayToAuthored(authoredToDisplay(n.pos))
+    assert.ok(Math.abs(rt - n.pos) < 1e-6, `Display round-trip drift on ${n.id}`)
+  }
+
   // 3. Dual-weight magnetic stickiness: major breakthroughs hard-lock wider & stronger than minor ones
-  const tx = timelineNodeById('transformer-2017') // major at 0.51
-  const rms = timelineNodeById('rmsnorm-2019') // minor at 0.555
-  const hardLock = stickyTimelineSnap(tx.pos + 0.015)
+  const tx = timelineNodeById('transformer-2017') // major
+  const rms = timelineNodeById('rmsnorm-2019') // minor
+  const hardLock = stickyTimelineSnap(tx.pos + 0.011)
   assert.equal(hardLock.activeNode.id, 'transformer-2017')
   assert.equal(hardLock.stickKind, 'hard')
   assert.equal(hardLock.locked, true)
   assert.equal(hardLock.visualPos, tx.pos)
 
-  // Same 0.014 offset from minor node is NOT hard-locked (gentle soft pull instead!)
-  const softPull = stickyTimelineSnap(rms.pos + 0.014)
+  // Same 0.011 offset from minor node is NOT hard-locked (gentle soft pull instead!)
+  const softPull = stickyTimelineSnap(rms.pos + 0.011)
   assert.equal(softPull.activeNode.id, 'rmsnorm-2019')
   assert.equal(softPull.stickKind, 'soft')
   assert.equal(softPull.locked, false)
-  assert.ok(softPull.visualPos > rms.pos && softPull.visualPos < rms.pos + 0.014)
+  assert.ok(softPull.visualPos > rms.pos && softPull.visualPos < rms.pos + 0.011)
 
   // Close to minor node (0.004) softly locks
   const softLock = stickyTimelineSnap(rms.pos + 0.004)

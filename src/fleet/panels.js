@@ -3,6 +3,13 @@ import { wave } from '../charts.js'
 import { clean, esc, layerName, N, num, short, sparse, two } from '../model.js'
 import { palette } from '../network.js'
 import { OUTCOME_META } from './data.js'
+import {
+  TIMELINE_DOMAINS,
+  TIMELINE_NODES,
+  resolveConceptModelTarget,
+  timelineChildrenOf,
+  timelineNodeById,
+} from './timeline.js'
 import { voltronLayerLabel } from './graphs.js'
 import { LM_FAMILIES, MODEL_CATALOG, ATLAS_REPOS, catalogById, allNetworkModels } from './catalog.js'
 import { componentsForLayer, findComponent, cropStats } from './components.js'
@@ -88,6 +95,13 @@ export function activeTraceContext(fleetData, frontierS = 420.0, sampleIndex = -
 
 // Strict per-model tab sets so every model showcases ONLY its own architecture & verified experiments!
 export function sheetTabsFor(activeModel, view) {
+  if (view === 'concept') {
+    return [
+      { id: 'primitive', label: 'Primitive' },
+      { id: 'models', label: 'In Models' },
+      { id: 'lineage', label: 'Lineage' },
+    ]
+  }
   if (view === 'trace') {
     return [
       { id: 'story', label: 'Story' },
@@ -141,7 +155,18 @@ export function renderDepthReel({
   inklingUnrolled = false,
   netModelId = 'voltron-1.3',
   frontierS = 420.0,
+  conceptId = null,
 }) {
+  if (view === 'concept') {
+    return TIMELINE_NODES.filter(n => !!n.concept)
+      .map(n => {
+        const active = n.id === conceptId
+        const dom = TIMELINE_DOMAINS.find(d => d.id === n.domain) || TIMELINE_DOMAINS[0]
+        const h = n.weight === 'major' ? 96 : 56
+        return `<button type="button" class="reel-bar ${active ? 'is-active' : ''}" data-reel-concept="${n.id}" style="--rc:${n.concept?.accent || dom.color};--rh:${h}%" title="${esc(n.yearLabel)} · ${esc(n.title)}" aria-label="${esc(n.yearLabel)} ${esc(n.title)}"></button>`
+      })
+      .join('')
+  }
   if (view === 'trace') {
     const chaps = fleetData.meta.chapters || []
     return chaps
@@ -235,7 +260,22 @@ export function layerHeaderInfo({
   sampleIndex = -1,
   frame = null,
   pass = null,
+  conceptId = null,
+  timelineReturnModel = 'voltron',
 }) {
+  if (view === 'concept' && conceptId) {
+    const node = timelineNodeById(conceptId)
+    if (node) {
+      const dom = TIMELINE_DOMAINS.find(d => d.id === node.domain) || TIMELINE_DOMAINS[0]
+      const target = resolveConceptModelTarget(node, timelineReturnModel, MODEL_CATALOG)
+      return {
+        color: node.concept?.accent || dom.color,
+        title: `${node.yearLabel} · ${node.concept?.plateTitle || node.title}`,
+        sub: node.equation,
+        status: `See in ${target.modelName} ↗`,
+      }
+    }
+  }
   const bt = activeBreakthrough ? breakthroughBySlug(activeBreakthrough) : null
   if (view === 'layer' && selectedPart && activeModel !== 'qwen4' && activeModel !== 'network') {
     const comps = componentsForLayer({
@@ -1789,4 +1829,111 @@ export function renderVoltronScale(root, fleetData, activeModel, { onSelectLayer
   root.querySelectorAll('[data-voltron-layer]').forEach(btn => {
     btn.addEventListener('click', () => onSelectLayer(+btn.dataset.voltronLayer))
   })
+}
+
+export function conceptInspector({ node, previousModelId = 'voltron', tab = 'primitive' }) {
+  if (!node) return ''
+  const dom = TIMELINE_DOMAINS.find(d => d.id === node.domain) || TIMELINE_DOMAINS[0]
+  const c = node.concept || {}
+  const target = resolveConceptModelTarget(node, previousModelId, MODEL_CATALOG)
+  const parents = (node.parents || []).map(timelineNodeById).filter(Boolean)
+  const children = timelineChildrenOf(node.id)
+
+  const eligibleModels = MODEL_CATALOG.filter(m => {
+    if (m.id === 'network') return false
+    if (Array.isArray(c.supportedModels) && c.supportedModels.length) return c.supportedModels.includes(m.id)
+    return true
+  })
+  // Sort so the user's prior model always appears FIRST if eligible!
+  const sortedModels = [...eligibleModels].sort((a, b) =>
+    a.id === target.modelId ? -1 : b.id === target.modelId ? 1 : 0,
+  )
+
+  if (tab === 'models') {
+    return `<div class="deck-card span-2">
+        <div class="ins-line"><span class="eyebrow">Where ${esc(node.yearLabel)} lives today</span><span class="note">${sortedModels.length} models</span></div>
+        <div class="trace-beat-title">Jump directly into any live 3D model layer using this mechanism</div>
+        <div class="atlas-cart-list" style="margin-top:8px">
+          ${sortedModels
+            .map(m => {
+              const t = resolveConceptModelTarget(node, m.id, MODEL_CATALOG)
+              const isPrior = m.id === target.priorModelId
+              return `<button type="button" class="atlas-row-btn ${isPrior ? 'active' : ''}" data-concept-goto="${esc(t.hash)}">
+                <span>${esc(m.name)}${isPrior ? ' · previous model' : ''}</span>
+                <span class="mono">L${two(t.layer)} ↗</span>
+              </button>`
+            })
+            .join('')}
+        </div>
+      </div>
+      <div class="deck-card">
+        <div class="ins-line"><span class="eyebrow">Original Source</span><span class="note">${esc(node.paperVenue || node.yearLabel)}</span></div>
+        <div class="trace-beat-title">${esc(node.paperTitle || node.title)}</div>
+        <p class="trace-beat-body">${esc(node.who)}</p>
+        ${
+          node.paperUrl
+            ? `<a class="wide-action" style="margin-top:8px;text-decoration:none" href="${esc(node.paperUrl)}" target="_blank" rel="noopener noreferrer">Read Original Paper ${icon('ExternalLink', 14)}</a>`
+            : ''
+        }
+        <button type="button" class="wide-action" style="margin-top:6px" data-concept-timeline="${esc(node.id)}">Back to Research Timeline</button>
+      </div>`
+  }
+
+  if (tab === 'lineage') {
+    return `<div class="deck-card">
+        <div class="ins-line"><span class="eyebrow">Built On ←</span><span class="note">${parents.length} ancestors</span></div>
+        <div class="atlas-cart-list">
+          ${
+            parents.length
+              ? parents
+                  .map(
+                    p =>
+                      `<button type="button" class="atlas-row-btn" data-tl-explore="${esc(p.exploreHash)}"><span>${esc(p.title.split(' (')[0])}</span><span class="mono">${esc(p.yearLabel)}</span></button>`,
+                  )
+                  .join('')
+              : `<p class="trace-beat-body">Foundational mathematical axiom.</p>`
+          }
+        </div>
+      </div>
+      <div class="deck-card span-2">
+        <div class="ins-line"><span class="eyebrow">Unlocked →</span><span class="note">${children.length} descendants</span></div>
+        <div class="atlas-cart-list">
+          ${
+            children.length
+              ? children
+                  .map(
+                    ch =>
+                      `<button type="button" class="atlas-row-btn" data-tl-explore="${esc(ch.exploreHash)}"><span>${esc(ch.title.split(' (')[0])}</span><span class="mono">${esc(ch.yearLabel)} ↗</span></button>`,
+                  )
+                  .join('')
+              : `<p class="trace-beat-body">Active frontier milestone.</p>`
+          }
+        </div>
+      </div>`
+  }
+
+  return `<div class="deck-card span-2">
+      <div class="ins-line"><span class="eyebrow">${esc(dom.fullLabel || dom.label)} · ${esc(node.yearLabel)}</span><span class="note">${esc(c.dims || node.paperVenue || '')}</span></div>
+      <div class="trace-beat-title">${esc(node.title)}</div>
+      <div class="tl-eq" style="margin:6px 0 8px"><code>${esc(node.equation)}</code></div>
+      <p class="trace-beat-body">${esc(c.role || node.summary)}</p>
+      <div class="exp-link-row" style="margin-top:10px">
+        <button type="button" class="exp-link-chip" data-concept-goto="${esc(target.hash)}">See in ${esc(target.modelName)} ↗</button>
+        ${
+          node.paperUrl
+            ? `<a class="exp-link-chip" href="${esc(node.paperUrl)}" target="_blank" rel="noopener noreferrer">${esc(node.paperVenue || 'Paper')} ↗</a>`
+            : ''
+        }
+        <button type="button" class="exp-link-chip" data-concept-timeline="${esc(node.id)}">← Timeline</button>
+      </div>
+    </div>
+    <div class="deck-card">
+      <div class="ins-line"><span class="eyebrow">Original Paper</span><span class="note">${esc(node.paperVenue || '')}</span></div>
+      <div class="trace-beat-title">${esc(node.paperTitle || node.title)}</div>
+      <p class="trace-beat-body">${esc(node.who)}</p>
+      <div class="deck-meters" style="margin-top:8px">
+        <div class="deck-meter"><span class="dm-k">Year</span><span class="dm-v">${esc(node.yearLabel)}</span><div class="dm-track"><div class="dm-fill" style="--pct:${Math.round((node.pos || 0.5) * 100)}%;--mc:${dom.color}"></div></div></div>
+        <div class="deck-meter"><span class="dm-k">Impact</span><span class="dm-v">${node.weight === 'major' ? 'Major paradigm' : 'Breakthrough'}</span><div class="dm-track"><div class="dm-fill" style="--pct:${node.weight === 'major' ? 100 : 64}%;--mc:${c.accent || dom.color}"></div></div></div>
+      </div>
+    </div>`
 }

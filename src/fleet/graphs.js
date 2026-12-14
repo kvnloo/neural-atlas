@@ -2699,3 +2699,337 @@ export function makeSwarmTraceGraph(
   }
   return graph
 }
+
+/**
+ * 6. Standalone Isolated Single-Component Specimen Graph (#concept/<timeline-node-id>)
+ *    Renders a historical math/physics/NN breakthrough floating cleanly alone in 3D space
+ *    (like "Only this layer" mode, zero surrounding SLM clutter) with real BF16 texture crops
+ *    and additive fiber flow.
+ */
+export function makeConceptSpecimenGraph(node, weights) {
+  const c = node?.concept || {}
+  const seed = c.seed || 2017
+  const b = makeBuilder(seed)
+  const accent = c.accent || cyan
+  const structure = c.structure || 'single'
+  const baseExplain = (title, meta, body, stat) => ({
+    eyebrow: `${node.yearLabel} · ${node.paperVenue || 'Foundational Primitive'}`,
+    meta,
+    title,
+    body,
+    stat,
+  })
+
+  const start = b.token('in', -8.4, accent, -0.05)
+  start.explain = baseExplain(c.inLabel || 'Input', node.yearLabel, node.summary, node.equation)
+  const end = b.token('out', 8.4, gold, 1.05)
+  end.explain = baseExplain(
+    c.outLabel || 'Output',
+    c.dims || node.yearLabel,
+    c.role || node.summary,
+    node.equation,
+  )
+
+  if (structure === 'single') {
+    const main = b.plate('concept-main', 0, 0, 0, 5.8, 3.2, accent, {
+      w: 0.24,
+      cols: 28,
+      rows: 56,
+      t: 0.5,
+      cover: true,
+      dense: true,
+      weights: weights?.derivedCrop((seed % 23) + 1, 56, 28),
+      explain: baseExplain(
+        c.plateTitle || node.title,
+        c.dims || node.yearLabel,
+        c.role || node.summary,
+        node.equation,
+      ),
+    })
+    b.bundle(start, main, 160, { alpha: 0.28, from: accent, to: accent, spread: 0.34, cross: 0.72 })
+    b.bundle(main, end, 160, { alpha: 0.28, from: accent, to: gold, spread: 0.34, cross: 0.72 })
+    b.label(main, c.plateTitle || node.title, c.plateSub || c.dims || '', 1, {
+      color: accent,
+      length: 46,
+      x: 0,
+    })
+  } else if (structure === 'skip') {
+    const main = b.plate('concept-main', 0, -0.1, 0, 4.6, 2.55, accent, {
+      w: 0.22,
+      cols: 24,
+      rows: 48,
+      t: 0.48,
+      cover: true,
+      dense: true,
+      weights: weights?.derivedCrop((seed % 19) + 3, 48, 24),
+      explain: baseExplain(c.plateTitle || node.title, c.dims || '', c.role || node.summary, node.equation),
+    })
+    const merge = b.plate('concept-aux', 4.6, 0, 0, 3.8, 2.0, gold, {
+      w: 0.16,
+      cols: 20,
+      rows: 40,
+      t: 0.84,
+      weights: weights?.derivedCrop((seed % 19) + 7, 40, 20),
+      explain: baseExplain(c.skipTitle || 'Residual Merge', 'Identity + F(x)', node.summary, node.equation),
+    })
+    const entry = b.plate('concept-entry', -4.6, 0, 0, 3.6, 1.9, cyan, {
+      w: 0.15,
+      cols: 18,
+      rows: 36,
+      t: 0.16,
+      weights: weights?.derivedCrop((seed % 19) + 1, 36, 18),
+      explain: baseExplain(
+        'Input Stream xₗ',
+        'Residual highway entry',
+        c.role || node.summary,
+        node.equation,
+      ),
+    })
+    b.bundle(start, entry, 110, { alpha: 0.24, from: cyan, to: cyan, spread: 0.26, cross: 0.6 })
+    b.bundle(entry, main, 120, { alpha: 0.22, from: cyan, to: accent, spread: 0.3, cross: 0.55 })
+    b.bundle(main, merge, 120, { alpha: 0.22, from: accent, to: gold, spread: 0.3, cross: 0.55 })
+    b.bundle(merge, end, 110, { alpha: 0.26, from: gold, to: gold, spread: 0.26, cross: 0.6 })
+    b.bypass(entry, merge, 1, 8, gold, 4.6)
+    b.label(main, c.plateTitle || 'Transform F(x)', c.dims || '', -1, { color: accent, length: 22 })
+    b.label(merge, c.skipTitle || 'Skip Highway', 'x + F(x)', 1, { color: gold, length: 44 })
+  } else if (structure === 'lora') {
+    const base = b.plate('concept-main', 0, -0.75, 0, 5.1, 2.8, blue, {
+      w: 0.24,
+      cols: 24,
+      rows: 48,
+      t: 0.5,
+      cover: true,
+      opacity: 0.82,
+      weights: weights?.derivedCrop((seed % 17) + 2, 48, 24),
+      explain: baseExplain(
+        c.plateTitle || 'Frozen Base W₀',
+        'Stationary weights',
+        c.role || node.summary,
+        node.equation,
+      ),
+    })
+    const loraA = b.plate('concept-lora-a', -2.1, 3.05, 0.35, 1.95, 1.25, gold, {
+      w: 0.08,
+      cols: 12,
+      rows: 32,
+      t: 0.38,
+      dense: true,
+      weights: weights?.derivedCrop((seed % 17) + 9, 32, 12),
+      explain: baseExplain(
+        'Low-Rank Down A',
+        'r × d_in',
+        'Projects input down into a compact rank-r bottleneck.',
+        node.equation,
+      ),
+    })
+    const loraB = b.plate('concept-aux', 2.1, 3.05, 0.35, 1.95, 1.25, amber, {
+      w: 0.08,
+      cols: 12,
+      rows: 32,
+      t: 0.64,
+      dense: true,
+      weights: weights?.derivedCrop((seed % 17) + 11, 32, 12),
+      explain: baseExplain(
+        c.auxTitle || 'Low-Rank Up B',
+        'd_out × r',
+        'Projects rank-r delta back into output space and adds to W₀x.',
+        node.equation,
+      ),
+    })
+    b.bundle(start, base, 130, { alpha: 0.2, from: blue, to: blue, spread: 0.3, cross: 0.65 })
+    b.bundle(base, end, 130, { alpha: 0.2, from: blue, to: cyan, spread: 0.3, cross: 0.65 })
+    b.bundle(start, loraA, 72, { alpha: 0.3, from: gold, to: gold, spread: 0.22, cross: 0.45 })
+    b.bundle(loraA, loraB, 84, { alpha: 0.34, from: gold, to: amber, spread: 0.16, cross: 0.4 })
+    b.bundle(loraB, end, 72, { alpha: 0.3, from: amber, to: gold, spread: 0.22, cross: 0.45 })
+    b.label(base, c.plateTitle || 'Frozen Base W₀', 'unchanged', -1, { color: blue, length: 42 })
+    b.label(loraB, c.auxTitle || 'LoRA ΔW = B·A', c.dims || 'rank r ≪ d', 1, { color: gold, length: 44 })
+  } else if (structure === 'gated') {
+    const gate = b.plate('concept-main', -1.8, 1.75, 0.2, 3.3, 2.1, accent, {
+      w: 0.18,
+      cols: 20,
+      rows: 40,
+      t: 0.36,
+      dense: true,
+      weights: weights?.derivedCrop((seed % 17) + 4, 40, 20),
+      explain: baseExplain(
+        c.plateTitle || 'Multiplicative Gate',
+        c.dims || '',
+        c.role || node.summary,
+        node.equation,
+      ),
+    })
+    const val = b.plate('concept-val', -1.8, -1.75, -0.2, 3.3, 2.1, cyan, {
+      w: 0.18,
+      cols: 20,
+      rows: 40,
+      t: 0.36,
+      weights: weights?.derivedCrop((seed % 17) + 8, 40, 20),
+      explain: baseExplain('Value / Linear Branch', 'Parallel signal', node.summary, node.equation),
+    })
+    const out = b.plate('concept-aux', 2.8, 0, 0, 4.4, 2.4, gold, {
+      w: 0.19,
+      cols: 22,
+      rows: 44,
+      t: 0.74,
+      dense: true,
+      weights: weights?.derivedCrop((seed % 17) + 12, 44, 22),
+      explain: baseExplain(
+        c.auxTitle || 'Gated Output ⊙',
+        c.plateSub || '',
+        c.role || node.summary,
+        node.equation,
+      ),
+    })
+    b.bundle(start, gate, 90, { alpha: 0.26, from: accent, to: accent, spread: 0.25, cross: 0.55 })
+    b.bundle(start, val, 90, { alpha: 0.24, from: cyan, to: cyan, spread: 0.25, cross: 0.55 })
+    b.bundle(gate, out, 100, { alpha: 0.28, from: accent, to: gold, spread: 0.25, cross: 0.5 })
+    b.bundle(val, out, 100, { alpha: 0.24, from: cyan, to: gold, spread: 0.25, cross: 0.5 })
+    b.bundle(out, end, 120, { alpha: 0.28, from: gold, to: gold, spread: 0.26, cross: 0.6 })
+    b.label(gate, c.plateTitle || 'Gate Branch', '⊙ modulate', 1, { color: accent, length: 40 })
+    b.label(out, c.auxTitle || 'Merged Out', c.dims || '', -1, { color: gold, length: 42 })
+  } else if (structure === 'pyramid') {
+    const stages = c.stages || ['Conv 1', 'Conv 2', 'Conv 3', 'FC 1', 'Head']
+    const plates = stages.map((st, idx) => {
+      const f = idx / Math.max(1, stages.length - 1)
+      const x = -4.8 + f * 9.6
+      const h = 5.4 - f * 1.9
+      const d = 2.7 - f * 0.9
+      const col = blend(accent, gold, f)
+      const p = b.plate(idx === 0 ? 'concept-main' : `concept-stage-${idx}`, x, 0, 0, h, d, col, {
+        w: 0.14 + f * 0.08,
+        cols: 20,
+        rows: 40,
+        t: 0.15 + f * 0.7,
+        dense: idx === 0 || idx === stages.length - 1,
+        weights: weights?.derivedCrop((seed % 13) + idx + 2, 40, 20),
+        explain: baseExplain(
+          st,
+          `${node.yearLabel} · Stage ${idx + 1}/${stages.length}`,
+          c.role || node.summary,
+          node.equation,
+        ),
+      })
+      b.label(
+        p,
+        st,
+        idx === 0 ? 'spatial filters' : idx === stages.length - 1 ? 'logits' : '',
+        idx % 2 === 0 ? 1 : -1,
+        {
+          color: col,
+          length: 34,
+        },
+      )
+      return p
+    })
+    b.bundle(start, plates[0], 110, { alpha: 0.26, from: accent, to: accent, spread: 0.26, cross: 0.65 })
+    for (let i = 0; i < plates.length - 1; i++) {
+      b.bundle(plates[i], plates[i + 1], 92, { alpha: 0.24, spread: 0.2, cross: 0.5 })
+    }
+    b.bundle(plates[plates.length - 1], end, 110, {
+      alpha: 0.26,
+      from: gold,
+      to: gold,
+      spread: 0.26,
+      cross: 0.65,
+    })
+  } else if (structure === 'moe') {
+    const router = b.plate('concept-main', -4.2, 0, 0, 3.8, 2.0, accent, {
+      w: 0.16,
+      cols: 18,
+      rows: 36,
+      t: 0.2,
+      dense: true,
+      weights: weights?.derivedCrop((seed % 17) + 1, 36, 18),
+      explain: baseExplain(
+        c.plateTitle || 'Top-K Router',
+        c.dims || '',
+        c.role || node.summary,
+        node.equation,
+      ),
+    })
+    const merge = b.plate('concept-aux', 4.4, 0, 0, 3.8, 2.0, gold, {
+      w: 0.16,
+      cols: 18,
+      rows: 36,
+      t: 0.82,
+      dense: true,
+      weights: weights?.derivedCrop((seed % 17) + 9, 36, 18),
+      explain: baseExplain('Weighted Expert Sum', 'Σ pₑ FFNₑ(x)', node.summary, node.equation),
+    })
+    b.bundle(start, router, 110, { alpha: 0.26, from: accent, to: accent, spread: 0.24, cross: 0.6 })
+    const expertYs = [-2.6, -1.3, 0, 1.3, 2.6]
+    expertYs.forEach((ey, idx) => {
+      const active = idx === 1 || idx === 3
+      const col = active ? (idx === 1 ? gold : cyan) : '#3b4e6b'
+      const exp = b.plate(`concept-exp-${idx}`, 0.1, ey, active ? 0.35 : -0.25, 1.05, 1.65, col, {
+        w: active ? 0.14 : 0.08,
+        cols: 14,
+        rows: 24,
+        t: 0.5,
+        opacity: active ? 0.98 : 0.32,
+        dense: active,
+        weights: weights?.derivedCrop((seed % 13) + idx + 4, 24, 14),
+        explain: baseExplain(
+          active ? `Active Expert #${idx + 1}` : `Dormant Expert #${idx + 1}`,
+          active ? 'Selected by Top-K gate' : 'Zero FLOPs this token',
+          c.role || node.summary,
+          node.equation,
+        ),
+      })
+      b.bundle(router, exp, active ? 68 : 16, {
+        alpha: active ? 0.32 : 0.06,
+        from: accent,
+        to: col,
+        spread: 0.14,
+        cross: 0.35,
+      })
+      if (active) {
+        b.bundle(exp, merge, 68, { alpha: 0.32, from: col, to: gold, spread: 0.14, cross: 0.35 })
+      }
+    })
+    b.bundle(merge, end, 110, { alpha: 0.26, from: gold, to: gold, spread: 0.24, cross: 0.6 })
+    b.label(router, c.plateTitle || 'Top-K Router', 'sparse gate', -1, { color: accent, length: 40 })
+    b.label(merge, 'Active Experts', 'only K wake up', 1, { color: gold, length: 42 })
+  } else {
+    const left = b.plate('concept-main', -2.55, 0, 0, 5.1, 2.75, accent, {
+      w: 0.2,
+      cols: 24,
+      rows: 48,
+      t: 0.34,
+      cover: true,
+      dense: true,
+      weights: weights?.derivedCrop((seed % 19) + 2, 48, 24),
+      explain: baseExplain(c.plateTitle || node.title, c.dims || '', c.role || node.summary, node.equation),
+    })
+    const right = b.plate('concept-aux', 2.55, 0, 0, 5.1, 2.75, blend(accent, gold, 0.55), {
+      w: 0.2,
+      cols: 24,
+      rows: 48,
+      t: 0.68,
+      cover: true,
+      dense: true,
+      weights: weights?.derivedCrop((seed % 19) + 6, 48, 24),
+      explain: baseExplain(c.auxTitle || 'Stage 2', c.plateSub || '', node.summary, node.equation),
+    })
+    b.bundle(start, left, 130, { alpha: 0.26, from: accent, to: accent, spread: 0.28, cross: 0.65 })
+    b.bundle(left, right, 140, { alpha: 0.28, from: accent, to: gold, spread: 0.26, cross: 0.6 })
+    b.bundle(right, end, 130, { alpha: 0.26, from: gold, to: gold, spread: 0.28, cross: 0.65 })
+    b.label(left, c.plateTitle || node.title, c.plateSub || '', 1, { color: accent, length: 44 })
+    b.label(right, c.auxTitle || 'Output Stage', c.dims || '', -1, { color: gold, length: 42 })
+  }
+
+  b.label(start, 'Input', '', -1, { token: 'input', length: 38 })
+  b.label(end, 'Output', '', -1, { token: 'output', length: 38 })
+
+  return {
+    nodes: b.nodes,
+    plates: b.plates,
+    cables: b.cables,
+    labels: b.labels,
+    dots: b.dots,
+    mode: 'model',
+    hasCustomWeights: true,
+    staticLayout: true,
+    conceptId: node.id,
+  }
+}

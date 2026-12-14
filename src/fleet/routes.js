@@ -123,6 +123,15 @@ export function parseRoute(rawHash, fleetData = null) {
     if (q.has('domain') && VALID_TL_DOMAINS.has(q.get('domain').toLowerCase())) {
       out.timelineDomain = q.get('domain').toLowerCase()
     }
+  } else if (segs[0] === 'concept' && segs[1]) {
+    const node = timelineNodeById(segs[1])
+    if (node) {
+      out.view = 'concept'
+      out.conceptId = node.id
+      if (q.has('from') && VALID_MODELS.has(q.get('from'))) out.fromModel = q.get('from')
+      out.tab = 'primitive'
+      out.snap = 'peek'
+    }
   } else if (segs[0] === 'c' && segs[1]) {
     const bt = breakthroughBySlug(segs[1])
     if (bt) {
@@ -279,6 +288,23 @@ export function serializeRoute(state, fleetData = null) {
     }
     const qs = params.toString()
     return `#timeline/${slug}${qs ? '?' + qs : ''}`
+  }
+  if (state.view === 'concept' && state.conceptId) {
+    if (
+      state.timelineReturnModel &&
+      state.timelineReturnModel !== 'voltron' &&
+      state.timelineReturnModel !== 'network'
+    ) {
+      params.set('from', state.timelineReturnModel)
+    }
+    if (state.sheetTab && state.sheetTab !== 'primitive' && state.sheetSnap !== 'peek') {
+      params.set('tab', state.sheetTab)
+    }
+    if (state.sheetSnap && state.sheetSnap !== 'peek') {
+      params.set('snap', state.sheetSnap)
+    }
+    const qs = params.toString()
+    return `#concept/${state.conceptId}${qs ? '?' + qs : ''}`
   }
   let path = ''
   let defaultTab = 'layer'

@@ -38,6 +38,7 @@ import {
   makeFamilyLayerGraph,
   makeSLMNetworkGraph,
   makeSwarmTraceGraph,
+  makeConceptSpecimenGraph,
   voltronLayerLabel,
 } from './fleet/graphs.js'
 import {
@@ -55,6 +56,7 @@ import {
   componentDetailInspector,
   networkInspector,
   traceInspector,
+  conceptInspector,
   renderVoltronScale,
 } from './fleet/panels.js'
 import { componentsForLayer, findComponent, drawComponentHeatmap, cellInfoAt } from './fleet/components.js'
@@ -75,6 +77,7 @@ import {
   TIMELINE_DOMAINS,
   TIMELINE_NODES,
   filterTimelineNodes,
+  resolveConceptModelTarget,
   stickyTimelineSnap,
   timelineChildrenOf,
   timelineNodeById,
@@ -117,10 +120,12 @@ const state = {
   timelineOpen: false,
   timelineDomain: 'all',
   timelineNodeId: 'transformer-2017',
-  timelinePos: 0.51,
-  timelineRawPos: 0.51,
+  timelinePos: 0.52,
+  timelineRawPos: 0.52,
   timelineStick: 'hard',
   timelineLocked: true,
+  conceptId: null,
+  timelineReturnModel: 'voltron',
   lbLane: 'reasoning',
   stamps: loadStamps(),
   hints: loadHintsState(),
@@ -174,6 +179,26 @@ function clearHintAnchor() {
 function renderFirstTimeHint() {
   if (!firstTimeHintEl) return
   clearHintAnchor()
+  if (state.view === 'concept' && state.conceptId) {
+    const node = timelineNodeById(state.conceptId)
+    if (node) {
+      const target = resolveConceptModelTarget(node, state.timelineReturnModel, MODEL_CATALOG)
+      const dom = TIMELINE_DOMAINS.find(d => d.id === node.domain) || TIMELINE_DOMAINS[0]
+      const msg = target.exact
+        ? `See this technology in ${target.modelName}`
+        : `Not in ${target.priorModelName} · see in ${target.modelName}`
+      firstTimeHintEl.hidden = false
+      firstTimeHintEl.classList.remove('is-celebrate')
+      firstTimeHintEl.dataset.hintStep = 'concept-bridge'
+      $('#explorer')?.classList.add('has-active-hint')
+      firstTimeHintEl.style.transform = `translate3d(-50%, ${-Math.round(lastHintOcc)}px, 0)`
+      firstTimeHintEl.innerHTML = `<i class="fth-beacon" style="background:${node.concept?.accent || dom.color}" aria-hidden="true"></i>
+        <div class="fth-body"><span class="fth-text">${esc(msg)}</span></div>
+        <button type="button" class="fth-action" data-concept-goto="${esc(target.hash)}">Open ${esc(target.modelName)} ↗</button>
+        <button type="button" class="fth-secondary" data-concept-timeline="${esc(node.id)}">← Timeline</button>`
+      return
+    }
+  }
   if (hintCelebrateText) {
     firstTimeHintEl.hidden = false
     $('#explorer')?.classList.add('has-active-hint')
@@ -465,6 +490,8 @@ function syncDeckChrome(previewLayer = null) {
     sampleIndex: state.traceSampleIndex,
     frame,
     pass,
+    conceptId: state.conceptId,
+    timelineReturnModel: state.timelineReturnModel,
   })
 
   const dot = $('#deck-dot')
@@ -488,6 +515,7 @@ function syncDeckChrome(previewLayer = null) {
       inklingUnrolled: state.inklingUnrolled,
       netModelId: state.netModelId,
       frontierS: state.traceFrontier,
+      conceptId: state.conceptId,
     })
   }
 
@@ -527,9 +555,10 @@ function syncDeckChrome(previewLayer = null) {
   const prevBtn = $('[data-deck-step="-1"]')
   const nextBtn = $('[data-deck-step="1"]')
   if (prevBtn && nextBtn) {
-    const hasSteps = totalL > 1 || state.view === 'trace' || state.activeModel === 'network'
+    const hasSteps =
+      totalL > 1 || state.view === 'trace' || state.view === 'concept' || state.activeModel === 'network'
     prevBtn.hidden = nextBtn.hidden = !hasSteps
-    if (totalL > 1 && state.view !== 'trace' && state.activeModel !== 'network') {
+    if (totalL > 1 && state.view !== 'trace' && state.view !== 'concept' && state.activeModel !== 'network') {
       prevBtn.disabled = selLayer <= 1
       nextBtn.disabled = selLayer >= totalL
     } else {
@@ -572,27 +601,51 @@ function updateLayerHeader() {
 
 function updateTitleChrome() {
   const isTrace = state.view === 'trace'
+  const isConcept = state.view === 'concept' && !!state.conceptId
+  const conceptNode = isConcept ? timelineNodeById(state.conceptId) : null
+  const conceptDom = conceptNode
+    ? TIMELINE_DOMAINS.find(d => d.id === conceptNode.domain) || TIMELINE_DOMAINS[0]
+    : null
   const cat = catalogById(state.activeModel)
-  $('#active-model-name').textContent = isTrace ? 'GCP Spot TPU Swarm' : cat.name
+  $('#active-model-name').textContent =
+    isConcept && conceptNode ? conceptNode.title : isTrace ? 'GCP Spot TPU Swarm' : cat.name
   const famPill = $('#active-family-pill')
   if (famPill) {
-    famPill.textContent = isTrace ? 'GCP Spot TPU' : cat.familyLabel
-    famPill.style.setProperty('--fc', isTrace ? '#46f5de' : cat.familyColor)
+    famPill.textContent =
+      isConcept && conceptNode
+        ? `${conceptNode.yearLabel} · ${conceptDom.label}`
+        : isTrace
+          ? 'GCP Spot TPU'
+          : cat.familyLabel
+    famPill.style.setProperty(
+      '--fc',
+      isConcept && conceptNode
+        ? conceptNode.concept?.accent || conceptDom.color
+        : isTrace
+          ? '#46f5de'
+          : cat.familyColor,
+    )
   }
   const repoLink = $('#repo-link')
   const repoLabel = $('#repo-link-label')
   if (repoLink) {
-    const primaryRepo = isTrace
-      ? { label: 'lfm3-mlx', url: 'https://github.com/kvnloo/lfm3-mlx' }
-      : cat.repos?.[0] || { label: 'GitHub', url: 'https://github.com/kvnloo/neural-atlas' }
+    const primaryRepo =
+      isConcept && conceptNode?.paperUrl
+        ? { label: conceptNode.paperVenue || 'Original Paper', url: conceptNode.paperUrl }
+        : isTrace
+          ? { label: 'lfm3-mlx', url: 'https://github.com/kvnloo/lfm3-mlx' }
+          : cat.repos?.[0] || { label: 'GitHub', url: 'https://github.com/kvnloo/neural-atlas' }
     repoLink.href = primaryRepo.url
     repoLink.title = `Open ${primaryRepo.label}`
-    if (repoLabel) repoLabel.textContent = 'Repo'
+    if (repoLabel) repoLabel.textContent = isConcept && conceptNode?.paperUrl ? 'Paper' : 'Repo'
   }
-  $('#voltron-logo').hidden = !isTrace && state.activeModel === 'qwen4'
-  $('#qwen-logo').hidden = isTrace || state.activeModel !== 'qwen4'
+  $('#voltron-logo').hidden = !isTrace && !isConcept && state.activeModel === 'qwen4'
+  $('#qwen-logo').hidden = isTrace || isConcept || state.activeModel !== 'qwen4'
   const activeBt = state.activeBreakthrough ? breakthroughBySlug(state.activeBreakthrough) : null
-  if (!isTrace && activeBt && activeBt.modelId === state.activeModel && activeBt.tiers?.length) {
+  if (isConcept && conceptNode) {
+    $('#active-model-stats').innerHTML =
+      `<span><b>${esc(conceptNode.equation)}</b></span><i></i><span>${esc(conceptNode.who)}</span>${conceptNode.paperVenue ? `<i></i><span>${esc(conceptNode.paperVenue)}</span>` : ''}`
+  } else if (!isTrace && activeBt && activeBt.modelId === state.activeModel && activeBt.tiers?.length) {
     const tObj = activeBt.tiers.find(t => t.id === state.btTier) || activeBt.tiers[0]
     $('#active-model-stats').innerHTML =
       `<span><b>${esc(activeBt.creator)}</b> LookAtMyQuant</span><i></i><span><b>${esc(tObj.shortLabel || tObj.label)}</b> GPU RAM (0.5b+2b)</span><i></i><span><b>${esc(tObj.macro)}</b> BF16</span><i></i><span><b>${esc(tObj.m5TokS)}</b> M5 Max</span>`
@@ -604,13 +657,14 @@ function updateTitleChrome() {
   }
 
   const isVoltronModel = state.view === 'model' && state.activeModel === 'voltron'
-  const isInkling = state.activeModel === 'inkling' && !isTrace
+  const isInkling = state.activeModel === 'inkling' && !isTrace && !isConcept
   const isLayer = state.view === 'layer'
 
   $('#lora-btn').hidden = !isVoltronModel
   $('#audio-btn').hidden = !isVoltronModel
   $('#inkling-mode-btn').hidden = !isInkling
-  $('#live-connect').hidden = state.activeModel !== 'voltron' && state.activeModel !== 'network' && !isTrace
+  $('#live-connect').hidden =
+    isConcept || (state.activeModel !== 'voltron' && state.activeModel !== 'network' && !isTrace)
   $('#layers-menu').hidden = !isLayer
 
   const cartName =
@@ -739,6 +793,19 @@ function mountActiveGraph({ keepLayer = false, preserveView = false } = {}) {
   previewingSubPlate = null
   const instant = !hasMountedOnce || keepLayer
   hasMountedOnce = true
+  if (state.view === 'concept' && state.conceptId) {
+    const node = timelineNodeById(state.conceptId)
+    if (node) {
+      const g = makeConceptSpecimenGraph(node, voltronWeights)
+      scene.setGraph(g, {
+        homePose: { yaw: 0.34, pitch: 0.2, magnification: 1, x: 0, y: 0 },
+        instant,
+        preserveView,
+      })
+      scene.labels.token(null, node.concept?.inLabel || 'Input', node.concept?.outLabel || 'Output')
+      return
+    }
+  }
   if (state.view === 'trace') {
     const g = makeSwarmTraceGraph(fleetData, voltronWeights, {
       frontierS: state.traceFrontier,
@@ -979,6 +1046,17 @@ function renderCustomInspector() {
       bindInspectorEvents()
       return
     }
+  }
+  if (state.view === 'concept' && state.conceptId) {
+    const node = timelineNodeById(state.conceptId)
+    inspector.innerHTML = conceptInspector({
+      node,
+      previousModelId: state.timelineReturnModel,
+      tab: state.sheetTab,
+    })
+    syncDeckChrome()
+    bindInspectorEvents()
+    return
   }
   if (state.view === 'trace') {
     inspector.innerHTML = traceInspector({
@@ -2356,6 +2434,11 @@ function renderTimelineCardHtml(node) {
         <button type="button" class="tl-explore-btn" data-tl-explore="${esc(node.exploreHash)}">
           <span>${esc(node.exploreLabel)}</span>${icon('ArrowUpRight', 15)}
         </button>
+        ${
+          node.paperUrl
+            ? `<a class="tl-paper-btn" href="${esc(node.paperUrl)}" target="_blank" rel="noopener noreferrer" title="${esc(node.paperTitle || 'Read original paper')}">${icon('ExternalLink', 13)}<span>${esc(node.paperVenue || 'Paper')}</span></a>`
+            : ''
+        }
         <button type="button" class="tl-copy-btn" data-copy-hash="#timeline/${esc(node.id)}" title="Copy link to this milestone">
           ${icon('Link2', 14)}<span>Link</span>
         </button>
@@ -2648,11 +2731,55 @@ function bindTimelineRail() {
   )
 }
 
+function openConceptSpecimen(
+  conceptId,
+  { fromModel = null, snap = 'peek', tab = 'primitive', syncHash = true } = {},
+) {
+  const node = timelineNodeById(conceptId)
+  if (!node) return
+  playing(false)
+  state.tourPlaying = false
+  state.timelineOpen = false
+  if (timelineOverlay) timelineOverlay.hidden = true
+  if (fromModel && fromModel !== 'network') state.timelineReturnModel = fromModel
+  else if (state.view !== 'concept' && state.activeModel && state.activeModel !== 'network') {
+    state.timelineReturnModel = state.activeModel
+  }
+  state.view = 'concept'
+  state.conceptId = node.id
+  state.timelineNodeId = node.id
+  state.sel.part = null
+  state.sel.diffLayers = null
+  state.sheetTab = tab || 'primitive'
+  $('#explorer').hidden = false
+  $('#parameters').hidden = true
+  $('#sheet').hidden = false
+  $('#app').classList.remove('scale-view')
+  $('#explorer').classList.remove('is-layer')
+  $('#model-title').hidden = false
+  $('#layer-title').hidden = true
+  $('#layer-alone').hidden = true
+  $('#announce').textContent = `Isolated component view: ${node.title} (${node.yearLabel})`
+  syncNavCurrent()
+  updateTitleChrome()
+  mountActiveGraph()
+  renderCustomInspector()
+  renderFirstTimeHint()
+  if (snap) glideSheet.to(snap, 0, { silent: true })
+  glideSheet.measure(true)
+  scene.resize()
+  if (syncHash) syncUrlHash()
+}
+
 function openTimeline(nodeId = null, { domain = null, syncHash = true } = {}) {
   if (!timelineOverlay) return
   playing(false)
+  if (state.view !== 'concept' && state.activeModel && state.activeModel !== 'network') {
+    state.timelineReturnModel = state.activeModel
+  }
   if (domain) state.timelineDomain = domain
-  const chosenId = nodeId || defaultTimelineNodeForModel(state.activeModel)
+  const chosenId =
+    nodeId || (state.view === 'concept' && state.conceptId) || defaultTimelineNodeForModel(state.activeModel)
   const node = timelineNodeById(chosenId) || TIMELINE_NODES[0]
   state.timelineOpen = true
   state.timelineNodeId = node.id
@@ -2721,16 +2848,48 @@ document.addEventListener('click', e => {
     return
   }
   if (button.dataset.tlExplore) {
-    const targetHash = button.dataset.tlExplore
+    let targetHash = button.dataset.tlExplore
     haptic('keep')
     clearTimeout(tlWheelTimer)
     state.timelineOpen = false
     if (timelineOverlay) timelineOverlay.hidden = true
+    if (
+      targetHash.startsWith('#concept/') &&
+      state.timelineReturnModel &&
+      state.timelineReturnModel !== 'voltron' &&
+      state.timelineReturnModel !== 'network' &&
+      !targetHash.includes('?')
+    ) {
+      targetHash += `?from=${encodeURIComponent(state.timelineReturnModel)}`
+    }
     if (location.hash === targetHash) {
       applyRouteHash()
     } else {
       location.hash = targetHash
     }
+    return
+  }
+  if (button.dataset.conceptGoto) {
+    haptic('keep')
+    const targetHash = button.dataset.conceptGoto
+    state.conceptId = null
+    if (location.hash === targetHash) applyRouteHash()
+    else location.hash = targetHash
+    return
+  }
+  if (button.dataset.conceptTimeline) {
+    haptic('detent')
+    openTimeline(button.dataset.conceptTimeline, { syncHash: true })
+    return
+  }
+  if (button.dataset.reelConcept) {
+    haptic('detent')
+    openConceptSpecimen(button.dataset.reelConcept, {
+      fromModel: state.timelineReturnModel,
+      snap: state.sheetSnap,
+      tab: state.sheetTab,
+      syncHash: true,
+    })
     return
   }
 
@@ -2741,6 +2900,15 @@ document.addEventListener('click', e => {
   }
   if (button.id === 'deck-status-pill') {
     haptic('touch')
+    if (state.view === 'concept' && state.conceptId) {
+      const node = timelineNodeById(state.conceptId)
+      if (node) {
+        const target = resolveConceptModelTarget(node, state.timelineReturnModel, MODEL_CATALOG)
+        state.conceptId = null
+        location.hash = target.hash
+        return
+      }
+    }
     const tabs = sheetTabsFor(state.activeModel, state.view)
     const targetTab = tabs.find(t => t.id === 'trace' || t.id === 'bench' || t.id === 'story') || tabs[0]
     state.sheetTab = targetTab.id
@@ -2835,7 +3003,22 @@ document.addEventListener('click', e => {
   if (button.dataset.deckStep != null) {
     const dir = +button.dataset.deckStep
     if (state.view === 'trace') stepBy(dir)
-    else if (state.activeModel === 'network') {
+    else if (state.view === 'concept') {
+      const nodes = TIMELINE_NODES.filter(n => !!n.concept)
+      const idx = Math.max(
+        0,
+        nodes.findIndex(n => n.id === state.conceptId),
+      )
+      const next = nodes[(idx + dir + nodes.length) % nodes.length]
+      if (next) {
+        openConceptSpecimen(next.id, {
+          fromModel: state.timelineReturnModel,
+          snap: state.sheetSnap,
+          tab: state.sheetTab,
+          syncHash: true,
+        })
+      }
+    } else if (state.activeModel === 'network') {
       const models = allNetworkModels(fleetData)
       const idx = Math.max(
         0,
@@ -3252,6 +3435,17 @@ function applyRouteHash() {
       state.timelineOpen = false
       if (timelineOverlay) timelineOverlay.hidden = true
     }
+
+    if (r.view === 'concept' && r.conceptId) {
+      openConceptSpecimen(r.conceptId, {
+        fromModel: r.fromModel || state.timelineReturnModel || 'voltron',
+        snap: r.snap || 'peek',
+        tab: r.tab || 'primitive',
+        syncHash: false,
+      })
+      return
+    }
+    state.conceptId = null
 
     if (r.view === 'trace') {
       const tab = r.tab || (state.traceSelectedItem >= 0 ? 'items' : 'story')
