@@ -5,6 +5,7 @@ import { makeNetwork } from './network.js'
 import { arrange, detailSize, ease, fitScale, mix, pickSheet, prepare } from './unfold.js'
 import { Labels, HoverLabel } from './spatial-labels.js'
 import { clamp, N } from './model.js'
+import { haptic, pressRing, ARM_DELAY_MS, HOLD_MS, TOUCH_SLOP_PX, FORCE_DELTA } from './fleet/haptics.js'
 
 const home = { yaw: 0.5, pitch: 0.265, magnification: 1, x: 0, y: 0 }
 const layerHome = { ...home, pitch: 0.19, yaw: 0.52 }
@@ -13,6 +14,7 @@ const viewKeys = Object.keys(home)
 const partNumber = id => (id?.startsWith('layer-') ? +id.slice(6) : 0)
 const layerKind = l => (l === 2 ? 'ple' : l % 4 === 0 ? 'sparse' : 'delta')
 const vec = new Vector3()
+const zoomDamp = mag => (mag <= 1.05 ? 1 : Math.max(0, 1 - (mag - 1.05) / 0.85))
 
 export class SceneView {
   constructor(element, onSelect) {
@@ -22,6 +24,14 @@ export class SceneView {
     this.camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 240)
     this.view = { ...home }
     this.aim = { ...home }
+    this.vel = { yaw: 0, pitch: 0, x: 0, y: 0 }
+    this.driftTime = 0
+    this.lastTapAt = 0
+    this.lastTapPos = null
+    this.lastHoverAt = 0
+    this.loupeActive = false
+    this.loupeLastId = null
+    this.loupeLastKind = null
     this.homePose = { ...home }
     this.layerHomePose = { ...layerHome }
     this.detailFactory = null
@@ -63,6 +73,7 @@ export class SceneView {
     // Assigning unchanged canvas dimensions would clear the previous frame
     // just as the user starts opening a sheet.
     if (!force && this.w === w && this.h === h && this.dpr === dpr) return
+    if (this.w && (this.w !== w || this.h !== h)) this.clearHover()
     this.w = w
     this.h = h
     this.dpr = dpr
@@ -72,13 +83,16 @@ export class SceneView {
   }
   reset(jump = false) {
     const end = this.mode === 'layer' ? this.layerHomePose : this.homePose
+    this.vel.yaw = this.vel.pitch = this.vel.x = this.vel.y = 0
     if (this.motion) this.motion.to = { ...end }
     Object.assign(this.aim, end)
     if (jump || this.reduce) Object.assign(this.view, end)
     this.cameraDirty = this.dirty = true
     this.clearHover()
   }
-  setGraph(modelGraph, { detailFactory = null, homePose = null, instant = true } = {}) {
+  setGraph(modelGraph, { detailFactory = null, homePose = null, instant = true, preserveView = false } = {}) {
+    const prevView = preserveView ? { ...this.view } : null
+    const prevAim = preserveView ? { ...this.aim } : null
     this.variants.clear()
     this.detailFactory = detailFactory
     this.detail = null
@@ -98,11 +112,36 @@ export class SceneView {
     } else if (this.pass) {
       this.renderer.update(this.model, this.pass, this.layer || 1)
     }
-    Object.assign(this.aim, this.homePose)
-    if (instant || this.reduce) Object.assign(this.view, this.homePose)
+    this.vel.yaw = this.vel.pitch = this.vel.x = this.vel.y = 0
+    if (preserveView && prevView && prevAim) {
+      Object.assign(this.view, prevView)
+      Object.assign(this.aim, prevAim)
+    } else {
+      Object.assign(this.aim, this.homePose)
+      if (instant || this.reduce) Object.assign(this.view, this.homePose)
+      else {
+        // Gentle cinematic breath-in glide when switching models
+        this.view.yaw = this.homePose.yaw - 0.14
+        this.view.magnification = Math.max(0.84, this.homePose.magnification * 0.92)
+      }
+    }
     this.mode = 'model'
     this.el.dataset.state = 'model'
     this.invalidateLayout()
+  }
+  focusPart(id, { zoom = null } = {}) {
+    const part = this.model?.byId?.get(id) || this.detail?.byId?.get(id)
+    if (!part || !this.w || !this.h) return
+    const p = part.pose || part
+    // Project relative to current center so camera smoothly glides to gently frame this sheet/stack
+    const cur = this.screen(p.x, p.y, p.z)
+    const offsetX = (this.w / 2 - cur.x) * 0.45
+    const offsetY = (this.h / 2 - cur.y) * 0.45
+    this.vel.yaw = this.vel.pitch = this.vel.x = this.vel.y = 0
+    this.aim.x = clamp(this.aim.x + offsetX, -this.w * 0.38, this.w * 0.38)
+    this.aim.y = clamp(this.aim.y + offsetY, -this.h * 0.32, this.h * 0.32)
+    if (zoom != null) this.aim.magnification = clamp(Math.max(this.aim.magnification, zoom), 0.7, 2.2)
+    this.cameraDirty = this.dirty = true
   }
   refreshWeights(subset = null) {
     if (this.model?.hasCustomWeights) this.renderer.update(this.model, this.pass, this.focus, subset)
@@ -242,7 +281,7 @@ export class SceneView {
           const { layer } = this.transfer
           this.transfer = null
           this.activate(layer)
-          this.travel(1, layerHome, 0.58)
+          this.travel(1, this.layerHomePose, 0.58)
         } else if (!this.open) {
           // Release the inner group from the scene. Keep its buffers cached.
           this.detail = null
@@ -252,13 +291,38 @@ export class SceneView {
       }
       return
     }
+    // Inertial fling coast after finger/mouse drag release (critically smooth Sound Atlas feel)
+    if (!this.points.size && !this.reduce) {
+      const decay = Math.exp(-dt * 4.8)
+      const moving =
+        Math.abs(this.vel.yaw) + Math.abs(this.vel.pitch) > 0.0008 ||
+        Math.abs(this.vel.x) + Math.abs(this.vel.y) > 0.4
+      if (moving) {
+        this.aim.yaw += this.vel.yaw * dt
+        this.aim.pitch = clamp(this.aim.pitch + this.vel.pitch * dt, -1.44, 1.44)
+        this.aim.x += this.vel.x * dt
+        this.aim.y += this.vel.y * dt
+        this.vel.yaw *= decay
+        this.vel.pitch *= decay
+        this.vel.x *= decay
+        this.vel.y *= decay
+        this.cameraDirty = this.dirty = true
+      } else {
+        this.vel.yaw = this.vel.pitch = this.vel.x = this.vel.y = 0
+      }
+    }
+    // Whisper-gentle dream-like ambient float when calm & zoomed out (stills cleanly on zoom/inspect)
+    if (!this.reduce && !this.points.size && !this.hover && this.mode === 'model') {
+      this.driftTime += dt
+      if (zoomDamp(this.view.magnification) > 0.02) this.cameraDirty = true
+    }
     for (const key of viewKeys) {
       const delta = Math.abs(this.view[key] - this.aim[key])
       if (delta > 0) {
         this.view[key] =
           this.reduce || delta < 0.0002
             ? this.aim[key]
-            : mix(this.view[key], this.aim[key], 1 - Math.exp(-dt * 14))
+            : mix(this.view[key], this.aim[key], 1 - Math.exp(-dt * 11.5))
         this.cameraDirty = this.dirty = true
       }
     }
@@ -271,14 +335,19 @@ export class SceneView {
       height = h / this.scale
     const focus = this.model.byId.get('layer-' + this.focus)
     const track = focus && !this.model.staticLayout ? focus.x * Math.sin(open * Math.PI) * 0.18 : 0
+    const damp = this.reduce || this.mode !== 'model' ? 0 : zoomDamp(v.magnification) * (1 - open)
+    const driftYaw = Math.sin(this.driftTime * 0.42) * 0.014 * damp
+    const driftPitch = Math.cos(this.driftTime * 0.31) * 0.006 * damp
+    const yaw = v.yaw + driftYaw
+    const pitch = clamp(v.pitch + driftPitch, -1.44, 1.44)
     camera.left = -width / 2 - v.x / this.scale
     camera.right = width / 2 - v.x / this.scale
     camera.top = height / 2 + v.y / this.scale
     camera.bottom = -height / 2 + v.y / this.scale
     camera.position.set(
-      track + 70 * Math.sin(v.yaw) * Math.cos(v.pitch),
-      70 * Math.sin(v.pitch),
-      70 * Math.cos(v.yaw) * Math.cos(v.pitch),
+      track + 70 * Math.sin(yaw) * Math.cos(pitch),
+      70 * Math.sin(pitch),
+      70 * Math.cos(yaw) * Math.cos(pitch),
     )
     camera.lookAt(track, 0, 0)
     camera.updateProjectionMatrix()
@@ -391,17 +460,21 @@ export class SceneView {
     if (!this.model.staticLayout && forward && target && (this.mode === 'model' || target !== this.focus)) {
       if (amount >= 0.08) {
         if (gesture) gesture.latched = true
+        haptic('drillIn')
         this.inspect('layer-' + target)
       }
       return
     }
     if (this.mode === 'layer' && !forward && this.aim.magnification * factor < 0.89) {
       if (gesture) gesture.latched = true
+      haptic('drillOut')
       this.inspect('overview')
       return
     }
     const last = this.aim.magnification
-    const next = clamp(last * factor, 0.47, 4.8)
+    const rawNext = last * factor
+    const next = clamp(rawNext, 0.47, 4.8)
+    if ((rawNext < 0.47 && last > 0.471) || (rawNext > 4.8 && last < 4.799)) haptic('boundary')
     const ratio = next / last
     this.aim.x = (this.aim.x - x) * ratio + x
     this.aim.y = (this.aim.y - y) * ratio + y
@@ -440,16 +513,41 @@ export class SceneView {
       { passive: false },
     )
     canvas.addEventListener('contextmenu', e => e.preventDefault())
-    canvas.addEventListener('pointerdown', e => {
+    const clearHoldTimers = () => {
+      clearTimeout(this.armTimer)
       clearTimeout(this.pressTimer)
+      this.armTimer = this.pressTimer = null
+    }
+    const fireLoupe = (clientX, clientY) => {
+      if (!this.start || this.loupeActive) return
+      clearHoldTimers()
+      this.start.moved = true
+      this.loupeActive = true
+      const origin = this.local({ x: clientX, y: clientY })
+      const hitId = this.pick(origin.x, origin.y, true)
+      const part = hitId ? this.model.byId.get(hitId) || this.detail?.byId.get(hitId) : null
+      pressRing.fire(part?.color)
+      haptic('press')
+      this.loupeLastId = hitId
+      this.loupeLastKind = part?.kind || null
+      if (hitId) this.showHover(hitId, true)
+    }
+    canvas.addEventListener('pointerdown', e => {
+      clearHoldTimers()
+      pressRing.hide()
+      this.loupeActive = false
+      this.vel.yaw = this.vel.pitch = this.vel.x = this.vel.y = 0
       this.clearHover()
       this.keyboardExploring = false
       this.wheel = null
       canvas.setPointerCapture(e.pointerId)
-      this.points.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      const now = performance.now()
+      this.points.set(e.pointerId, { x: e.clientX, y: e.clientY, t: now })
       this.start = {
         x: e.clientX,
         y: e.clientY,
+        t: now,
+        p0: e.pressure || 0,
         pan: e.button > 0 || e.shiftKey,
         moved: this.points.size > 1,
       }
@@ -460,21 +558,66 @@ export class SceneView {
         this.pinch = { id: this.pick(center.x, center.y, true), amount: 0 }
       } else if (e.pointerType === 'touch') {
         const origin = this.local(this.start)
+        const peekId = this.pick(origin.x, origin.y, true)
+        const peekColor = peekId
+          ? this.model.byId.get(peekId)?.color || this.detail?.byId.get(peekId)?.color
+          : null
+        this.armTimer = setTimeout(() => {
+          if (!this.start || this.start.moved || this.points.size !== 1) return
+          pressRing.arm(this.start.x, this.start.y, peekColor)
+        }, ARM_DELAY_MS)
         this.pressTimer = setTimeout(() => {
-          if (this.start.moved || this.points.size !== 1) return
-          this.start.moved = true
-          this.showHover(this.pick(origin.x, origin.y, true), true)
-        }, 420)
+          if (!this.start || this.start.moved || this.points.size !== 1) return
+          fireLoupe(this.start.x, this.start.y)
+        }, HOLD_MS)
       }
     })
     canvas.addEventListener('pointermove', e => {
+      const now = performance.now()
       if (this.points.has(e.pointerId)) {
         const old = this.points.get(e.pointerId),
-          point = { x: e.clientX, y: e.clientY }
+          point = { x: e.clientX, y: e.clientY, t: now }
         const dx = point.x - old.x,
           dy = point.y - old.y
-        if (distance(point, this.start) > 4) this.start.moved = true
-        if (this.sticky && distance(point, this.start) > 8) this.clearHover()
+        const dt = Math.max(0.008, (now - (old.t || now)) / 1000)
+
+        // Sound Atlas Held-Finger Loupe: glide across neural sheets to read & feel every layer!
+        if (this.loupeActive) {
+          pressRing.move(point.x, point.y)
+          const p = this.local(point)
+          const hitId = this.pick(p.x, p.y, true)
+          if (hitId && hitId !== this.loupeLastId) {
+            const part = this.model.byId.get(hitId) || this.detail?.byId.get(hitId)
+            const speed = clamp(Math.hypot(dx, dy) / (dt * 900), 0, 1)
+            const crossedKind = part?.kind && this.loupeLastKind && part.kind !== this.loupeLastKind
+            haptic(crossedKind ? 'boundary' : 'micro', { velocity: speed })
+            this.loupeLastId = hitId
+            this.loupeLastKind = part?.kind || null
+            if (part?.color) pressRing.fire(part.color)
+            this.showHover(hitId, true)
+          }
+          this.points.set(e.pointerId, point)
+          return
+        }
+
+        // Force-touch / growing finger pressure accelerates hold-to-peek loupe
+        if (
+          e.pointerType === 'touch' &&
+          this.points.size === 1 &&
+          !this.start.moved &&
+          this.start.p0 > 0 &&
+          e.pressure - this.start.p0 > FORCE_DELTA
+        ) {
+          fireLoupe(e.clientX, e.clientY)
+          return
+        }
+
+        if (distance(point, this.start) > (e.pointerType === 'touch' ? TOUCH_SLOP_PX : 4)) {
+          this.start.moved = true
+          clearHoldTimers()
+          pressRing.hide()
+        }
+        if (this.sticky && distance(point, this.start) > TOUCH_SLOP_PX) this.clearHover()
         if (this.points.size > 1) {
           const other = [...this.points.values()].find(p => p !== old)
           const center = this.local({ x: (point.x + other.x) / 2, y: (point.y + other.y) / 2 })
@@ -492,14 +635,19 @@ export class SceneView {
           if (this.start.pan) {
             this.aim.x += dx
             this.aim.y += dy
+            this.vel.x = mix(this.vel.x, clamp(dx / dt, -1400, 1400), 0.38)
+            this.vel.y = mix(this.vel.y, clamp(dy / dt, -1400, 1400), 0.38)
           } else {
             this.aim.yaw -= dx * 0.007
             this.aim.pitch = clamp(this.aim.pitch + dy * 0.006, -1.44, 1.44)
+            this.vel.yaw = mix(this.vel.yaw, clamp((-dx * 0.007) / dt, -3.6, 3.6), 0.38)
+            this.vel.pitch = mix(this.vel.pitch, clamp((dy * 0.006) / dt, -2.4, 2.4), 0.38)
           }
         }
         this.points.set(e.pointerId, point)
         this.dirty = true
-      } else if (e.pointerType !== 'touch' && !this.motion) {
+      } else if (e.pointerType !== 'touch' && !this.motion && now - this.lastHoverAt >= 28) {
+        this.lastHoverAt = now
         const p = this.local({ x: e.clientX, y: e.clientY })
         this.showHover(this.pick(p.x, p.y))
       }
@@ -508,20 +656,43 @@ export class SceneView {
       if (!this.sticky) this.clearHover()
     })
     const release = e => {
-      clearTimeout(this.pressTimer)
+      clearHoldTimers()
+      pressRing.hide()
+      const wasLoupe = this.loupeActive
+      this.loupeActive = false
       const p = this.local({ x: e.clientX, y: e.clientY })
-      const id =
+      const now = performance.now()
+      const isTap =
         e.type === 'pointerup' &&
         this.points.has(e.pointerId) &&
         !this.start.moved &&
         !this.start.pan &&
-        !this.motion
-          ? this.pick(p.x, p.y, e.pointerType === 'touch')
-          : null
+        !this.motion &&
+        !wasLoupe
+      const id = isTap ? this.pick(p.x, p.y, e.pointerType === 'touch') : null
+      // Stop residual fling if pointer lingered before lifting (>90ms pause)
+      const lastPt = this.points.get(e.pointerId)
+      if (!lastPt || now - (lastPt.t || now) > 90 || this.points.size > 1) {
+        this.vel.yaw = this.vel.pitch = this.vel.x = this.vel.y = 0
+      }
       this.points.delete(e.pointerId)
       if (!this.points.size) this.pinch = null
       if (!this.sticky) this.clearHover()
-      if (id) this.inspect(id)
+      if (id) {
+        haptic('touch')
+        this.inspect(id)
+      } else if (isTap) {
+        // Double-tap empty canvas -> smooth camera home glide (Sound Atlas gesture)
+        if (this.lastTapPos && now - this.lastTapAt < 340 && distance(p, this.lastTapPos) < 34) {
+          this.lastTapAt = 0
+          this.lastTapPos = null
+          haptic('land')
+          this.reset()
+        } else {
+          this.lastTapAt = now
+          this.lastTapPos = p
+        }
+      }
     }
     canvas.addEventListener('pointerup', release)
     canvas.addEventListener('pointercancel', release)

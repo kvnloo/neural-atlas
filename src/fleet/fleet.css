@@ -539,3 +539,401 @@
     grid-template-columns: repeat(6, 1fr);
   }
 }
+
+/* =====================================================================
+ * Sound Atlas Feel: Spring Motion, Press Ring, LM Families, Repos, A11y
+ * ===================================================================== */
+:root {
+  --ease-atlas: cubic-bezier(0.22, 1, 0.36, 1);
+  --spring-atlas: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Dream-like atmospheric glow via #viewport:before (never isolate #network mix-blend-mode: screen!) */
+#viewport:before {
+  background:
+    radial-gradient(ellipse 22% 58% at 18% 44%, #0adab814, transparent),
+    radial-gradient(ellipse 36% 66% at 50% 49%, #604cff16, transparent),
+    radial-gradient(ellipse 20% 50% at 83% 56%, #ff9d390e, transparent);
+}
+#inspector,
+#player {
+  contain: layout paint;
+}
+
+/* Sound Atlas growing finger press ring (arm -> fire -> fade) */
+.atlas-press-ring {
+  --c: var(--teal);
+  position: fixed;
+  left: -36px;
+  top: -36px;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  z-index: 60;
+  pointer-events: none;
+  opacity: 0;
+  border: 2px solid var(--c);
+  box-shadow:
+    0 0 24px color-mix(in srgb, var(--c) 48%, transparent),
+    inset 0 0 18px color-mix(in srgb, var(--c) 30%, transparent);
+  transform: scale(0.3);
+  will-change: transform, opacity;
+}
+.atlas-press-ring.arm {
+  animation: atlas-press-arm 0.42s cubic-bezier(0.3, 0.7, 0.3, 1) forwards;
+}
+.atlas-press-ring.on {
+  animation: atlas-press-on 0.28s var(--spring-atlas) forwards;
+}
+.atlas-press-ring.out {
+  animation: atlas-press-out 0.22s ease-out forwards;
+}
+@keyframes atlas-press-arm {
+  from {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+  to {
+    opacity: 0.78;
+    transform: scale(0.86);
+  }
+}
+@keyframes atlas-press-on {
+  from {
+    opacity: 0.78;
+    transform: scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+@keyframes atlas-press-out {
+  from {
+    opacity: 0.6;
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.48);
+  }
+}
+
+/* S-tier UI micro-animations: popovers, dialogs, hover cards, swipe beats, tactile springs */
+#popover:not([hidden]) {
+  animation: atlas-pop-in 0.22s var(--spring-atlas) both;
+}
+@keyframes atlas-pop-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+dialog[open] {
+  animation: atlas-dialog-in 0.28s var(--ease-atlas) both;
+}
+dialog[open]::backdrop {
+  animation: atlas-backdrop-in 0.22s ease-out both;
+}
+@keyframes atlas-dialog-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes atlas-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.tip-card {
+  transition: border-color 0.22s var(--ease-atlas);
+}
+.labels .annotation {
+  transition: opacity 0.22s var(--ease-atlas);
+}
+#inspector .ins-block {
+  animation: atlas-ins-rise 0.26s var(--ease-atlas) backwards;
+}
+@keyframes atlas-ins-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+}
+
+/* Spring tactile press feedback across controls */
+.atlas-chip,
+.atlas-row-btn,
+.atlas-repo-btn,
+.atlas-copy-cmd,
+.trace-chap-btn,
+.trace-spd,
+.play,
+.square,
+.wide-action,
+.navbar nav button,
+.token {
+  transition:
+    transform 0.28s var(--spring-atlas),
+    background 0.2s var(--ease-atlas),
+    border-color 0.2s var(--ease-atlas),
+    color 0.2s var(--ease-atlas),
+    box-shadow 0.25s var(--ease-atlas);
+}
+.atlas-chip:active,
+.atlas-row-btn:active,
+.atlas-repo-btn:active,
+.atlas-copy-cmd:active,
+.trace-chap-btn:active,
+.trace-spd:active,
+.wide-action:active,
+.token:active {
+  transform: scale(0.95);
+}
+.play:active,
+.square:active {
+  transform: scale(0.9);
+}
+.play[aria-label='Pause'] {
+  box-shadow:
+    0 0 0 4px rgba(70, 245, 222, 0.16),
+    0 6px 22px -4px rgba(70, 245, 222, 0.45);
+}
+
+/* Sound Atlas directional chapter swipe slide */
+#now-text.sw-l {
+  animation: atlas-sw-l 0.28s var(--ease-atlas);
+}
+#now-text.sw-r {
+  animation: atlas-sw-r 0.28s var(--ease-atlas);
+}
+@keyframes atlas-sw-l {
+  0% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  42% {
+    transform: translateX(-18px);
+    opacity: 0;
+  }
+  58% {
+    transform: translateX(18px);
+    opacity: 0;
+  }
+  100% {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes atlas-sw-r {
+  0% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  42% {
+    transform: translateX(18px);
+    opacity: 0;
+  }
+  58% {
+    transform: translateX(-18px);
+    opacity: 0;
+  }
+  100% {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+/* LM Family badges & grouped picker headers */
+.family-pill {
+  --fc: #46f5de;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font: 600 10.5px var(--mono);
+  letter-spacing: 0.02em;
+  color: color-mix(in srgb, var(--fc) 82%, white);
+  background: color-mix(in srgb, var(--fc) 12%, #0c121e);
+  border: 1px solid color-mix(in srgb, var(--fc) 36%, transparent);
+  white-space: nowrap;
+}
+.family-pill::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--fc);
+  box-shadow: 0 0 8px var(--fc);
+}
+.fam-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--fc, var(--teal));
+  box-shadow: 0 0 10px var(--fc, var(--teal));
+  flex: none;
+}
+.pop-fam-head,
+.atlas-fam-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 8px 3px;
+  font: 600 10px var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.pop-fam-head i,
+.atlas-fam-head i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+}
+.atlas-fam-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* Direct Open Repo buttons + 1-click Copy local command */
+.repo-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  text-decoration: none;
+  color: var(--teal);
+  font-weight: 500;
+}
+.repo-nav-btn:hover {
+  color: #b8fff6;
+}
+.atlas-repo-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.atlas-repo-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 31px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--teal) 32%, var(--line));
+  background: color-mix(in srgb, var(--teal) 7%, #0f1623);
+  color: var(--white);
+  text-decoration: none;
+  font: 500 11.5px var(--sans, system-ui, sans-serif);
+}
+.atlas-repo-btn:hover {
+  border-color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 15%, #111c2b);
+  color: #dcfffa;
+}
+.atlas-repo-btn svg {
+  color: var(--teal);
+  flex: none;
+}
+.atlas-copy-cmd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  margin-top: 7px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #0a1019;
+  color: var(--sub);
+  text-align: left;
+  font: 400 11px var(--mono);
+}
+.atlas-copy-cmd code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.atlas-copy-cmd .copy-tag {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(70, 245, 222, 0.12);
+  color: var(--teal);
+  font: 600 10px var(--mono);
+}
+.atlas-copy-cmd:hover {
+  border-color: #36576c;
+}
+
+/* High-contrast keyboard accessibility rings */
+:is(button, a, input[type='range']):focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
+/* Mobile ergonomics: safe areas, comfortable >=40px tap targets, compact inspector tap toggle */
+@media (max-width: 850px) {
+  #player {
+    padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+  }
+  .ins-head {
+    cursor: pointer;
+    user-select: none;
+  }
+  .ins-head [data-action='panel'] {
+    display: none;
+  }
+  .ins-head::after {
+    content: 'Tap to fold';
+    margin-left: auto;
+    font: 500 10.5px var(--mono);
+    color: var(--muted);
+  }
+  #inspector.ins-compact .ins-head::after {
+    content: 'Tap to expand';
+    color: var(--teal);
+  }
+  #inspector.ins-compact .ins-block {
+    display: none;
+  }
+  .atlas-repo-btn,
+  .atlas-row-btn,
+  .trace-chap-btn,
+  .trace-spd {
+    min-height: 36px;
+  }
+  .family-pill {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

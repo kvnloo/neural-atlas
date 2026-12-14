@@ -1,6 +1,8 @@
 import { icon } from './icons.js'
 import { esc, clean, parts, pct } from './model.js'
 import { go } from './probes.js'
+import { catalogById, MODEL_CATALOG, LM_FAMILIES, ATLAS_REPOS } from './fleet/catalog.js'
+import { getSoundFeel } from './fleet/haptics.js'
 const sources = [
   ['Qwen model card', 'https://huggingface.co/Qwen/Qwen4-35B-A3B#model-overview'],
   ['Model configuration', 'https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/main/config.json'],
@@ -18,7 +20,35 @@ export const links = sources
   )
   .join('')
 
-export function aboutPanel() {
+export function aboutPanel({ activeModel = 'voltron' } = {}) {
+  if (activeModel && activeModel !== 'qwen4') {
+    const spec = catalogById(activeModel)
+    const repoLinks = [...(spec.repos || []), ATLAS_REPOS.atlas, ATLAS_REPOS.soundAtlas]
+      .filter((r, i, arr) => arr.findIndex(x => x.url === r.url) === i)
+      .map(
+        r =>
+          `<a href="${esc(r.url)}" rel="noopener noreferrer" target="_blank">${esc(r.label)} ${icon('ExternalLink', 13)}</a>`,
+      )
+      .join('')
+    return {
+      kicker: `${spec.familyLabel} · Neural Atlas`,
+      title: spec.name,
+      body: `<p>${esc(spec.whySpecial)}</p>
+      <section class="sub-section"><h3>How this architecture works</h3>
+        <p>${esc(spec.howItWorks)}</p>
+        ${spec.tryCmd ? `<p class="fine">Try it locally: <code>${esc(spec.tryCmd)}</code></p>` : ''}
+      </section>
+      <section class="sub-section"><h3>Explore all ${LM_FAMILIES.length - 1} LM families in this atlas</h3>
+        <p>Use the top-left model selector to jump between <b>${MODEL_CATALOG.length - 1} models</b> across Liquid LFM3, Inkling, HobbyLM (Fuel Labs), CUA System-1, Zyphra ZAYA, and Qwen — or open <b>SLM Network</b> to see how <code>functional-sr :8749</code> routes across distinct families without mixing base weights.</p>
+        <button class="inline-button" data-navigate="scale">Inspect parameter breakdown ${icon('ArrowRight', 15)}</button>
+      </section>
+      <section class="sub-section"><h3>Real GCP Spot TPU Trace</h3>
+        <p>Voltron’s 797.5s playback reconciles all <b>10,209 public exam items</b> (18,583,555 item + 175,837 closure = 18,759,392 tokens · $2.76 Spot TPU) across Core 6-Bench and OpenEvidence Medical 10-Bench, synced live between <b>Model view</b> and <b>GCP Trace</b> down to <code>0.05×</code> slow motion.</p>
+      </section>
+      <div class="sub-section"><h3>Open repositories &amp; weights</h3><div class="source-links">${repoLinks}</div></div>
+      <details><summary>Licenses and credits</summary><pre class="licenses">${esc(document.getElementById('licenses').textContent)}</pre></details>`,
+    }
+  }
   return {
     kicker: 'About the recording',
     title: 'Qwen4-35B-A3B',
@@ -196,9 +226,17 @@ export function settingsPanel({ scene }) {
     kicker: 'Neural Atlas',
     body: `<div class="switches">
       <button role="switch" data-toggle="labels" aria-checked="${scene.showLabels}"><span>3D labels<small>Show names and callouts</small></span><i></i></button>
-      <button role="switch" data-toggle="reduce" aria-checked="${scene.reduce}"><span>Reduce motion<small>Freeze ambient flow and skip view animations</small></span><i></i></button>
+      <button role="switch" data-toggle="reduce" aria-checked="${scene.reduce}"><span>Reduce motion<small>Freeze ambient drift and skip view animations</small></span><i></i></button>
+      <button role="switch" data-toggle="sound" aria-checked="${getSoundFeel()}"><span>Acoustic micro-ticks<small>Subtle &lt;8ms resonant clicks paired with tactile detents</small></span><i></i></button>
       <button role="switch" data-toggle="theme" aria-checked="${document.documentElement.dataset.theme === 'living-night'}"><span>Living Night glass<small>Warm obsidian and champagne-gold frosted panels</small></span><i></i></button>
       </div>
+      <section class="sub-section"><h3>Touch &amp; mobile gestures</h3><div class="shortcuts">
+        <div><span>Hold &amp; glide across sheets to read each layer</span><kbd>Hold + Glide</kbd></div>
+        <div><span>Pinch outward on a sheet to unfold its matrices</span><kbd>Pinch</kbd></div>
+        <div><span>Swipe the bottom player bar for next / prev chapter</span><kbd>Swipe ← →</kbd></div>
+        <div><span>Double-tap empty space to glide camera home</span><kbd>2× Tap</kbd></div>
+        <div><span>Drag timeline for magnetic chapter snap detents</span><kbd>Scrub</kbd></div>
+      </div></section>
       <section class="sub-section"><h3>Keyboard shortcuts</h3><div class="shortcuts">${keys.map(([feature, key]) => `<div><span>${feature}</span><kbd>${key}</kbd></div>`).join('')}</div></section>
       <p class="fine">Hover or touch and hold for a quick explanation. Pinch or scroll on a sheet to open it. Drag to rotate. Shift-drag or right-drag to pan. ${scene.lowPower ? 'The browser is using the Canvas fallback because WebGL2 is unavailable.' : 'The 3D view uses Three.js and WebGL2.'}</p>
       ${go('about', 'About this recording')}`,
