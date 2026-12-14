@@ -1,4 +1,5 @@
 import { scaleView } from './scale.js'
+import { mountFleet } from './fleet/index.js'
 import { fillIcons, icon } from './icons.js'
 import { SceneView } from './scene.js'
 import {
@@ -44,6 +45,7 @@ const state = {
 }
 const trace = () => examples[state.example]
 const scene = new SceneView($('#viewport'), selectPart)
+const fleet = mountFleet($('#fleet-view'))
 let pass, frame, stamp, lastInspectorLayer
 const read = () => ({ pass, frame, ex: trace(), layer: state.cursor, scene })
 const menus = attachMenus({
@@ -289,12 +291,20 @@ function changeView(view) {
     else button.removeAttribute('aria-current')
   }
   const scale = view === 'scale',
-    layer = view === 'layer'
-  $('#explorer').hidden = scale
+    layer = view === 'layer',
+    isFleet = view === 'fleet'
+  $('#explorer').hidden = scale || isFleet
   $('#parameters').hidden = !scale
-  $('#player').hidden = scale
+  $('#fleet-view').hidden = !isFleet
+  $('#player').hidden = scale || isFleet
   $('#app').classList.toggle('scale-view', scale)
   $('#explorer').classList.toggle('is-layer', layer)
+  if (isFleet) {
+    fleet.show()
+    scene.clearHover()
+    return
+  }
+  fleet.hide()
   if (scale) renderScale()
   $('#model-title').hidden = layer
   $('#layer-title').hidden = !layer
@@ -429,6 +439,13 @@ document.addEventListener('keydown', e => {
     return dialog.open('guide')
   }
   if (state.view === 'scale') return
+  if (state.view === 'fleet') {
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      fleet.step(e.key === 'ArrowLeft' ? -1 : 1)
+      e.preventDefault()
+    }
+    return
+  }
   if (
     e.key === ' ' &&
     e.target.closest('button') &&
@@ -469,7 +486,7 @@ let prev = performance.now()
 function loop(now) {
   const dt = Math.min(0.12, (now - prev) / 1000)
   prev = now
-  if (state.view !== 'scale' && !dialog.isOpen()) {
+  if (state.view !== 'scale' && state.view !== 'fleet' && !dialog.isOpen()) {
     if (state.playing) {
       state.tick = Math.min(maxTick(trace()), state.tick + (dt * state.speed * STAGES) / 4.6)
       if (state.tick >= maxTick(trace())) playing(false)
@@ -479,5 +496,20 @@ function loop(now) {
   }
   requestAnimationFrame(loop)
 }
+function applyRouteHash() {
+  const hash = (location.hash || '').replace(/^#/, '')
+  if (hash.startsWith('fleet')) {
+    const stop = hash.split('/')[1] || 'network'
+    changeView('fleet')
+    fleet.show(stop)
+  } else if (hash === 'model' || hash === 'layer' || hash === 'scale') {
+    changeView(hash)
+  } else if (location.protocol !== 'file:' && !hash) {
+    // Pages / local bridge opens directly into Architecture of Reuse; file:// preserves upstream Qwen4 landing for tests.
+    changeView('fleet')
+  }
+}
 update()
+applyRouteHash()
+window.addEventListener('hashchange', applyRouteHash)
 requestAnimationFrame(loop)

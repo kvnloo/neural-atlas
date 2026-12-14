@@ -11,7 +11,8 @@ export async function bundle() {
     build({
       ...common,
       stdin: {
-        contents: '@import "./src/style.css"; @import "./src/responsive.css";',
+        contents:
+          '@import "./src/style.css"; @import "./src/responsive.css"; @import "./src/fleet/fleet.css";',
         resolveDir: process.cwd(),
         loader: 'css',
       },
@@ -49,6 +50,13 @@ export async function bundle() {
       return `<script type="application/octet-stream" id="bin-${id}">${data}</script>`
     }),
   )
+  const [fleetRaw, fleetMeta] = await Promise.all([
+    readFile('data/fleet_items.bin'),
+    readFile('data/fleet_meta.json', 'utf8'),
+  ])
+  const fleetBin = `<script type="application/octet-stream" id="bin-fleet">${deflateRawSync(fleetRaw, { level: 6 }).toString('base64')}</script>`
+  const fleetMetaTag = `<script type="application/json" id="fleet-meta">${fleetMeta.replace(/<\/script/gi, '<\\/script')}</script>`
+
   const content = template
     .replace('/* STYLES */', () => css.outputFiles[0].text)
     .replace('/* JS */', () => js.outputFiles[0].text.replace(/<\/script/gi, '<\\/script'))
@@ -56,10 +64,19 @@ export async function bundle() {
       '<!-- BINARY -->',
       () =>
         binaries.join('\n') +
+        '\n' +
+        fleetBin +
+        '\n' +
+        fleetMetaTag +
         '\n<script type="text/plain" id="licenses">\n' +
         licenses.join('\n\n') +
         '\n</script>',
     )
+  // Fail-closed sanitization gate (strict zero-PLE & zero local filesystem path leakage)
+  if (/\bPLE\b/.test(content))
+    throw new Error('Sanitization gate failed: uppercase PLE token found in bundle')
+  if (/\/Users\/[a-zA-Z0-9._-]+/.test(content))
+    throw new Error('Sanitization gate failed: local /Users/ path found in bundle')
   await writeFile('index.html', content)
   console.log('Built offline index.html (' + (Buffer.byteLength(content) / 1e6).toFixed(2) + ' MB)')
 }

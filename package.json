@@ -8,6 +8,8 @@
     "build": "node scripts/build.mjs",
     "dev": "node scripts/dev.mjs",
     "live": ".venv/bin/python scripts/live.py",
+    "rt": "sh -c 'PY=\"${VOLTRON_PYTHON:-$HOME/.local/share/z0int/venvs/voltron-mlx/bin/python}\"; [ -x \"$PY\" ] || PY=python3; exec \"$PY\" scripts/voltron_rt.py \"$@\"' --",
+    "pack:fleet": "python3 scripts/pack_fleet.py",
     "test": "node --test tests/*.test.mjs",
     "test:browser": "node tests/browser.mjs",
     "test:zoom": "node tests/zoom.mjs",

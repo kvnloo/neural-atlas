@@ -138,6 +138,13 @@ export function makeDialog({ scene, playing, seek, read, navigate, choose }) {
         scene.reduce = !scene.reduce
         scene.dirty = true
       }
+      if (data.toggle === 'theme') {
+        const next = document.documentElement.dataset.theme === 'living-night' ? '' : 'living-night'
+        if (next) document.documentElement.dataset.theme = next
+        else delete document.documentElement.dataset.theme
+        button.setAttribute('aria-checked', next === 'living-night')
+        return
+      }
       button.setAttribute('aria-checked', data.toggle === 'labels' ? scene.showLabels : scene.reduce)
       return
     }

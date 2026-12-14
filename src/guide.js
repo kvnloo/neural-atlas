@@ -197,6 +197,7 @@ export function settingsPanel({ scene }) {
     body: `<div class="switches">
       <button role="switch" data-toggle="labels" aria-checked="${scene.showLabels}"><span>3D labels<small>Show names and callouts</small></span><i></i></button>
       <button role="switch" data-toggle="reduce" aria-checked="${scene.reduce}"><span>Reduce motion<small>Freeze ambient flow and skip view animations</small></span><i></i></button>
+      <button role="switch" data-toggle="theme" aria-checked="${document.documentElement.dataset.theme === 'living-night'}"><span>Living Night glass<small>Warm obsidian and champagne-gold frosted panels</small></span><i></i></button>
       </div>
       <section class="sub-section"><h3>Keyboard shortcuts</h3><div class="shortcuts">${keys.map(([feature, key]) => `<div><span>${feature}</span><kbd>${key}</kbd></div>`).join('')}</div></section>
       <p class="fine">Hover or touch and hold for a quick explanation. Pinch or scroll on a sheet to open it. Drag to rotate. Shift-drag or right-drag to pan. ${scene.lowPower ? 'The browser is using the Canvas fallback because WebGL2 is unavailable.' : 'The 3D view uses Three.js and WebGL2.'}</p>
