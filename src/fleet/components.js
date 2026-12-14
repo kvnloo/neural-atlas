@@ -1,0 +1,1037 @@
+// Level-3 Component Deep-Dive Metadata, Topology Neighbors & Interactive Weight Matrix Heatmap.
+// Pure ES module (Node-testable): covers EVERY internal 3D plate across all 9 custom architectures!
+import { short, two } from '../model.js'
+import { catalogById } from './catalog.js'
+
+const fmtMem = params => {
+  if (!params) return 'Activation / norm'
+  const bf16Mb = (params * 2) / 1e6
+  const q4Mb = (params * 0.55) / 1e6
+  const fmt = v => (v < 0.1 ? `${Math.round(v * 1000)} KB` : `${v.toFixed(v >= 10 ? 1 : 2)} MB`)
+  return `${fmt(bf16Mb)} BF16 · ${fmt(q4Mb)} Q4`
+}
+
+const fmtDim = n => Number(n || 0).toLocaleString('en-US')
+
+// Compute signed matrix distribution stats from Int8Array / Float32Array crop.
+// When targetRms is supplied (real Voltron BF16 checkpoint RMS), scales crop units proportionally.
+export function cropStats(crop, targetRms = null) {
+  if (!crop || !crop.length) {
+    return { count: 0, min: 0, max: 0, rms: 0, posPct: 50, negPct: 50, hotCount: 0, scale: 1 }
+  }
+  const n = crop.length
+  const isInt8 = crop instanceof Int8Array
+  let sq = 0
+  for (let i = 0; i < n; i++) {
+    const v = isInt8 ? crop[i] / 127 : crop[i]
+    sq += v * v
+  }
+  const rawRms = Math.sqrt(sq / n) || 1e-6
+  const scale = targetRms && targetRms > 0 ? targetRms / rawRms : 1
+  let min = Infinity
+  let max = -Infinity
+  let pos = 0
+  let neg = 0
+  let hot = 0
+  let sqScaled = 0
+  for (let i = 0; i < n; i++) {
+    const raw = isInt8 ? crop[i] / 127 : crop[i]
+    const v = raw * scale
+    if (v < min) min = v
+    if (v > max) max = v
+    if (raw > 0) pos++
+    else if (raw < 0) neg++
+    if (Math.abs(raw) >= 0.78) hot++
+    sqScaled += v * v
+  }
+  return {
+    count: n,
+    min,
+    max,
+    rms: Math.sqrt(sqScaled / n),
+    posPct: Math.round((pos / n) * 100),
+    negPct: Math.round((neg / n) * 100),
+    hotCount: hot,
+    scale,
+  }
+}
+
+export function cellInfoAt(crop, rows, cols, idx, targetRms = null) {
+  if (!crop || !crop.length || idx < 0 || idx >= rows * cols) return null
+  const r = Math.floor(idx / cols)
+  const c = idx % cols
+  const stats = cropStats(crop, targetRms)
+  const sampleIdx = Math.floor((idx * crop.length) / (rows * cols))
+  const raw = crop instanceof Int8Array ? crop[sampleIdx] / 127 : crop[sampleIdx]
+  const value = raw * stats.scale
+  return { row: r, col: c, raw, value, calibrated: !!(targetRms && targetRms > 0) }
+}
+
+function finalizeList(rawList) {
+  const byId = new Map(rawList.map(c => [c.id, c]))
+  return rawList.map((c, idx) => ({
+    ...c,
+    index: idx,
+    total: rawList.length,
+    prevId: rawList[(idx - 1 + rawList.length) % rawList.length].id,
+    nextId: rawList[(idx + 1) % rawList.length].id,
+    feedsFrom: (c.fromIds || [])
+      .map(id => byId.get(id))
+      .filter(Boolean)
+      .map(x => ({ id: x.id, label: x.shortName, color: x.color })),
+    sendsTo: (c.toIds || [])
+      .map(id => byId.get(id))
+      .filter(Boolean)
+      .map(x => ({ id: x.id, label: x.shortName, color: x.color })),
+  }))
+}
+
+function voltronComponents(fleetData, weights, layerNum) {
+  const v = fleetData.meta.voltron
+  const l = Math.max(1, Math.min(24, layerNum || 3))
+  const i = l - 1
+  const kind = v.layerTypes[i]
+  const st = v.layerStats[i]
+  const isConv = kind === 'conv'
+  const isFull = kind === 'full_attention'
+  const w1St = isConv ? st.subs[3] : st.subs[4]
+  const w3St = isConv ? st.subs[4] : st.subs[4]
+  const w2St = st.subs[5]
+  const outSt = isConv ? st.subs[2] : st.subs[3]
+
+  const projItems = isConv
+    ? [
+        {
+          id: 'proj-0',
+          title: 'conv.in_proj · B gate',
+          shortName: 'in_proj B',
+          stageTag: 'ShortConv Input',
+          color: '#35d9ff',
+          shape: [2048, 2048],
+          params: Math.round(st.subs[0].params / 3),
+          rms: st.subs[0].rms,
+          equation: 'B = slice_0(x · W_in_proj)   [6,144 → 2,048]',
+          inShape: '[B, T, 2,048]',
+          outShape: '[B, T, 2,048] B-gate',
+          why: 'First third of the fused 6,144×2,048 input projection. Modulates incoming tokens multiplicatively right before the 7-tap depthwise causal filter.',
+          realWeights: true,
+          provenance: 'Real BF16 · safetensors',
+          crop: weights?.layerSub(i, 0),
+          rows: 24,
+          cols: 16,
+          fromIds: ['mix'],
+          toIds: ['memory'],
+        },
+        {
+          id: 'proj-1',
+          title: 'conv.in_proj · C gate',
+          shortName: 'in_proj C',
+          stageTag: 'ShortConv Gate',
+          color: '#35d9ff',
+          shape: [2048, 2048],
+          params: Math.round(st.subs[0].params / 3),
+          rms: st.subs[0].rms,
+          equation: 'C = slice_1(x · W_in_proj)   [6,144 → 2,048]',
+          inShape: '[B, T, 2,048]',
+          outShape: '[B, T, 2,048] C-gate',
+          why: 'Second third of conv.in_proj. Gates the post-convolution output channel-by-channel so ShortConv acts like an input-selective local filter.',
+          realWeights: true,
+          provenance: 'Real BF16 · safetensors',
+          crop: weights?.layerSub(i, 0),
+          rows: 24,
+          cols: 16,
+          fromIds: ['mix'],
+          toIds: ['memory'],
+        },
+        {
+          id: 'proj-2',
+          title: 'conv.in_proj · X value',
+          shortName: 'in_proj X',
+          stageTag: 'ShortConv Value',
+          color: '#35d9ff',
+          shape: [2048, 2048],
+          params: Math.round(st.subs[0].params / 3),
+          rms: st.subs[0].rms,
+          equation: 'X = slice_2(x · W_in_proj)   [6,144 → 2,048]',
+          inShape: '[B, T, 2,048]',
+          outShape: '[B, T, 2,048] X-stream',
+          why: 'Value branch entering the 7-tap causal convolution after elementwise gating with B (B ⊙ X).',
+          realWeights: true,
+          provenance: 'Real BF16 · safetensors',
+          crop: weights?.layerSub(i, 0),
+          rows: 24,
+          cols: 16,
+          fromIds: ['mix'],
+          toIds: ['memory'],
+        },
+      ]
+    : [
+        {
+          id: 'proj-0',
+          title: 'Query projection (self_attn.q_proj)',
+          shortName: 'q_proj',
+          stageTag: isFull ? 'Full Attn · 16Q' : 'Sliding-256 · 16Q',
+          color: '#35d9ff',
+          shape: st.subs[0].shape,
+          params: st.subs[0].params,
+          rms: st.subs[0].rms,
+          equation: 'Q = RoPE(QK_Norm(x · W_q))   [16 heads × 128]',
+          inShape: '[B, T, 2,048]',
+          outShape: '[B, 16, T, 128]',
+          why: 'Produces 16 query heads (head_dim=128) with QK-RMSNorm and partial RoPE (0.5) to interrogate prior tokens across context.',
+          realWeights: true,
+          provenance: 'Real BF16 · safetensors',
+          crop: weights?.layerSub(i, 0),
+          rows: 24,
+          cols: 16,
+          fromIds: ['mix'],
+          toIds: ['memory'],
+        },
+        {
+          id: 'proj-1',
+          title: 'Key projection (self_attn.k_proj)',
+          shortName: 'k_proj',
+          stageTag: '4:1 GQA · 4KV',
+          color: '#53a8ff',
+          shape: st.subs[1].shape,
+          params: st.subs[1].params,
+          rms: st.subs[1].rms,
+          equation: 'K = RoPE(QK_Norm(x · W_k))   [4 KV heads × 128]',
+          inShape: '[B, T, 2,048]',
+          outShape: '[B, 4, T, 128]',
+          why: isFull
+            ? '4 grouped KV key heads cut KV cache 4× vs MHA — and on this Full-Attention layer, these exact K states bridge to LFM3-Audio-2B at 98.3% linear parity.'
+            : '4 grouped KV key heads stored in the bounded 256-token ring buffer so sliding layers never blow up memory at long context.',
+          realWeights: true,
+          provenance: 'Real BF16 · safetensors',
+          crop: weights?.layerSub(i, 1),
+          rows: 24,
+          cols: 16,
+          fromIds: ['mix'],
+          toIds: ['memory'],
+        },
+        {
+          id: 'proj-2',
+          title: 'Value projection (self_attn.v_proj)',
+          shortName: 'v_proj',
+          stageTag: '4:1 GQA · 4KV',
+          color: '#53a8ff',
+          shape: st.subs[2].shape,
+          params: st.subs[2].params,
+          rms: st.subs[2].rms,
+          equation: 'V = x · W_v   [4 KV heads × 128]',
+          inShape: '[B, T, 2,048]',
+          outShape: '[B, 4, T, 128]',
+          why: 'Stores the 4 grouped value heads retrieved by softmax attention weights. Shared 4-to-1 across the 16 query heads.',
+          realWeights: true,
+          provenance: 'Real BF16 · safetensors',
+          crop: weights?.layerSub(i, 2),
+          rows: 24,
+          cols: 16,
+          fromIds: ['mix'],
+          toIds: ['memory'],
+        },
+        {
+          id: 'proj-3',
+          title: 'Output gate (self_attn.gate_proj)',
+          shortName: 'gate_proj',
+          stageTag: '16H Sigmoid Gate',
+          color: '#7a7cff',
+          shape: st.gateStats.shape,
+          params: st.gateStats.params,
+          rms: st.gateStats.rms,
+          equation: 'g = σ(x · W_gate)   →   o = (g ⊙ Attn(Q,K,V)) · W_o',
+          inShape: '[B, T, 2,048]',
+          outShape: '[B, 16, T, 1] gate',
+          why: 'LFM3-style per-head sigmoid output gate that damps attention sinks and lets individual heads suppress noisy context cleanly before o_proj.',
+          realWeights: true,
+          provenance: 'Real BF16 · safetensors',
+          crop: weights?.layerGate(i),
+          rows: 16,
+          cols: 16,
+          fromIds: ['mix'],
+          toIds: ['attnOut'],
+        },
+      ]
+
+  const projIds = projItems.map(p => p.id)
+  const raw = [
+    {
+      id: 'mix',
+      title: 'Operator RMSNorm',
+      shortName: 'RMSNorm',
+      stageTag: `Layer ${two(l)} Entry`,
+      color: '#46f5de',
+      shape: [2048],
+      params: 2048,
+      rms: st.rms,
+      equation: 'x̂ = (x / √(mean(x²) + 1e-5)) ⊙ γ',
+      inShape: '[B, T, 2,048]',
+      outShape: '[B, T, 2,048]',
+      why: 'Stabilizes the 2,048-dim residual stream magnitude before splitting into the sequence mixer projections. Zero mean-centering overhead vs LayerNorm.',
+      realWeights: true,
+      provenance: 'Real BF16 · layer preview',
+      crop: weights?.layerMain(i),
+      rows: 24,
+      cols: 16,
+      fromIds: [],
+      toIds: projIds,
+    },
+    ...projItems,
+    {
+      id: 'memory',
+      title: isConv
+        ? 'Causal ShortConv (k=7)'
+        : isFull
+          ? 'Global Full GQA Attention'
+          : 'Sliding-256 GQA Attention',
+      shortName: isConv ? 'ShortConv k=7' : isFull ? 'Full Attn' : 'Sliding-256',
+      stageTag: isConv ? 'O(1) State Mixer' : isFull ? 'Global KV · C2C' : 'w=256 Ring KV',
+      color: isConv ? '#46f5de' : isFull ? '#c28bff' : '#53a8ff',
+      shape: isConv ? st.subs[1].shape : [16, 4, 128],
+      params: isConv ? st.subs[1].params : 0,
+      rms: isConv ? st.subs[1].rms : st.gateStats.rms,
+      equation: isConv
+        ? 'y = C ⊙ DepthwiseConv1D(B ⊙ X, W_k7)'
+        : isFull
+          ? 'Attn = softmax(Q·Kᵀ / √128) · V   [Global N]'
+          : 'Attn = softmax(Q·Kᵀ / √128 + M_256) · V   [w=256]',
+      inShape: isConv ? 'B, C, X [2,048]' : 'Q[16×128], K/V[4×128]',
+      outShape: '[B, T, 2,048]',
+      why: isConv
+        ? 'Depthwise 7-tap causal convolution [2,048 × 1 × 7]. Holds only a 6-token rolling buffer — constant O(1) memory regardless of prompt length.'
+        : isFull
+          ? 'One of only 6 global attention layers in Voltron. Connects distant reasoning steps across the entire sequence and bridges KV cache to LFM3-Audio-2B.'
+          : 'Attends strictly over the most recent 256 tokens so KV cache stays capped while preserving sharp local code and math structure.',
+      realWeights: true,
+      provenance: isConv ? 'Real BF16 · safetensors' : 'Real BF16 · gate crop',
+      crop: isConv ? weights?.layerSub(i, 1) : weights?.layerGate(i),
+      rows: isConv ? 24 : 16,
+      cols: 16,
+      fromIds: isConv ? ['proj-0', 'proj-1', 'proj-2'] : ['proj-0', 'proj-1', 'proj-2'],
+      toIds: ['attnOut'],
+    },
+    {
+      id: 'attnOut',
+      title: isConv ? 'conv.out_proj' : 'self_attn.o_proj',
+      shortName: 'Out proj',
+      stageTag: 'Residual Return',
+      color: '#7a7cff',
+      shape: outSt.shape,
+      params: outSt.params,
+      rms: outSt.rms,
+      equation: 'h_1 = x + (y · W_out)',
+      inShape: '[B, T, 2,048]',
+      outShape: '[B, T, 2,048]',
+      why: 'Mixes all channels/heads back into the shared 2,048-dim residual basis before the first residual skip addition.',
+      realWeights: true,
+      provenance: 'Real BF16 · safetensors',
+      crop: weights?.layerSub(i, isConv ? 2 : 3),
+      rows: 24,
+      cols: 16,
+      fromIds: isConv ? ['memory'] : ['memory', 'proj-3'],
+      toIds: ['moeMix'],
+    },
+    {
+      id: 'moeMix',
+      title: 'FFN RMSNorm',
+      shortName: 'FFN Norm',
+      stageTag: 'MLP Pre-Norm',
+      color: '#7a7cff',
+      shape: [2048],
+      params: 2048,
+      rms: st.rms,
+      equation: 'u = RMSNorm(x + Mixer(RMSNorm(x)))',
+      inShape: '[B, T, 2,048]',
+      outShape: '[B, T, 2,048]',
+      why: 'Normalizes the post-mixer residual stream before expanding 3.75× into Voltron’s dense 7,680-wide SwiGLU feed-forward network.',
+      realWeights: true,
+      provenance: 'Real BF16 · layer preview',
+      crop: weights?.layerMain(i),
+      rows: 24,
+      cols: 16,
+      fromIds: ['attnOut', 'mix'],
+      toIds: ['ffn-w1', 'ffn-w3'],
+    },
+    {
+      id: 'ffn-w1',
+      title: 'SwiGLU Gate (feed_forward.w1)',
+      shortName: 'SwiGLU w1',
+      stageTag: '3.75× Expand · SiLU',
+      color: '#c28bff',
+      shape: w1St.shape,
+      params: w1St.params,
+      rms: w1St.rms,
+      equation: 'g = SiLU(u · W_1)   [2,048 → 7,680]',
+      inShape: '[B, T, 2,048]',
+      outShape: '[B, T, 7,680]',
+      why: 'Computes the smooth SiLU activation gate across 7,680 intermediate neurons — controlling which factual and reasoning features fire per token.',
+      realWeights: true,
+      provenance: 'Real BF16 · safetensors',
+      crop: weights?.layerSub(i, isConv ? 3 : 4),
+      rows: 24,
+      cols: 16,
+      fromIds: ['moeMix'],
+      toIds: ['ffn-w2'],
+    },
+    {
+      id: 'ffn-w3',
+      title: 'SwiGLU Up (feed_forward.w3)',
+      shortName: 'SwiGLU w3',
+      stageTag: '3.75× Expand · Value',
+      color: '#ff7aa8',
+      shape: [7680, 2048],
+      params: w3St.params,
+      rms: isConv ? w3St.rms : null,
+      equation: 'v = u · W_3   →   h = SiLU(u · W_1) ⊙ (u · W_3)',
+      inShape: '[B, T, 2,048]',
+      outShape: '[B, T, 7,680]',
+      why: isConv
+        ? 'Linear expansion branch multiplied elementwise with SiLU(w1) to create rich bilinear feature interactions inside every layer.'
+        : 'Linear expansion branch [7,680 × 2,048] multiplied elementwise with SiLU(w1). (Attention layers pack Q/K/V/O/w1/w2 crops, so the heatmap previews w1.)',
+      realWeights: isConv,
+      provenance: isConv ? 'Real BF16 · safetensors' : 'Exact shape · shared w1 preview',
+      crop: weights?.layerSub(i, 4),
+      rows: 24,
+      cols: 16,
+      fromIds: ['moeMix'],
+      toIds: ['ffn-w2'],
+    },
+    {
+      id: 'ffn-w2',
+      title: 'SwiGLU Down (feed_forward.w2)',
+      shortName: 'SwiGLU w2',
+      stageTag: '3.75× Contract · Q3w2',
+      color: '#ffd580',
+      shape: w2St.shape,
+      params: w2St.params,
+      rms: w2St.rms,
+      equation: 'Δh = (SiLU(u·W_1) ⊙ (u·W_3)) · W_2   [7,680 → 2,048]',
+      inShape: '[B, T, 7,680]',
+      outShape: '[B, T, 2,048]',
+      why: 'Projects 7,680 gated features back to 2,048 dims. In Voltron’s 1.50 GB Q4+Q3w2 recipe, w2 tolerates 3-bit quantization cleanly with minimal KL drift.',
+      realWeights: true,
+      provenance: 'Real BF16 · safetensors',
+      crop: weights?.layerSub(i, 5),
+      rows: 24,
+      cols: 16,
+      fromIds: ['ffn-w1', 'ffn-w3'],
+      toIds: ['collect'],
+    },
+    {
+      id: 'collect',
+      title: 'Residual Stream Merge',
+      shortName: 'Merge',
+      stageTag: l === 24 ? 'To LM Head' : `To Layer ${two(l + 1)}`,
+      color: '#ffd580',
+      shape: [2048],
+      params: 0,
+      rms: st.rms,
+      equation: 'x_{l+1} = h_1 + Δh_FFN',
+      inShape: '[B, T, 2,048] + Δh',
+      outShape: l === 24 ? 'LM Head [128k]' : `Layer ${two(l + 1)} [2,048]`,
+      why: 'Adds the post-SwiGLU update onto the residual highway so gradients and token semantics flow cleanly across all 24 layers.',
+      realWeights: true,
+      provenance: 'Real BF16 · layer preview',
+      crop: weights?.layerMain(i),
+      rows: 24,
+      cols: 16,
+      fromIds: ['ffn-w2', 'moeMix'],
+      toIds: [],
+    },
+  ]
+
+  return finalizeList(
+    raw.map(c => ({
+      ...c,
+      shapeText: '[' + c.shape.map(fmtDim).join(' × ') + ']',
+      paramsText: c.params ? short(c.params) : 'Op / activation',
+      memText: fmtMem(c.params),
+    })),
+  )
+}
+
+function inklingComponents(fleetData, weights, layerNum, unrolled) {
+  const ink = fleetData.meta.inkling
+  const total = unrolled ? ink.visits : ink.uniqueBlocks
+  const l = Math.max(1, Math.min(total, layerNum || 1))
+  const i = l - 1
+  const isPrelude = i < 6
+  const isEpi = unrolled ? i >= 42 : i >= 18
+  const isCore = !isPrelude && !isEpi
+  const isGlobal = i % 6 === 5
+  const physIdx = !unrolled ? i : isPrelude ? i : isEpi ? i - 24 : 6 + ((i - 6) % 12)
+  const crop = k => weights?.derivedCrop(10 + ((physIdx * 3 + k) % 24), 24, 16)
+  const tag = isCore ? 'Looped Core ×3' : isPrelude ? 'Prelude 1×' : 'Epilogue 1×'
+  const d = 2304
+
+  const raw = [
+    {
+      id: 'mix',
+      title: 'Block RMSNorm',
+      shortName: 'RMSNorm',
+      stageTag: tag,
+      color: '#46f5de',
+      shape: [d],
+      params: d,
+      equation: 'x̂ = RMSNorm(x)   [d = 2,304]',
+      inShape: '[B, T, 2,304]',
+      outShape: '[B, T, 2,304]',
+      why: isCore
+        ? `Normalizes activations entering Physical Block ${two(physIdx + 1)} — reused across 3 sequential reasoning passes.`
+        : 'Normalizes the 2,304-dim residual stream at this single-pass boundary block.',
+      crop: crop(0),
+      fromIds: [],
+      toIds: ['proj-0', 'proj-1', 'proj-2', 'proj-3'],
+    },
+    {
+      id: 'proj-0',
+      title: 'ShortConv (k=4)',
+      shortName: 'ShortConv k=4',
+      stageTag: 'Local Mixing',
+      color: '#46f5de',
+      shape: [d, 4],
+      params: d * 4,
+      equation: 'c = CausalConv1D(x̂, k=4)',
+      inShape: '[B, T, 2,304]',
+      outShape: '[B, T, 2,304]',
+      why: '4-tap local depthwise convolution enriching local token n-grams right alongside attention.',
+      crop: crop(1),
+      fromIds: ['mix'],
+      toIds: ['memory'],
+    },
+    {
+      id: 'proj-1',
+      title: 'Query Projection (16Q)',
+      shortName: 'q_proj (16Q)',
+      stageTag: '16Q × 128',
+      color: '#35d9ff',
+      shape: [2048, d],
+      params: 2048 * d,
+      equation: 'Q = RoPE(x̂ · W_q)   [16 heads × 128]',
+      inShape: '[B, T, 2,304]',
+      outShape: '[B, 16, T, 128]',
+      why: '16 query heads interrogating either the 1,024-token sliding sink window or full global context.',
+      crop: crop(2),
+      fromIds: ['mix'],
+      toIds: ['memory'],
+    },
+    {
+      id: 'proj-2',
+      title: 'Key Projection (8KV)',
+      shortName: 'k_proj (8KV)',
+      stageTag: '2:1 GQA · 8KV',
+      color: '#53a8ff',
+      shape: [1024, d],
+      params: 1024 * d,
+      equation: 'K = RoPE(x̂ · W_k)   [8 KV heads × 128]',
+      inShape: '[B, T, 2,304]',
+      outShape: '[B, 8, T, 128]',
+      why: '8 KV key heads feeding Inkling’s sink + sliding-1024 KV cache, keeping RAM tight across 48 unrolled visits.',
+      crop: crop(3),
+      fromIds: ['mix'],
+      toIds: ['memory'],
+    },
+    {
+      id: 'proj-3',
+      title: 'Value Projection (8KV)',
+      shortName: 'v_proj (8KV)',
+      stageTag: '2:1 GQA · 8KV',
+      color: '#7a7cff',
+      shape: [1024, d],
+      params: 1024 * d,
+      equation: 'V = x̂ · W_v   [8 KV heads × 128]',
+      inShape: '[B, T, 2,304]',
+      outShape: '[B, 8, T, 128]',
+      why: 'Stores 8 value heads retrieved during each visit through the 12-block looped core.',
+      crop: crop(4),
+      fromIds: ['mix'],
+      toIds: ['memory'],
+    },
+    {
+      id: 'memory',
+      title: isGlobal ? 'Global GQA Attention' : 'Sliding-1024 + Sink Attention',
+      shortName: isGlobal ? 'Global Attn' : 'Sliding-1024',
+      stageTag: isGlobal ? '8 of 48 Visits' : '40 of 48 Visits',
+      color: isGlobal ? '#ffd580' : '#53a8ff',
+      shape: [16, 8, 128],
+      params: 0,
+      equation: isGlobal
+        ? 'Attn = softmax(Q·Kᵀ / √128) · V   [Global]'
+        : 'Attn = softmax(Q·Kᵀ / √128 + M_{sink+1024}) · V',
+      inShape: 'Conv + Q[16] + K/V[8]',
+      outShape: '[B, T, 2,048]',
+      why: isGlobal
+        ? 'Periodic full-sequence attention checkpoint synchronizing long-range state across loop passes.'
+        : 'Bounded 1,024-token sliding window with attention sinks to prevent attention drift during 3× looped execution.',
+      crop: crop(5),
+      fromIds: ['proj-0', 'proj-1', 'proj-2', 'proj-3'],
+      toIds: ['attnOut'],
+    },
+    {
+      id: 'attnOut',
+      title: 'Attention Output Projection',
+      shortName: 'o_proj',
+      stageTag: 'Residual Return',
+      color: '#7a7cff',
+      shape: [d, 2048],
+      params: d * 2048,
+      equation: 'h_1 = x + (Attn · W_o)',
+      inShape: '[B, T, 2,048]',
+      outShape: '[B, T, 2,304]',
+      why: 'Maps attention head outputs back into the 2,304-dim residual highway.',
+      crop: crop(6),
+      fromIds: ['memory'],
+      toIds: ['moeMix'],
+    },
+    {
+      id: 'moeMix',
+      title: 'MoE Router & Pre-Norm',
+      shortName: 'MoE Router',
+      stageTag: isCore ? 'Reused ×3 Passes' : 'Boundary MoE',
+      color: isCore ? '#ffd580' : '#c28bff',
+      shape: [64, d],
+      params: 64 * d,
+      equation: 'p = TopK(softmax(RMSNorm(h_1) · W_gate))',
+      inShape: '[B, T, 2,304]',
+      outShape: 'Active expert weights',
+      why: 'Routes each token to sparse experts. Inside the looped core, the same physical router can choose DIFFERENT experts on pass 1, 2, and 3!',
+      crop: crop(7),
+      fromIds: ['attnOut', 'mix'],
+      toIds: ['ffn-w1', 'ffn-w3'],
+    },
+    {
+      id: 'ffn-w1',
+      title: 'Active MoE Gate (w1)',
+      shortName: 'MoE w1',
+      stageTag: 'Sparse SwiGLU',
+      color: '#c28bff',
+      shape: [6144, d],
+      params: 6144 * d,
+      equation: 'g_e = SiLU(u · W_{1,e})',
+      inShape: '[B, T, 2,304]',
+      outShape: 'Routed expert gate',
+      why: 'SiLU gate projection inside the routed expert bank, doubling effective depth per stored weight across the 3× loop.',
+      crop: crop(8),
+      fromIds: ['moeMix'],
+      toIds: ['ffn-w2'],
+    },
+    {
+      id: 'ffn-w3',
+      title: 'Active MoE Up (w3)',
+      shortName: 'MoE w3',
+      stageTag: 'Sparse SwiGLU',
+      color: '#ff7aa8',
+      shape: [6144, d],
+      params: 6144 * d,
+      equation: 'v_e = u · W_{3,e}',
+      inShape: '[B, T, 2,304]',
+      outShape: 'Routed expert up',
+      why: 'Elementwise partner to SiLU(w1) inside each selected sparse expert.',
+      crop: crop(9),
+      fromIds: ['moeMix'],
+      toIds: ['ffn-w2'],
+    },
+    {
+      id: 'ffn-w2',
+      title: 'Expert Down Projection (w2)',
+      shortName: 'MoE w2',
+      stageTag: 'Weighted Sum',
+      color: '#ff9c59',
+      shape: [d, 6144],
+      params: d * 6144,
+      equation: 'Δh = Σ_e p_e · ((g_e ⊙ v_e) · W_{2,e})',
+      inShape: 'Routed expert hidden',
+      outShape: '[B, T, 2,304]',
+      why: 'Combines routed expert outputs weighted by router probability back into the 2,304-dim residual stream.',
+      crop: crop(10),
+      fromIds: ['ffn-w1', 'ffn-w3'],
+      toIds: ['collect'],
+    },
+    {
+      id: 'collect',
+      title: 'Residual Merge',
+      shortName: 'Merge',
+      stageTag:
+        !unrolled && l === 18 ? 'Loops ×2 → Block 07' : l === total ? 'To LM Head' : `To #${two(l + 1)}`,
+      color: '#ffd580',
+      shape: [d],
+      params: 0,
+      equation: 'x_{next} = h_1 + Δh_MoE',
+      inShape: '[B, T, 2,304]',
+      outShape:
+        !unrolled && l === 18 ? 'Loop → Block 07 (×2)' : l === total ? 'LM Head' : `Next #${two(l + 1)}`,
+      why:
+        !unrolled && l === 18
+          ? 'Exit of the 12-layer core! Activations arc back to Block 07 for passes 2 and 3 before continuing into the 6-block Epilogue.'
+          : 'Accumulates this block’s update onto the residual stream.',
+      crop: crop(11),
+      fromIds: ['ffn-w2', 'moeMix'],
+      toIds: [],
+    },
+  ]
+
+  return finalizeList(
+    raw.map(c => ({
+      ...c,
+      rms: null,
+      realWeights: false,
+      provenance: 'Config schematic · exact shapes',
+      rows: 24,
+      cols: 16,
+      shapeText: '[' + c.shape.map(fmtDim).join(' × ') + ']',
+      paramsText: c.params ? short(c.params) : 'Op / activation',
+      memText: fmtMem(c.params),
+    })),
+  )
+}
+
+function familyComponents(spec, weights, layerNum) {
+  const a = spec.archSpec
+  const total = a.layers
+  const l = Math.max(1, Math.min(total, layerNum || 1))
+  const i = l - 1
+  const kind = a.kindAt(i)
+  const d = a.dim
+  const isCua = spec.id === 'cua-s1'
+  const isZaya = spec.id === 'zaya'
+  const isHobbyEmbed = spec.id === 'hobbylm-embed'
+  const isMoe = kind === 'moe' || isZaya
+  const ffnW = isCua ? 512 : isHobbyEmbed ? 2048 : Math.round(d * 3.5)
+  const kvW = isCua ? 128 : Math.max(128, Math.round(d / 4))
+  const crop = k => weights?.derivedCrop(((a.seed || 7) + i * 5 + k) % 24, 24, 16)
+
+  const raw = [
+    {
+      id: 'mix',
+      title: isCua ? 'UTF-8 Byte Norm (d=128)' : 'Input RMSNorm',
+      shortName: isCua ? 'Byte Norm' : 'RMSNorm',
+      stageTag: `Layer ${two(l)} / ${total}`,
+      color: a.colA,
+      shape: [d],
+      params: d,
+      equation: `x̂ = RMSNorm(x)   [d = ${fmtDim(d)}]`,
+      inShape: `[B, T, ${fmtDim(d)}]`,
+      outShape: `[B, T, ${fmtDim(d)}]`,
+      why: isCua
+        ? 'Normalizes the 128-dim raw UTF-8 accessibility-tree byte embeddings with zero subword tokenizer.'
+        : `Normalizes the ${fmtDim(d)}-dim residual stream before ${a.labelAt(i)}.`,
+      crop: crop(0),
+      fromIds: [],
+      toIds: ['proj-0', 'proj-1', 'proj-2'],
+    },
+    {
+      id: 'proj-0',
+      title: isCua
+        ? i === 0
+          ? 'Byte Query (4H × 32)'
+          : 'Action Query (4 options)'
+        : isZaya
+          ? 'CCA Latent Conv Down-Proj'
+          : 'Query Projection (q_proj)',
+      shortName: isZaya ? 'CCA Down' : 'q_proj',
+      stageTag: isCua ? '4H × 32' : isZaya ? 'Latent CCA' : 'Query Heads',
+      color: a.colA,
+      shape: [d, d],
+      params: d * d,
+      equation: isZaya
+        ? 'q_lat = ConvDown(x̂ · W_q)'
+        : isCua
+          ? 'Q = x̂ · W_q   [4 heads × 32]'
+          : `Q = RoPE(x̂ · W_q)   [d = ${fmtDim(d)}]`,
+      inShape: `[B, T, ${fmtDim(d)}]`,
+      outShape: isCua ? '[B, 4, T, 32]' : `[B, H, T, d_h]`,
+      why: isCua
+        ? i === 0
+          ? '4 lightweight query heads attending over up to 224 raw UTF-8 accessibility bytes.'
+          : 'Queries the 4 candidate UI actions (fill, check, click, skip) directly over encoded screen state.'
+        : isZaya
+          ? 'Compresses queries into CCA convolutional latent space to cut KV memory across 40 layers.'
+          : `Projects the ${fmtDim(d)}-dim hidden vector into query heads for ${a.labelAt(i)}.`,
+      crop: crop(1),
+      fromIds: ['mix'],
+      toIds: ['memory'],
+    },
+    {
+      id: 'proj-1',
+      title: isZaya ? 'Compressed Latent Keys' : 'Key Projection (k_proj)',
+      shortName: isZaya ? 'Latent K' : 'k_proj',
+      stageTag: isCua ? '4H × 32' : 'Grouped KV',
+      color: a.colB,
+      shape: [kvW, d],
+      params: kvW * d,
+      equation: isZaya ? 'K_lat = ConvK(x̂ · W_k)' : `K = x̂ · W_k   [${fmtDim(kvW)} × ${fmtDim(d)}]`,
+      inShape: `[B, T, ${fmtDim(d)}]`,
+      outShape: `[B, KV, T, d_h]`,
+      why: isZaya
+        ? 'Compressed latent key cache dramatically shrinking memory bandwidth on Spot TPU & edge serving.'
+        : 'Grouped-query key projection minimizing KV cache footprint during long-context inference.',
+      crop: crop(2),
+      fromIds: ['mix'],
+      toIds: ['memory'],
+    },
+    {
+      id: 'proj-2',
+      title: isZaya ? 'Compressed Latent Values' : 'Value Projection (v_proj)',
+      shortName: isZaya ? 'Latent V' : 'v_proj',
+      stageTag: isCua ? 'DOM Values' : 'Grouped KV',
+      color: isCua || isZaya ? a.accent : '#7a7cff',
+      shape: [kvW, d],
+      params: kvW * d,
+      equation: `V = x̂ · W_v   [${fmtDim(kvW)} × ${fmtDim(d)}]`,
+      inShape: `[B, T, ${fmtDim(d)}]`,
+      outShape: `[B, KV, T, d_h]`,
+      why: isCua
+        ? 'Carries byte-level DOM attributes (role, name, aria-label, type) directly into the single-pass action scorer.'
+        : 'Grouped-query value heads weighted by attention scores to assemble contextual features.',
+      crop: crop(3),
+      fromIds: ['mix'],
+      toIds: ['memory'],
+    },
+    {
+      id: 'memory',
+      title: isCua
+        ? i === 0
+          ? 'Byte Self-Attention (4H)'
+          : 'Option-Attention Cross-Scorer'
+        : isZaya
+          ? 'Compressed Conv Attention (CCA)'
+          : isHobbyEmbed
+            ? 'Bidirectional 8Q/2KV GQA'
+            : 'Grouped-Query Attention',
+      shortName: isCua ? (i === 0 ? 'Byte Attn' : 'Option-Attn') : isZaya ? 'CCA Mixer' : 'GQA Attn',
+      stageTag: kind.toUpperCase(),
+      color: a.colB,
+      shape: [d],
+      params: 0,
+      equation: isHobbyEmbed
+        ? 'Attn = softmax(QK_Norm(Q)·QK_Norm(K)ᵀ / √d_h) · V   [Bidirectional]'
+        : isCua && i === 1
+          ? 'Scores = OptionAttn(Q_action, K_dom, V_dom) → {fill,check,click,skip}'
+          : 'Attn = softmax(Q·Kᵀ / √d_h) · V',
+      inShape: 'Q, K, V heads',
+      outShape: `[B, T, ${fmtDim(d)}]`,
+      why: a.bodyAt(i),
+      crop: crop(4),
+      fromIds: ['proj-0', 'proj-1', 'proj-2'],
+      toIds: ['attnOut'],
+    },
+    {
+      id: 'attnOut',
+      title: isZaya ? 'CCA Up-Proj + Residual Scalar' : 'Output Projection (o_proj)',
+      shortName: 'o_proj',
+      stageTag: 'Residual Return',
+      color: '#7a7cff',
+      shape: [d, d],
+      params: d * d,
+      equation: isZaya ? 'h_1 = x + α · UpProj(Attn)' : 'h_1 = x + (Attn · W_o)',
+      inShape: `[B, T, ${fmtDim(d)}]`,
+      outShape: `[B, T, ${fmtDim(d)}]`,
+      why: isZaya
+        ? 'Lifts CCA latent readout back to d=2,048 with learnable per-layer residual scaling.'
+        : `Projects concatenated head readouts back into the ${fmtDim(d)}-dim residual stream.`,
+      crop: crop(5),
+      fromIds: ['memory'],
+      toIds: ['moeMix'],
+    },
+    {
+      id: 'moeMix',
+      title: isZaya
+        ? 'ZAYA 3L Non-Linear Router'
+        : isHobbyEmbed && isMoe
+          ? 'Dropless Sigmoid Router (top-8 / 32)'
+          : isMoe
+            ? 'Sparse MoE Router'
+            : 'Post-Attention Norm',
+      shortName: isMoe ? 'MoE Router' : 'FFN Norm',
+      stageTag: isMoe ? 'Sparse Routing' : 'Dense MLP Norm',
+      color: isMoe ? a.accent : '#7a7cff',
+      shape: isMoe ? [32, d] : [d],
+      params: isMoe ? 32 * d : d,
+      equation:
+        isHobbyEmbed && isMoe
+          ? 'p = Top8(σ(u · W_router))   [32 experts, dropless]'
+          : isMoe
+            ? 'p = TopK(Router(RMSNorm(h_1)))'
+            : 'u = RMSNorm(h_1)',
+      inShape: `[B, T, ${fmtDim(d)}]`,
+      outShape: isMoe ? 'Active expert mask' : `[B, T, ${fmtDim(d)}]`,
+      why: isMoe
+        ? 'Activates only a small subset of experts per token so active FLOPs stay tiny while total capacity scales.'
+        : 'Normalizes post-attention activations before the dense SwiGLU feed-forward block.',
+      crop: crop(6),
+      fromIds: ['attnOut', 'mix'],
+      toIds: ['ffn-w1', 'ffn-w3'],
+    },
+    {
+      id: 'ffn-w1',
+      title: isMoe ? 'Routed Experts · Gate (w1)' : 'FFN Gate Projection (w1)',
+      shortName: isMoe ? 'Expert w1' : 'SwiGLU w1',
+      stageTag: isMoe ? 'Active Bank A' : 'SiLU Gate',
+      color: '#c28bff',
+      shape: [ffnW, d],
+      params: ffnW * d,
+      equation: `g = SiLU(u · W_1)   [${fmtDim(d)} → ${fmtDim(ffnW)}]`,
+      inShape: `[B, T, ${fmtDim(d)}]`,
+      outShape: `[B, T, ${fmtDim(ffnW)}]`,
+      why: isMoe
+        ? 'Gate weights of the active sparse experts chosen for the current token.'
+        : 'Expands features through a SiLU non-linearity to selectively gate MLP activations.',
+      crop: crop(7),
+      fromIds: ['moeMix'],
+      toIds: ['ffn-w2'],
+    },
+    {
+      id: 'ffn-w3',
+      title: isMoe ? 'Routed Experts · Up (w3)' : 'FFN Up Projection (w3)',
+      shortName: isMoe ? 'Expert w3' : 'SwiGLU w3',
+      stageTag: isMoe ? 'Active Bank B' : 'Up Branch',
+      color: '#ff7aa8',
+      shape: [ffnW, d],
+      params: ffnW * d,
+      equation: `v = u · W_3   →   h = g ⊙ v`,
+      inShape: `[B, T, ${fmtDim(d)}]`,
+      outShape: `[B, T, ${fmtDim(ffnW)}]`,
+      why: 'Parallel linear up-projection multiplied elementwise with SiLU(w1).',
+      crop: crop(8),
+      fromIds: ['moeMix'],
+      toIds: ['ffn-w2'],
+    },
+    {
+      id: 'ffn-w2',
+      title: isMoe ? 'Expert Down & Merge (w2)' : 'FFN Down Projection (w2)',
+      shortName: isMoe ? 'Expert w2' : 'SwiGLU w2',
+      stageTag: 'Contract to d',
+      color: '#ff9c59',
+      shape: [d, ffnW],
+      params: d * ffnW,
+      equation: `Δh = (g ⊙ v) · W_2   [${fmtDim(ffnW)} → ${fmtDim(d)}]`,
+      inShape: `[B, T, ${fmtDim(ffnW)}]`,
+      outShape: `[B, T, ${fmtDim(d)}]`,
+      why: `Contracts expanded hidden features back down to ${fmtDim(d)} residual dimensions.`,
+      crop: crop(9),
+      fromIds: ['ffn-w1', 'ffn-w3'],
+      toIds: ['collect'],
+    },
+    {
+      id: 'collect',
+      title: 'Residual Merge',
+      shortName: 'Merge',
+      stageTag: l === total ? `To ${a.outTitle || 'LM Head'}` : `To Layer ${two(l + 1)}`,
+      color: '#ffd580',
+      shape: [d],
+      params: 0,
+      equation: 'x_{l+1} = h_1 + Δh',
+      inShape: `[B, T, ${fmtDim(d)}] + Δh`,
+      outShape: l === total ? a.outTitle || 'Output' : `Layer ${two(l + 1)}`,
+      why:
+        l === total
+          ? `Adds the final block update and passes straight into ${a.outTitle || 'the output head'}.`
+          : `Adds the block update onto the residual stream entering Layer ${two(l + 1)}.`,
+      crop: crop(10),
+      fromIds: ['ffn-w2', 'moeMix'],
+      toIds: [],
+    },
+  ]
+
+  return finalizeList(
+    raw.map(c => ({
+      ...c,
+      rms: null,
+      realWeights: false,
+      provenance: 'Config schematic · exact shapes',
+      rows: 24,
+      cols: 16,
+      shapeText: '[' + c.shape.map(fmtDim).join(' × ') + ']',
+      paramsText: c.params ? short(c.params) : 'Op / activation',
+      memText: fmtMem(c.params),
+    })),
+  )
+}
+
+export function componentsForLayer({
+  activeModel,
+  fleetData,
+  weights,
+  layerNum = 1,
+  inklingUnrolled = false,
+}) {
+  if (activeModel === 'voltron') return voltronComponents(fleetData, weights, layerNum)
+  if (activeModel === 'inkling') return inklingComponents(fleetData, weights, layerNum, inklingUnrolled)
+  const spec = catalogById(activeModel)
+  if (spec?.archSpec) return familyComponents(spec, weights, layerNum)
+  return []
+}
+
+export function findComponent(list, partId) {
+  if (!list?.length || !partId) return null
+  return list.find(c => c.id === partId) || null
+}
+
+// High-DPI interactive signed matrix heatmap canvas renderer (positive teal, negative violet, hot gold peaks!)
+export function drawComponentHeatmap(canvas, { crop, rows = 24, cols = 16, hoverIdx = -1 } = {}) {
+  if (!canvas || !crop || !crop.length) return
+  const rect = canvas.getBoundingClientRect()
+  const cssW = Math.max(160, Math.round(rect.width || canvas.clientWidth || 320))
+  const cssH = Math.max(104, Math.round(rect.height || canvas.clientHeight || 148))
+  const dpr = Math.min(2, typeof devicePixelRatio !== 'undefined' ? devicePixelRatio : 1)
+  if (canvas.width !== cssW * dpr || canvas.height !== cssH * dpr) {
+    canvas.width = cssW * dpr
+    canvas.height = cssH * dpr
+  }
+  const g = canvas.getContext('2d')
+  if (!g) return
+  g.setTransform(dpr, 0, 0, dpr, 0, 0)
+  g.fillStyle = '#060b14'
+  g.fillRect(0, 0, cssW, cssH)
+
+  const cellW = cssW / cols
+  const cellH = cssH / rows
+  const pad = cellW > 8 && cellH > 5 ? 0.7 : 0.25
+  const isInt8 = crop instanceof Int8Array
+  const n = rows * cols
+  const len = crop.length
+
+  for (let j = 0; j < n; j++) {
+    const r = Math.floor(j / cols)
+    const c = j % cols
+    const raw = isInt8 ? crop[Math.floor((j * len) / n)] / 127 : crop[Math.floor((j * len) / n)]
+    const mag = Math.min(1, Math.abs(raw))
+    const e = Math.pow(mag, 0.72)
+    let R, G, B
+    if (mag >= 0.8) {
+      // Hot peak highlight in warm champagne gold
+      const h = (mag - 0.8) / 0.2
+      R = Math.round(215 + h * 40)
+      G = Math.round(182 + h * 44)
+      B = Math.round(92 + h * 60)
+    } else if (raw >= 0) {
+      // Positive weights: deep obsidian -> luminous cyan/mint
+      R = Math.round(10 + e * 64)
+      G = Math.round(22 + e * 222)
+      B = Math.round(34 + e * 194)
+    } else {
+      // Negative weights: deep obsidian -> electric indigo/violet
+      R = Math.round(18 + e * 168)
+      G = Math.round(16 + e * 92)
+      B = Math.round(42 + e * 212)
+    }
+    g.fillStyle = `rgb(${R},${G},${B})`
+    g.fillRect(c * cellW + pad, r * cellH + pad, Math.max(1, cellW - pad * 2), Math.max(1, cellH - pad * 2))
+  }
+
+  if (hoverIdx >= 0 && hoverIdx < n) {
+    const hr = Math.floor(hoverIdx / cols)
+    const hc = hoverIdx % cols
+    const x = hc * cellW
+    const y = hr * cellH
+    // Subtle crosshair guide lines
+    g.fillStyle = 'rgba(255,255,255,0.08)'
+    g.fillRect(0, y, cssW, cellH)
+    g.fillRect(x, 0, cellW, cssH)
+    // Crisp high-contrast target box around inspected weight cell
+    g.strokeStyle = '#ffffff'
+    g.lineWidth = 1.6
+    g.strokeRect(x + 0.8, y + 0.8, Math.max(2, cellW - 1.6), Math.max(2, cellH - 1.6))
+  }
+}

@@ -147,7 +147,8 @@ export class CanvasRenderer {
         p.id === state.selectedId ||
         p.layer === state.current ||
         (!p.layer && state.current && Math.abs(p.t - state.phase) < 0.1)
-      const dim = hasSpot && !spot && p.id !== state.hover ? 1 - 0.5 * spotLevel : 1
+      const dimFactor = state.spotlightStrong ? 0.72 : 0.5
+      const dim = hasSpot && !spot && p.id !== state.hover ? 1 - dimFactor * spotLevel : 1
       const [[a, b], [c, d], , [e, f]] = corners
       g.save()
       g.globalAlpha = (lit ? 1 : p.opacity * 0.9) * p.pose.opacity * dim

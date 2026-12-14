@@ -4,6 +4,7 @@ import { clean, esc, layerName, N, num, short, sparse, two } from '../model.js'
 import { OUTCOME_META } from './data.js'
 import { voltronLayerLabel } from './graphs.js'
 import { LM_FAMILIES, MODEL_CATALOG, ATLAS_REPOS, catalogById, allNetworkModels } from './catalog.js'
+import { componentsForLayer, findComponent, cropStats } from './components.js'
 
 export { LM_FAMILIES, MODEL_CATALOG, ATLAS_REPOS, catalogById, allNetworkModels }
 
@@ -207,7 +208,9 @@ export function layerHeaderInfo({
   activeModel,
   view,
   fleetData,
+  weights = null,
   selectedLayer = 1,
+  selectedPart = null,
   inklingUnrolled = false,
   netModelId = 'voltron-1.3',
   frontierS = 420.0,
@@ -215,6 +218,25 @@ export function layerHeaderInfo({
   frame = null,
   pass = null,
 }) {
+  if (view === 'layer' && selectedPart && activeModel !== 'qwen4' && activeModel !== 'network') {
+    const comps = componentsForLayer({
+      activeModel,
+      fleetData,
+      weights,
+      layerNum: selectedLayer,
+      inklingUnrolled,
+    })
+    const comp = findComponent(comps, selectedPart)
+    if (comp) {
+      const cat = catalogById(activeModel)
+      return {
+        color: comp.color,
+        title: `L${two(selectedLayer)} · ${comp.title}`,
+        sub: `${comp.shapeText} · ${comp.paramsText} · ${comp.provenance}`,
+        status: `${cat.name} · Component ${comp.index + 1}/${comp.total}`,
+      }
+    }
+  }
   if (view === 'trace') {
     const ctx = activeTraceContext(fleetData, frontierS, sampleIndex)
     return {
@@ -652,14 +674,14 @@ export function voltronInspector({
       </div>
     </div>
     <div class="deck-card">
-      <div class="ins-line"><span class="eyebrow">3D Matrix Remote</span><span class="note">Hover to spotlight · Tap to focus</span></div>
+      <div class="ins-line"><span class="eyebrow">3D Matrix Remote</span><span class="note">Hover to spotlight · Tap to expand</span></div>
       <div class="atlas-matrix-list">
         ${matRows
           .map(
             r =>
               `<button type="button" class="atlas-mat-btn ${selectedPart === r.plate ? 'is-picked' : ''}" data-plate-id="${r.plate}" data-sub-idx="${r.sub}" data-layer-num="${lNum}" style="--mc:${r.c}">
                 <span class="mat-l"><i class="mat-pip"></i><span><b>${esc(r.label)}</b><small>[${r.shape.join('×')}]</small></span></span>
-                <span class="mono">${short(r.params)} · ${r.rms}</span>
+                <span class="mat-r"><span class="mono">${short(r.params)} · ${r.rms}</span><i class="mat-expand-ic" aria-hidden="true">${icon('ArrowUpRight', 12)}</i></span>
               </button>`,
           )
           .join('')}
@@ -820,14 +842,14 @@ export function inklingInspector({
       </div>
     </div>
     <div class="deck-card">
-      <div class="ins-line"><span class="eyebrow">3D Block Internals</span><span class="note">Hover / click to focus</span></div>
+      <div class="ins-line"><span class="eyebrow">3D Block Internals</span><span class="note">Hover to spotlight · Tap to expand</span></div>
       <div class="atlas-matrix-list">
         ${rows
           .map(
             r =>
               `<button type="button" class="atlas-mat-btn ${selectedPart === r.plate ? 'is-picked' : ''}" data-plate-id="${r.plate}" data-layer-num="${lNum}" style="--mc:${r.c}">
                 <span class="mat-l"><i class="mat-pip"></i><b>${esc(r.label)}</b></span>
-                <span class="mono">${esc(r.shape)}</span>
+                <span class="mat-r"><span class="mono">${esc(r.shape)}</span><i class="mat-expand-ic" aria-hidden="true">${icon('ArrowUpRight', 12)}</i></span>
               </button>`,
           )
           .join('')}
@@ -1054,14 +1076,14 @@ export function familyModelInspector({
       </div>
     </div>
     <div class="deck-card">
-      <div class="ins-line"><span class="eyebrow">3D Block Remote</span><span class="note">Hover to spotlight · Tap to unfold</span></div>
+      <div class="ins-line"><span class="eyebrow">3D Block Remote</span><span class="note">Hover to spotlight · Tap to expand</span></div>
       <div class="atlas-matrix-list">
         ${matRows
           .map(
             r =>
               `<button type="button" class="atlas-mat-btn ${selectedPart === r.plate ? 'is-picked' : ''}" data-plate-id="${r.plate}" data-layer-num="${lNum}" style="--mc:${r.c}">
                 <span class="mat-l"><i class="mat-pip"></i><b>${esc(r.label)}</b></span>
-                <span class="mono">${esc(r.shape)}</span>
+                <span class="mat-r"><span class="mono">${esc(r.shape)}</span><i class="mat-expand-ic" aria-hidden="true">${icon('ArrowUpRight', 12)}</i></span>
               </button>`,
           )
           .join('')}
@@ -1075,6 +1097,114 @@ export function familyModelInspector({
         <span class="wave" style="height:46px;margin-top:5px">${wave(crop, 82)}</span>
       </div>
       <div style="margin-top:8px">${repoButtonsHtml(spec.repos.slice(0, 2))}</div>
+    </div>`
+}
+
+// =========================================================================
+// 3b. Level-3 Expanded Component Deep-Dive Bottom Deck (ALL 9 Custom Models)
+// =========================================================================
+export function componentDetailInspector({
+  activeModel,
+  fleetData,
+  weights,
+  layerNum = 1,
+  partId,
+  inklingUnrolled = false,
+}) {
+  const comps = componentsForLayer({ activeModel, fleetData, weights, layerNum, inklingUnrolled })
+  const comp = findComponent(comps, partId)
+  if (!comp) return null
+
+  const cat = catalogById(activeModel)
+  const stats = cropStats(comp.crop, comp.realWeights ? comp.rms : null)
+  const fmtSigned = v => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(comp.realWeights && comp.rms ? 4 : 2)
+  const unitTag = comp.realWeights && comp.rms ? 'BF16 scale' : 'norm. units'
+  const linkPrefix = activeModel === 'inkling' && inklingUnrolled ? '#inkling/unrolled' : '#' + activeModel
+  const compHash = `${linkPrefix}/layer/${layerNum}/${comp.id}`
+  const layerLbl =
+    activeModel === 'inkling' && inklingUnrolled ? `Visit ${two(layerNum)}` : `Layer ${two(layerNum)}`
+
+  const flowChips = (items, emptyText) =>
+    items.length
+      ? items
+          .map(
+            n =>
+              `<button type="button" class="comp-flow-chip" data-plate-id="${esc(n.id)}" data-layer-num="${layerNum}" style="--mc:${n.color}"><i class="mat-pip"></i><span>${esc(n.label)}</span></button>`,
+          )
+          .join('')
+      : `<span class="note">${esc(emptyText)}</span>`
+
+  return `<div class="deck-card">
+      <div class="comp-top-bar">
+        <div class="comp-crumb">
+          <button type="button" class="crumb-link" data-view="model">${esc(cat.name)}</button>
+          <span aria-hidden="true">›</span>
+          <button type="button" class="crumb-link" data-collapse-component>${layerLbl}</button>
+          <span aria-hidden="true">›</span>
+          <strong style="color:${comp.color}">${esc(comp.shortName)}</strong>
+        </div>
+        <div class="comp-stepper">
+          <button type="button" class="inline-mini" data-plate-id="${esc(comp.prevId)}" data-layer-num="${layerNum}" title="Previous component in pipeline" aria-label="Previous component">‹</button>
+          <span class="mono">${comp.index + 1}/${comp.total}</span>
+          <button type="button" class="inline-mini" data-plate-id="${esc(comp.nextId)}" data-layer-num="${layerNum}" title="Next component in pipeline" aria-label="Next component">›</button>
+        </div>
+      </div>
+      <div class="ins-line" style="margin-top:6px">
+        <span class="eyebrow" style="color:${comp.color}">${esc(comp.stageTag)}</span>
+        <span class="deck-prov ${comp.realWeights ? '' : 'schematic'}">${esc(comp.provenance)}</span>
+      </div>
+      <div class="trace-beat-title">${esc(comp.title)}</div>
+      <div class="comp-eq"><code>${esc(comp.equation)}</code></div>
+      <dl class="atlas-kv" style="margin-top:8px">
+        <dt>Tensor shape</dt><dd>${esc(comp.shapeText)}</dd>
+        <dt>Parameters</dt><dd>${esc(comp.paramsText)}</dd>
+        <dt>Footprint</dt><dd>${esc(comp.memText)}</dd>
+        <dt>Tensor flow</dt><dd>${esc(comp.inShape)} → ${esc(comp.outShape)}</dd>
+      </dl>
+    </div>
+    <div class="deck-card">
+      <div class="ins-line">
+        <span class="eyebrow">Interactive Weight Matrix</span>
+        <span class="mono" id="comp-cell-readout" style="font-size:11px;color:var(--teal);white-space:nowrap">Hover / tap cell</span>
+      </div>
+      <div class="comp-heat-wrap" data-no-sheet-drag>
+        <canvas
+          id="comp-heat"
+          class="comp-heat"
+          data-no-sheet-drag
+          data-comp-rows="${comp.rows}"
+          data-comp-cols="${comp.cols}"
+          aria-label="Interactive weight matrix heatmap for ${esc(comp.title)}"
+        ></canvas>
+      </div>
+      <div class="comp-heat-legend">
+        <span><i class="swatch neg"></i>Negative</span>
+        <span><i class="swatch pos"></i>Positive</span>
+        <span><i class="swatch peak"></i>Peak</span>
+        <span class="mono" style="margin-left:auto">${comp.rows}×${comp.cols} sample · ${unitTag}</span>
+      </div>
+      <div class="comp-stats-grid">
+        <div><span>Min</span><b>${fmtSigned(stats.min)}</b></div>
+        <div><span>RMS</span><b>${stats.rms.toFixed(comp.realWeights && comp.rms ? 4 : 2)}</b></div>
+        <div><span>Max</span><b>${fmtSigned(stats.max)}</b></div>
+        <div><span>Pos %</span><b>${stats.posPct}%</b></div>
+      </div>
+    </div>
+    <div class="deck-card">
+      <div class="ins-line"><span class="eyebrow">Pipeline Neighbors</span><span class="note">Tap to pan 3D</span></div>
+      <div class="comp-flow-group">
+        <span class="comp-flow-lbl">Feeds from</span>
+        <div class="comp-flow-chips">${flowChips(comp.feedsFrom, 'Residual stream entry')}</div>
+      </div>
+      <div class="comp-flow-group" style="margin-top:7px">
+        <span class="comp-flow-lbl">Sends to</span>
+        <div class="comp-flow-chips">${flowChips(comp.sendsTo, layerNum === layerCountFor(activeModel, inklingUnrolled) ? 'Model output head' : `Next layer (#${two(layerNum + 1)})`)}</div>
+      </div>
+      <p class="trace-beat-body" style="margin-top:9px">${esc(comp.why)}</p>
+      <div class="deck-cta-row">
+        <button type="button" class="wide-action" data-collapse-component>${icon('ChevronLeft', 14)} All ${layerLbl} components</button>
+        <button type="button" class="atlas-chip" data-copy-hash="${esc(compHash)}" title="Copy direct link to ${esc(comp.shortName)}">${icon('Link2', 13)} Copy link</button>
+      </div>
     </div>`
 }
 

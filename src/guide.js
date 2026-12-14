@@ -232,9 +232,10 @@ export function settingsPanel({ scene }) {
       </div>
       <section class="sub-section"><h3>Touch &amp; mobile gestures</h3><div class="shortcuts">
         <div><span>Hold &amp; glide across sheets to read each layer</span><kbd>Hold + Glide</kbd></div>
-        <div><span>Pinch outward on a sheet to unfold its matrices</span><kbd>Pinch</kbd></div>
-        <div><span>Swipe the bottom player bar for next / prev chapter</span><kbd>Swipe ← →</kbd></div>
-        <div><span>Double-tap empty space to glide camera home</span><kbd>2× Tap</kbd></div>
+        <div><span>Pinch outward or tap a sheet to unfold its layer &amp; components</span><kbd>Pinch / Tap</kbd></div>
+        <div><span>Swipe up or down anywhere on the bottom deck to open / fold</span><kbd>Swipe ↑ ↓</kbd></div>
+        <div><span>Swipe horizontally on the deck title for next / prev layer</span><kbd>Swipe ← →</kbd></div>
+        <div><span>Double-tap empty space to center camera home</span><kbd>2× Tap</kbd></div>
         <div><span>Drag timeline for magnetic chapter snap detents</span><kbd>Scrub</kbd></div>
       </div></section>
       <section class="sub-section"><h3>Keyboard shortcuts</h3><div class="shortcuts">${keys.map(([feature, key]) => `<div><span>${feature}</span><kbd>${key}</kbd></div>`).join('')}</div></section>

@@ -7,6 +7,7 @@ import {
   Info,
   Maximize,
   Minimize,
+  Minimize2,
   Plus,
   Minus,
   Scan,
@@ -53,6 +54,8 @@ import {
   Workflow,
   MemoryStick,
   RefreshCw,
+  Volume2,
+  VolumeX,
 } from 'lucide'
 const icons = {
   Box,
@@ -63,6 +66,7 @@ const icons = {
   Info,
   Maximize,
   Minimize,
+  Minimize2,
   Plus,
   Minus,
   Scan,
@@ -109,6 +113,8 @@ const icons = {
   Workflow,
   MemoryStick,
   RefreshCw,
+  Volume2,
+  VolumeX,
 }
 export function icon(name, size = 18, weight = 1.7) {
   const paths = icons[name]

@@ -3,8 +3,22 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { decodeFleetBinary, buildSectorLayout } from '../src/fleet/data.js'
 import { MODEL_CATALOG, LM_FAMILIES, allNetworkModels, catalogById } from '../src/fleet/catalog.js'
-import { createHapticEngine, buildHapticEvent, stickySnap, HAPTIC_VOCAB } from '../src/fleet/haptics.js'
-import { stepSpring, rubberBand, pickSnap, computeSnaps, snapOnSelect } from '../src/fleet/sheet.js'
+import {
+  createHapticEngine,
+  buildHapticEvent,
+  stickySnap,
+  defaultBrowserSound,
+  HAPTIC_VOCAB,
+} from '../src/fleet/haptics.js'
+import {
+  stepSpring,
+  rubberBand,
+  pickSnap,
+  chooseSwipeSnap,
+  computeSnaps,
+  snapOnSelect,
+} from '../src/fleet/sheet.js'
+import { componentsForLayer, findComponent, cropStats, cellInfoAt } from '../src/fleet/components.js'
 import { parseRoute, serializeRoute, EXPERIMENT_PRESETS } from '../src/fleet/routes.js'
 import {
   buildSharePayload,
@@ -409,4 +423,95 @@ test('share payload builder and privacy-first visitor counter enforce offline ze
     ['/api/views', 'POST'],
     ['/api/views', 'GET'],
   ])
+})
+
+test('defaultBrowserSound defaults ON and honors explicit mute persistence; chooseSwipeSnap steps decisively', () => {
+  assert.equal(defaultBrowserSound({ getItem: () => null }), true)
+  assert.equal(defaultBrowserSound({ getItem: () => '1' }), true)
+  assert.equal(defaultBrowserSound({ getItem: () => '0' }), false)
+
+  const snaps = computeSnaps({ H: 844, W: 390, peekH: 132, topLimit: 68 })
+  // Subtle deliberate 55px upward swipe from peek must open to half (never stubbornly snap back!)
+  assert.equal(
+    chooseSwipeSnap({ y: snaps.peek - 55, s0: snaps.peek, v: -180, snaps, current: 'peek' }),
+    'half',
+  )
+  // Subtle deliberate 55px downward swipe from half must fold back to peek
+  assert.equal(
+    chooseSwipeSnap({ y: snaps.half + 55, s0: snaps.half, v: 180, snaps, current: 'half' }),
+    'peek',
+  )
+  // Fast upward flick from peek jumps straight to full
+  assert.equal(
+    chooseSwipeSnap({ y: snaps.peek - 120, s0: snaps.peek, v: -2600, snaps, current: 'peek' }),
+    'full',
+  )
+})
+
+test('Level-3 component metadata covers every 3D plate across Voltron, Inkling, and all 7 family models', () => {
+  const fleetStub = { meta }
+  const fakeWeights = {
+    layerMain: () => new Int8Array(2048).map((_, i) => ((i * 37) % 251) - 125),
+    layerSub: () => new Int8Array(384).map((_, i) => ((i * 29) % 251) - 125),
+    layerGate: () => new Int8Array(256).map((_, i) => ((i * 19) % 251) - 125),
+    derivedCrop: (seed, r, c) => new Int8Array(r * c).map((_, i) => (((i + seed) * 31) % 251) - 125),
+  }
+
+  // Voltron Conv (L01) and Full Attention (L03)
+  for (const [layerNum, expectedCount] of [
+    [1, 11],
+    [3, 12],
+  ]) {
+    const graph = makeVoltronLayerGraph(fleetStub, fakeWeights, layerNum)
+    const comps = componentsForLayer({
+      activeModel: 'voltron',
+      fleetData: fleetStub,
+      weights: fakeWeights,
+      layerNum,
+    })
+    assert.equal(comps.length, expectedCount)
+    const graphIds = new Set(graph.plates.map(p => p.id))
+    for (const c of comps) {
+      assert.ok(graphIds.has(c.id), `Voltron L${layerNum} component ${c.id} missing from 3D graph`)
+      assert.ok(c.crop && c.crop.length > 0, `Voltron L${layerNum} ${c.id} missing crop`)
+    }
+    const q = findComponent(comps, 'proj-0')
+    const st = cropStats(q.crop, q.rms)
+    assert.ok(st.count === 384 && st.rms > 0 && st.max > st.min)
+    const cell = cellInfoAt(q.crop, q.rows, q.cols, 17, q.rms)
+    assert.equal(cell.row, 1)
+    assert.equal(cell.col, 1)
+    assert.equal(cell.calibrated, true)
+  }
+
+  // Inkling (24 physical + 48 unrolled) and all 7 family models
+  for (const [id, layerNum, unrolled] of [
+    ['inkling', 12, false],
+    ['inkling', 28, true],
+    ['hobbylm-embed', 7, false],
+    ['hobbylm-1b', 4, false],
+    ['cua-s1', 2, false],
+    ['zaya', 5, false],
+    ['qwen-0.5b', 3, false],
+    ['qwen3.5-4b', 6, false],
+    ['qwen3.8-27b', 8, false],
+  ]) {
+    const graph =
+      id === 'inkling'
+        ? makeInklingLayerGraph(fleetStub, fakeWeights, layerNum, { unrolled })
+        : makeFamilyLayerGraph(catalogById(id), fakeWeights, layerNum)
+    const comps = componentsForLayer({
+      activeModel: id,
+      fleetData: fleetStub,
+      weights: fakeWeights,
+      layerNum,
+      inklingUnrolled: unrolled,
+    })
+    assert.ok(comps.length >= 11, `Expected >=11 components for ${id}`)
+    const graphIds = new Set(graph.plates.map(p => p.id))
+    for (const c of comps) {
+      assert.ok(graphIds.has(c.id), `${id} L${layerNum} component ${c.id} missing from 3D graph`)
+      assert.equal(c.realWeights, false, `${id} must honestly label config schematic provenance`)
+    }
+  }
 })

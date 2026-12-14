@@ -98,7 +98,7 @@ export const HAPTIC_VOCAB = Object.freeze({
       { p: 'TICK', s: 0.62, d: 28 },
     ],
     ios: { intensity: 0.56, sharpness: 0.78 },
-    foley: { freq: 1120, freqTo: 1680, dur: 0.016, q: 11, gain: 0.028 },
+    foley: { freq: 1120, freqTo: 1680, dur: 0.022, q: 10, gain: 0.036, harmonic: 1.5 },
   },
   drillOut: {
     rank: 3,
@@ -111,7 +111,7 @@ export const HAPTIC_VOCAB = Object.freeze({
       { p: 'LOW_TICK', s: 0.26, d: 28 },
     ],
     ios: { intensity: 0.44, sharpness: 0.52 },
-    foley: { freq: 1520, freqTo: 980, dur: 0.016, q: 10, gain: 0.024 },
+    foley: { freq: 1520, freqTo: 980, dur: 0.022, q: 9, gain: 0.032, harmonic: 0.75 },
   },
   wave: {
     rank: 3,
@@ -262,14 +262,20 @@ export function stickySnap(raw, notches = [0, 21.8, 178.4, 348.4, 516.1, 727.0],
   return { value: raw, snapped: false, notch: null }
 }
 
-// Zero-asset Web Audio psychoacoustic micro-foley (<8ms damped resonant click + optional warm chord swell).
+export const SOUND_STORAGE_KEY = 'atlas-sound'
+
+// Default sound is ON in the browser unless the user explicitly persisted '0' (muted).
+export function defaultBrowserSound(storage = typeof localStorage !== 'undefined' ? localStorage : null) {
+  try {
+    return storage?.getItem?.(SOUND_STORAGE_KEY) !== '0'
+  } catch {
+    return true
+  }
+}
+
+// Zero-asset Web Audio psychoacoustic micro-foley (<25ms damped resonant clicks + gentle fifth shimmer).
 function createFoleySynth(win) {
   let ctx = null
-  if (win?.document?.addEventListener) {
-    win.document.addEventListener('visibilitychange', () => {
-      if (win.document.hidden && ctx?.state === 'running') ctx.suspend().catch(() => {})
-    })
-  }
   const ensure = () => {
     if (ctx) {
       if (ctx.state === 'suspended') ctx.resume().catch(() => {})
@@ -288,31 +294,73 @@ function createFoleySynth(win) {
     }
     return ctx
   }
+  const unlock = () => {
+    const ac = ensure()
+    if (ac?.state === 'suspended') ac.resume().catch(() => {})
+  }
+  if (win?.addEventListener) {
+    win.addEventListener('pointerdown', unlock, { capture: true, passive: true })
+    win.addEventListener('keydown', unlock, { capture: true, passive: true })
+  }
+  if (win?.document?.addEventListener) {
+    win.document.addEventListener('visibilitychange', () => {
+      if (win.document.hidden && ctx?.state === 'running') ctx.suspend().catch(() => {})
+    })
+  }
+  const schedule = (ac, f) => {
+    const t0 = ac.currentTime
+    const dur = Math.max(0.005, f.dur)
+    const peakGain = clamp((f.gain || 0.03) * 1.45, 0.01, 0.072)
+    const osc = ac.createOscillator()
+    const filter = ac.createBiquadFilter()
+    const g = ac.createGain()
+    osc.type = 'triangle'
+    osc.frequency.setValueAtTime(f.freq, t0)
+    if (f.freqTo) osc.frequency.exponentialRampToValueAtTime(Math.max(40, f.freqTo), t0 + dur)
+    filter.type = 'bandpass'
+    filter.frequency.setValueAtTime(f.freqTo ? (f.freq + f.freqTo) * 0.5 : f.freq, t0)
+    filter.Q.setValueAtTime(f.q ?? 8, t0)
+    g.gain.setValueAtTime(0.0001, t0)
+    g.gain.linearRampToValueAtTime(peakGain, t0 + 0.0014)
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur)
+    osc.connect(filter)
+    filter.connect(g)
+    g.connect(ac.destination)
+    osc.start(t0)
+    osc.stop(t0 + dur + 0.005)
+    if (f.harmonic) {
+      const hOsc = ac.createOscillator()
+      const hG = ac.createGain()
+      hOsc.type = 'sine'
+      hOsc.frequency.setValueAtTime(f.freq * f.harmonic, t0)
+      if (f.freqTo) {
+        hOsc.frequency.exponentialRampToValueAtTime(Math.max(60, f.freqTo * f.harmonic), t0 + dur)
+      }
+      hG.gain.setValueAtTime(0.0001, t0)
+      hG.gain.linearRampToValueAtTime(peakGain * 0.34, t0 + 0.002)
+      hG.gain.exponentialRampToValueAtTime(0.0001, t0 + dur * 1.15)
+      hOsc.connect(hG)
+      hG.connect(ac.destination)
+      hOsc.start(t0)
+      hOsc.stop(t0 + dur * 1.15 + 0.005)
+    }
+    return true
+  }
   return {
     play(f) {
       if (!f) return false
       const ac = ensure()
-      if (!ac || ac.state !== 'running') return false
-      const t0 = ac.currentTime,
-        dur = Math.max(0.004, f.dur)
-      const osc = ac.createOscillator(),
-        filter = ac.createBiquadFilter(),
-        g = ac.createGain()
-      osc.type = 'triangle'
-      osc.frequency.setValueAtTime(f.freq, t0)
-      if (f.freqTo) osc.frequency.exponentialRampToValueAtTime(Math.max(40, f.freqTo), t0 + dur)
-      filter.type = 'bandpass'
-      filter.frequency.setValueAtTime(f.freqTo ? (f.freq + f.freqTo) * 0.5 : f.freq, t0)
-      filter.Q.setValueAtTime(f.q ?? 8, t0)
-      g.gain.setValueAtTime(0.0001, t0)
-      g.gain.linearRampToValueAtTime(f.gain, t0 + 0.0012)
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur)
-      osc.connect(filter)
-      filter.connect(g)
-      g.connect(ac.destination)
-      osc.start(t0)
-      osc.stop(t0 + dur + 0.004)
-      return true
+      if (!ac) return false
+      if (ac.state === 'running') return schedule(ac, f)
+      if (ac.state === 'suspended') {
+        ac.resume()
+          .then(() => {
+            if (ac.state === 'running') schedule(ac, f)
+          })
+          .catch(() => {})
+        return true
+      }
+      return false
     },
   }
 }
@@ -412,6 +460,7 @@ export function createHapticEngine({
 let singleton = null
 let ringEl = null
 let armHapticT = 0
+const soundListeners = new Set()
 
 function ensureEngine() {
   if (singleton) return singleton
@@ -432,7 +481,7 @@ function ensureEngine() {
   }
   singleton = createHapticEngine({
     iosTick: iosLabel ? () => iosLabel.click() : null,
-    soundFeel: false,
+    soundFeel: defaultBrowserSound(),
   })
   return singleton
 }
@@ -451,11 +500,25 @@ export function haptic(kind = 'touch', opts) {
 }
 
 export function setSoundFeel(on) {
-  ensureEngine().setSoundFeel(on)
+  const next = !!on
+  ensureEngine().setSoundFeel(next)
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(SOUND_STORAGE_KEY, next ? '1' : '0')
+  } catch {}
+  for (const fn of soundListeners) {
+    try {
+      fn(next)
+    } catch {}
+  }
 }
 
 export function getSoundFeel() {
   return ensureEngine().soundFeel
+}
+
+export function onSoundChange(fn) {
+  soundListeners.add(fn)
+  return () => soundListeners.delete(fn)
 }
 
 export const pressRing = {
