@@ -291,6 +291,46 @@ export function terrainSamples(p, textureData = null) {
   return { raw, values, hot, rms, top, real, isInt8: w instanceof Int8Array }
 }
 
+// Bars & Sinks frame: the plate hinges back onto a horizontal zero-plane as the
+// terrain extrudes. TERRAIN_YAW turns the landed rows across the screen for
+// the relief camera (yaw 0.84) with a slight 3/4 skew. Flat proportions are
+// a wide, shallow landscape independent of the upright plate's aspect.
+export const TERRAIN_YAW = 0.7
+export function terrainGeom(pose, blend, depth = 0.32) {
+  const { x, y, z, h, d } = pose
+  // The landed terrain unfolds well past the plate's footprint (neighbors are
+  // culled at this depth) so the deep-zoom solve stays under the wheel limit.
+  const W = Math.max(h, d) * 2.7
+  const rowSpan = h + (W - h) * blend,
+    colSpan = d + (W * depth - d) * blend
+  const height = 0.36 * Math.max(h, d) * (1 - blend) + W * 0.11 * blend
+  return { cx: x, cy: y, cz: z, rowSpan, colSpan, height, a: (Math.PI / 2) * blend, b: TERRAIN_YAW * blend }
+}
+// Plate-local (lift, rowOffset, colOffset) -> world, matching terrainRot() in GLSL.
+export function terrainToWorld(g, lx, ly, lz, dir = false) {
+  const ca = Math.cos(g.a),
+    sa = Math.sin(g.a)
+  const qx = lx * ca - ly * sa,
+    qy = lx * sa + ly * ca
+  const cb = Math.cos(g.b),
+    sb = Math.sin(g.b)
+  const o = dir ? 0 : 1
+  return { x: g.cx * o + qx * cb + lz * sb, y: g.cy * o + qy, z: g.cz * o - qx * sb + lz * cb }
+}
+function terrainToLocal(g, wx, wy, wz, dir = false) {
+  const o = dir ? 0 : 1
+  const x = wx - g.cx * o,
+    y = wy - g.cy * o,
+    z = wz - g.cz * o
+  const cb = Math.cos(g.b),
+    sb = Math.sin(g.b)
+  const qx = x * cb - z * sb,
+    qz = x * sb + z * cb
+  const ca = Math.cos(g.a),
+    sa = Math.sin(g.a)
+  return { x: qx * ca + y * sa, y: -qx * sa + y * ca, z: qz }
+}
+
 function makeTerrain(entry) {
   const { p } = entry
   const s = terrainSamples(p, entry.texture.image.data)
@@ -315,6 +355,7 @@ function makeTerrain(entry) {
     uCellSize: uniform(new THREE.Vector2(0.1, 0.1)),
     uHeight: uniform(0.5),
     uBlend: uniform(0),
+    uYaw: uniform(TERRAIN_YAW),
     uIntensity: uniform(1),
     uHoverIndex: uniform(-1),
   }
@@ -326,7 +367,27 @@ function makeTerrain(entry) {
   const mesh = new THREE.InstancedMesh(g, material, n)
   mesh.frustumCulled = false
   mesh.renderOrder = -1
-  return { id: p.id, entry, mesh, uniforms, samples: s }
+  // Zero-plane shares the frame uniforms (same objects) plus its cell grid.
+  const planeUniforms = {
+    uCenter: uniforms.uCenter,
+    uSpan: uniforms.uSpan,
+    uBlend: uniforms.uBlend,
+    uYaw: uniforms.uYaw,
+    uIntensity: uniform(1),
+    uCells: uniform(new THREE.Vector2(p.rows, p.cols)),
+  }
+  const plane = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1),
+    makeShader(shaders.zeroPlaneVertex, shaders.zeroPlaneFragment, planeUniforms, {
+      ...shared,
+      side: THREE.DoubleSide,
+      depthTest: true,
+    }),
+  )
+  plane.frustumCulled = false
+  plane.renderOrder = 5
+  mesh.add(plane)
+  return { id: p.id, entry, mesh, plane, planeUniforms, uniforms, samples: s }
 }
 
 // Scale lens: procedural planets drawn after the main pass with a pixel-space
@@ -499,6 +560,8 @@ export class Renderer {
     this.terrain.mesh.removeFromParent()
     this.terrain.mesh.geometry.dispose()
     this.terrain.mesh.material.dispose()
+    this.terrain.plane.geometry.dispose()
+    this.terrain.plane.material.dispose()
     this.terrain = null
   }
   syncTerrain(state) {
@@ -532,15 +595,20 @@ export class Renderer {
       attr.needsUpdate = true
       t.overrideVersion = ver
     }
-    const { x, y, z, h, d } = entry.p.pose
     const p = entry.p
-    t.height = 0.36 * Math.max(h, d)
-    t.uniforms.uCenter.value.set(x, y, z)
-    t.uniforms.uSpan.value.set(h, d)
-    t.uniforms.uCellSize.value.set((h / p.rows) * 0.74, (d / p.cols) * 0.74)
+    const g = terrainGeom(p.pose, blend, state.terrainDepth ?? 0.32)
+    t.geom = g
+    // uHeight is the height at this blend; the shader also scales lift by uBlend.
+    t.height = g.height
+    t.uniforms.uCenter.value.set(g.cx, g.cy, g.cz)
+    t.uniforms.uSpan.value.set(g.rowSpan, g.colSpan)
+    // Bars thin as they land so the gaps read as a skyline, not a carpet.
+    const fill = 0.74 - 0.16 * blend
+    t.uniforms.uCellSize.value.set((g.rowSpan / p.rows) * fill, (g.colSpan / p.cols) * fill)
     t.uniforms.uHeight.value = t.height
     t.uniforms.uBlend.value = blend
     t.uniforms.uIntensity.value = 0.35 + 0.65 * blend
+    t.planeUniforms.uIntensity.value = blend
     t.uniforms.uHoverIndex.value = state.terrainHover ?? -1
     t.blend = blend
     t.mesh.visible = true
@@ -555,27 +623,32 @@ export class Renderer {
     this.pick.setFromCamera(this.pickCoords, camera)
     const { origin, direction } = this.pick.ray
     const p = t.entry.p
-    const { x: cx, y: cy, z: cz, h, d } = p.pose
+    const g = t.geom
+    // Work in the plate-local frame: x = lift, y = rows, z = columns.
+    const o = terrainToLocal(g, origin.x, origin.y, origin.z)
+    const dl = terrainToLocal(g, direction.x, direction.y, direction.z, true)
+    const h = g.rowSpan,
+      d = g.colSpan
     const H = t.height * t.blend
-    if (Math.abs(direction.x) < 1e-5) return null
-    const ta = (cx + H - origin.x) / direction.x,
-      tb = (cx - H - origin.x) / direction.x
+    if (Math.abs(dl.x) < 1e-5) return null
+    const ta = (H - o.x) / dl.x,
+      tb = (-H - o.x) / dl.x
     const t0 = Math.min(ta, tb),
       t1 = Math.max(ta, tb)
-    const steps = 160
+    const steps = 220
     for (let i = 0; i <= steps; i++) {
       const s = t0 + ((t1 - t0) * i) / steps
-      const px = origin.x + direction.x * s,
-        py = origin.y + direction.y * s,
-        pz = origin.z + direction.z * s
-      const u = (py - cy) / h + 0.5,
-        v = 0.5 - (pz - cz) / d
+      const px = o.x + dl.x * s,
+        py = o.y + dl.y * s,
+        pz = o.z + dl.z * s
+      const u = py / h + 0.5,
+        v = 0.5 - pz / d
       if (u < 0 || u >= 1 || v < 0 || v >= 1) continue
       const row = Math.floor(u * p.rows),
         col = Math.floor(v * p.cols)
       const j = row * p.cols + col
       const lift = t.samples.values[j] * H
-      const off = px - cx
+      const off = px
       if ((lift >= 0 && off >= -0.002 && off <= lift) || (lift < 0 && off <= 0.002 && off >= lift)) {
         const s0 = t.samples
         return {
@@ -608,7 +681,7 @@ export class Renderer {
     for (let i = 1; i < s0.values.length; i++) if (Math.abs(s0.values[i]) > Math.abs(s0.values[j])) j = i
     const row = Math.floor(j / p.cols),
       col = j % p.cols
-    const { x: cx, y: cy, z: cz, h, d } = p.pose
+    const g = t.geom
     return {
       plateId: p.id,
       index: j,
@@ -622,11 +695,12 @@ export class Renderer {
       isInt8: s0.isInt8,
       rows: p.rows,
       cols: p.cols,
-      tip: {
-        x: cx + s0.values[j] * t.height * t.blend,
-        y: cy + ((row + 0.5) / p.rows - 0.5) * h,
-        z: cz + (0.5 - (col + 0.5) / p.cols) * d,
-      },
+      tip: terrainToWorld(
+        g,
+        s0.values[j] * t.height * t.blend,
+        ((row + 0.5) / p.rows - 0.5) * g.rowSpan,
+        (0.5 - (col + 0.5) / p.cols) * g.colSpan,
+      ),
     }
   }
   load(graph, detail) {
@@ -712,7 +786,8 @@ export class Renderer {
     // Deepest layer = one object: fibers and sparks recede while the terrain stands.
     // The Scale lens dims the whole network to a faint star map behind the planets.
     const lensBlend = state.lens?.blend || 0
-    this.shared.quiet.value = (1 - 0.86 * terrainBlend) * (1 - 0.95 * lensBlend)
+    // At the deepest layer the terrain is the only subject: fibers all but vanish.
+    this.shared.quiet.value = (1 - 0.97 * terrainBlend) * (1 - 0.95 * lensBlend)
     for (const group of this.groups) {
       const { graph, plates, wires, lights } = group
       const outer = graph.mode === 'model'
@@ -750,9 +825,19 @@ export class Renderer {
         const dimFactor = state.spotlightStrong ? (neighbor ? 0.36 : 0.8) : 0.52
         const dim = hasSpot && !spot && !hover ? 1 - dimFactor * spotLevel : 1
         mesh.renderOrder = hover ? 4 : spot ? 3 : neighbor || sel ? 2 : outer && glow ? 1 : 0
-        // The extruded plate thins to a translucent zero-plane under its own terrain.
+        // Deepest layer = one object. The extruded plate hands over to the
+        // hairline zero-plane as it hinges flat; neighbor slabs cull completely
+        // so nothing bleeds past the sheet edge.
         const water =
-          terrainBlend > 0 ? (p.id === state.terrainId ? 1 - 0.62 * terrainBlend : 1 - 0.8 * terrainBlend) : 1
+          terrainBlend > 0
+            ? p.id === state.terrainId
+              ? Math.max(0, 1 - 1.25 * terrainBlend)
+              : Math.max(0, 1 - 1.6 * terrainBlend)
+            : 1
+        if (water <= 0.001) {
+          mesh.visible = false
+          continue
+        }
         uniforms.intensity.value =
           (hover || spot ? 1 : sel ? Math.min(1, p.opacity + 0.14) : p.opacity) *
           opacity *

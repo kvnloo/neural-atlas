@@ -1,5 +1,5 @@
 import { OrthographicCamera, Vector3 } from 'three'
-import { Renderer } from './gl.js'
+import { Renderer, terrainGeom, terrainToWorld } from './gl.js'
 import { CanvasRenderer } from './canvas.js'
 import { makeNetwork } from './network.js'
 import { arrange, detailSize, ease, fitScale, mix, pickSheet, prepare } from './unfold.js'
@@ -7,6 +7,7 @@ import { Labels, HoverLabel } from './spatial-labels.js'
 import { clamp, N } from './model.js'
 import { CLOSED_STAMP, layoutPlanets, planetList } from './fleet/planets.js'
 import { haptic, pressRing, ARM_DELAY_MS, HOLD_MS, TOUCH_SLOP_PX, FORCE_DELTA } from './fleet/haptics.js'
+import { terrainReadHtml } from './fleet/terrain-read.js'
 
 const home = { yaw: 0.5, pitch: 0.265, magnification: 1, x: 0, y: 0 }
 const layerHome = { ...home, pitch: 0.19, yaw: 0.52 }
@@ -170,7 +171,9 @@ export class SceneView {
       // the sheet face and the signed relief along its normal at once.
       const relief = !!this.detail?.byId?.get(id)?.rows
       const targetYaw = relief ? 0.84 : 0.28
-      const targetPitch = relief ? 0.3 : 0.12
+      // Low 3/4 over the landed zero-plane: high enough to read the grid,
+      // low enough that bars read as a skyline and sinks hang visibly below.
+      const targetPitch = relief ? (this.w < this.h * 0.8 ? 0.62 : 0.36) : 0.12
       const targetMag = clamp(zoom ?? 1.66, 1.15, 2.5)
       const topSafe = this.topSafe || (this.w < 650 ? 96 : 90)
       const fitH = Math.max(160, this.h - topSafe - this.insetFit * 0.88)
@@ -219,11 +222,16 @@ export class SceneView {
     const savedInset = this.insetFit
     this.insetFit = Math.min(this.bottomOcc, (this.h || 900) * 0.46)
     this.reliefPending = { id: this.selectedId, topSafe }
-    const relief = 0.36 * Math.max(p.h, p.d)
+    // Frame the landed (horizontal) terrain: zero-plane footprint plus the
+    // tallest bar and deepest sink it can reach at full blend.
+    const g = terrainGeom(p, 1, this.terrainDepth())
     const corners = []
-    for (const dx of [-relief, relief])
-      for (const dy of [-0.5, 0.5])
-        for (const dz of [-0.5, 0.5]) corners.push([p.x + dx, p.y + dy * p.h, p.z + dz * p.d])
+    for (const lx of [-g.height, g.height])
+      for (const ly of [-0.5, 0.5])
+        for (const lz of [-0.5, 0.5]) {
+          const w = terrainToWorld(g, lx, ly * g.rowSpan, lz * g.colSpan)
+          corners.push([w.x, w.y, w.z])
+        }
     const measure = () => {
       this.updateCamera()
       let x0 = Infinity,
@@ -247,9 +255,10 @@ export class SceneView {
     topSafe += band
     const visH = Math.max(120, this.h - topSafe - occ)
     const fit = Math.min(
-      (visH * 0.78) / Math.max(1, one.y1 - one.y0),
-      (this.w * 0.7) / Math.max(1, one.x1 - one.x0),
+      (visH * 0.9) / Math.max(1, one.y1 - one.y0),
+      (this.w * (this.w < 650 ? 0.9 : 0.62)) / Math.max(1, one.x1 - one.x0),
     )
+    // Stay under the wheel ceiling (4.8) so the first scroll never snaps.
     const mag = clamp(fit, 1.45, 4.6)
     // Scale about the screen center, then null the residual offset.
     this.aim.magnification = mag
@@ -484,6 +493,11 @@ export class SceneView {
     }
     return this._terrainChip
   }
+  // Landed terrain depth (columns axis) as a share of its width: a wide
+  // skyline on landscape screens, a squarer field on portrait phones.
+  terrainDepth() {
+    return this.w && this.w < this.h * 0.8 ? 0.85 : 0.32
+  }
   positionTerrainChip() {
     const chip = this.terrainChipEl()
     const on = (this.terrainBlend || 0) > 0.5 && this.terrainId
@@ -523,16 +537,8 @@ export class SceneView {
     const key = `${info.plateId}|${info.index}|${info.raw}|${peak}`
     if (read.dataset.key !== key) {
       read.dataset.key = key
-      const sign = info.raw >= 0 ? '+' : '−'
-      const val = info.isInt8
-        ? `${sign}${Math.abs(info.raw)} / 127`
-        : `${sign}${Math.abs(info.raw).toFixed(3)}`
-      const sigma = Math.abs(info.raw) / (info.rms || 1)
+      read.innerHTML = terrainReadHtml(info, peak, this.terrainRms?.(info.plateId) ?? null)
       read.dataset.kind = info.raw >= 0 ? 'bar' : 'sink'
-      read.innerHTML =
-        (peak ? '<em>tallest</em> ' : '') +
-        `<b>(${info.row}, ${info.col})</b> <span>${info.raw >= 0 ? 'bar' : 'sink'} ${val}</span>` +
-        `<span>${sigma.toFixed(1)}σ${info.hot ? ' · <i>outlier</i>' : ''}</span>`
     }
     read.dataset.peak = peak
     if (at) {
@@ -890,6 +896,7 @@ export class SceneView {
       focusY: clamp(0.5 + effOcc / (2 * this.h), 0.5, 0.85),
       terrainId: this.terrainId,
       terrainBlend: this.terrainBlend,
+      terrainDepth: this.terrainDepth(),
       terrainHover: this.terrainHover?.index ?? -1,
       lens: this.lensState(),
       terrainOverride: this.terrainOverride || null,
