@@ -26,7 +26,9 @@ export const plateFragment = /* glsl */ `
     float outline = 1. - smoothstep(.0, 1.25, dist);
     if (side > .5) {
       vec2 longEdge = abs(local.z) > .499 ? vec2(1., 0.) : vec2(0., 1.);
-      float shine = (.44 + .42 * abs(normalView.y)) + .12 * sin(uv.y * 46.);
+      // Chassis edge: polished bevel catches top light; Fresnel brightens grazing sides.
+      float sideFres = pow(1. - clamp(abs(normalize(normalView).z), 0., 1.), 2.);
+      float shine = (.40 + .40 * abs(normalView.y)) + .08 * sin(uv.y * 46.) + .14 * sideFres;
       gl_FragColor = vec4(tint * (shine + energy * .47 + highlight * .5) + vec3(.1*outline),
         min(.99, (.70 + .25*outline)*intensity + .15*highlight));
       return;
@@ -50,8 +52,21 @@ export const plateFragment = /* glsl */ `
     float row = smoothstep(.48, .49, abs(f.y));
     float column = smoothstep(.47, .5, abs(f.x));
     float edgeLight = .16 * exp(-dist*.15);
-    vec3 c = tint * (.075 + .12*strength + .06*channel + .03*(column+row) + edgeLight);
+    // Obsidian-glass chassis: top-lit body gradient, recessed cell wells (a
+    // shadow lip on each cell's lower edge reads as micro-grid optical depth).
+    float lip = smoothstep(.36, .48, -f.y) * (1. - row) * .5;
+    vec3 c = tint * (.075 + .12*strength + .06*channel + .03*(column+row) + edgeLight) * mix(.58, .9, uv.y);
+    c *= 1. - lip * .55;
     c += tint * (speck + max(0., glow)) * light * 1.1;
+    // Beveled rim: a second, softer band inside the hairline, brighter on the
+    // lit (upper) edge, plus a Fresnel lift where the sheet turns from the eye.
+    float bevel = (smoothstep(9., 2.2, dist) - outline) * (.55 + .45 * uv.y);
+    float fres = pow(1. - clamp(abs(normalize(normalView).z), 0., 1.), 2.5);
+    c += mix(tint, vec3(.86, .93, 1.), .3) * max(0., bevel) * (.46 + .3 * fres);
+    c += tint * fres * .1;
+    // One slow diagonal glass reflection across the face.
+    float streak = exp(-pow((uv.x * .8 + uv.y - .95) * 6., 2.));
+    c += vec3(.62, .74, .86) * streak * .035;
     c += vec3(.5) * speck * hot * hot;
     c += (tint + .18) * outline * .91;
     c += (energy*.27 + highlight*.34) * (tint * (.44+speck) + vec3(.5*outline));
@@ -64,11 +79,11 @@ export const plateFragment = /* glsl */ `
 export const wireVertex = /* glsl */ `
   attribute vec4 color;
   attribute float moment;
-  uniform float phase, playing, density;
+  uniform float phase, playing, density, quiet;
   varying vec4 vColor;
   void main() {
     float current = playing * exp(-pow(abs(moment - phase)*23., 2.));
-    vColor = vec4(color.rgb + .18 * current, color.a * density * (1. + current * 1.75));
+    vColor = vec4(color.rgb + .18 * current, color.a * density * (1. + current * 1.75) * quiet);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
   }
 `
@@ -83,12 +98,12 @@ export const dotVertex = /* glsl */ `
   attribute vec3 finish;
   attribute vec4 motion;
   attribute vec2 rangeT;
-  uniform float time, phase, playing, pScale;
+  uniform float time, phase, playing, pScale, quiet;
   varying vec4 vColor;
   varying float isHalo;
   void main() {
     vec3 p = position;
-    float power = color.a;
+    float power = color.a * quiet;
     vec3 shade = color.rgb;
     float size = motion.x;
     if (motion.y > 0.) {
@@ -126,6 +141,158 @@ export const dotFragment = /* glsl */ `
     gl_FragColor = vec4(c, a*vColor.a);
   }
 `
+// Bars & Sinks: the deepest X-ray layer. Each instance is one tensor cell,
+// extruded along the plate normal (+x) by its signed value around the plate,
+// which stays in place as the zero-plane. Opaque + depth-tested so the
+// additive plate reads as a translucent water line over the sinks.
+export const terrainVertex = /* glsl */ `
+  attribute vec2 aCell;
+  attribute float aValue, aHot, aIndex;
+  uniform vec3 uCenter;
+  uniform vec2 uSpan, uCellSize;
+  uniform float uHeight, uBlend, uHoverIndex;
+  varying vec3 vNormal;
+  varying float vValue, vHot, vTip, vHover, vAlong;
+  void main() {
+    float lift = aValue * uHeight * uBlend;
+    float along = position.x + .5;
+    vec3 p = vec3(
+      uCenter.x + along * (abs(lift) < .0004 ? sign(aValue + 1e-5) * .0004 : lift),
+      uCenter.y + aCell.x * uSpan.x + position.y * uCellSize.x * mix(.35, 1., uBlend),
+      uCenter.z + aCell.y * uSpan.y + position.z * uCellSize.y * mix(.35, 1., uBlend));
+    vec3 n = normal;
+    n.x *= aValue < 0. ? -1. : 1.;
+    vNormal = normalize(normalMatrix * n);
+    vValue = aValue;
+    vHot = aHot;
+    vTip = step(.5, abs(normal.x)) * step(0., position.x);
+    vAlong = along;
+    vHover = 1. - step(.5, abs(aIndex - uHoverIndex));
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.);
+  }
+`
+export const terrainFragment = /* glsl */ `
+  uniform float uBlend, uIntensity;
+  varying vec3 vNormal;
+  varying float vValue, vHot, vTip, vHover, vAlong;
+  void main() {
+    float m = abs(vValue);
+    vec3 mint = vec3(.30, .86, .70), cyan = vec3(.26, .70, .92);
+    vec3 violet = vec3(.52, .38, .92), amber = vec3(.94, .62, .26);
+    vec3 base = vValue >= 0. ? mix(mint, cyan, smoothstep(.2, .9, m)) : mix(violet, violet * .8, m);
+    base = mix(base, amber, vHot * .85);
+    vec3 L = normalize(vec3(-.35, .75, .55));
+    float lambert = max(dot(normalize(vNormal), L), 0.);
+    float shade = .20 + .48 * lambert + .16 * vTip;
+    // Sinks darken with depth: they read as submerged below the zero plane.
+    float depthFade = vValue < 0. ? mix(1., .55, vAlong) : mix(.7, 1., vAlong);
+    vec3 c = base * shade * depthFade * (.42 + .58 * m);
+    c += vHover * vec3(.20, .18, .14);
+    gl_FragColor = vec4(min(c, vec3(.78)) * uIntensity, 1.);
+  }
+`
+// Scale-lens planets: unit spheres in a pixel-space ortho camera. Surfaces are
+// fully procedural (value-noise fBm), so the lens makes zero texture requests.
+export const planetVertex = /* glsl */ `
+  uniform float spin, tilt;
+  varying vec3 vN, vP;
+  void main() {
+    float c = cos(spin), s = sin(spin);
+    vec3 p = position;
+    vP = vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z);
+    float ct = cos(tilt), st = sin(tilt);
+    vP = vec3(vP.x, ct * vP.y - st * vP.z, st * vP.y + ct * vP.z);
+    vN = normalize(normalMatrix * normal);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+  }
+`
+export const planetFragment = /* glsl */ `
+  uniform vec3 colA, colB;
+  uniform float kind, seed, alpha, hover;
+  varying vec3 vN, vP;
+  float h3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+  float vnoise(vec3 p) {
+    vec3 i = floor(p), f = fract(p);
+    f = f * f * (3. - 2. * f);
+    return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
+               mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z);
+  }
+  float fbm(vec3 p) {
+    float a = .5, s = 0.;
+    for (int i = 0; i < 4; i++) { s += a * vnoise(p); p *= 2.03; a *= .5; }
+    return s;
+  }
+  void main() {
+    vec3 n = normalize(vN);
+    vec3 P = vP + seed * 7.3;
+    vec3 L = normalize(vec3(-.55, .5, .67));
+    float lam = max(dot(n, L), 0.);
+    float rim = pow(1. - max(n.z, 0.), 2.6);
+    float lat = vP.y;
+    vec3 albedo;
+    float atmo = .0;
+    if (kind < .5) {
+      // Rocky / moon: mottled regolith + soft crater pits.
+      float f = fbm(P * 3.2);
+      float pits = smoothstep(.62, .7, vnoise(P * 9.)) * .35;
+      albedo = mix(colB * .35 + .08, mix(colA, vec3(.62), .55), f) * (1. - pits);
+    } else if (kind < 1.5) {
+      // Terrestrial: ocean + continents + thin cloud deck.
+      float land = smoothstep(.5, .54, fbm(P * 2.4));
+      vec3 ocean = mix(vec3(.05, .16, .34), colB * .5, .25);
+      vec3 ground = mix(vec3(.24, .42, .22), colA * .6, .35) * (.8 + .4 * fbm(P * 8.));
+      albedo = mix(ocean, ground, land);
+      float cloud = smoothstep(.55, .75, fbm(P * 3.1 + vec3(3.)));
+      albedo = mix(albedo, vec3(.82, .86, .9), cloud * .55);
+      atmo = .5;
+    } else if (kind < 2.5) {
+      // Ice giant: soft cool banding.
+      float band = sin(lat * 7. + fbm(P * 2.) * 2.2);
+      albedo = mix(colB, colA, .5 + .3 * band) * (.85 + .2 * fbm(P * 5.));
+      atmo = .7;
+    } else if (kind < 3.5) {
+      // Gas giant: turbulent belts and zones + one storm oval.
+      float t = fbm(vec3(P.x * 1.4, lat * 9., P.z * 1.4));
+      float band = sin(lat * 15. + t * 4.);
+      albedo = mix(colB, colA, .5 + .45 * band);
+      vec2 so = vec2(atan(vP.z, vP.x) - 1.1, lat + .32);
+      albedo = mix(albedo, colB * 1.25, smoothstep(.16, .08, length(so * vec2(.55, 1.6))) * .8);
+      atmo = .45;
+    } else {
+      // Solar: self-lit granulation with limb darkening (no terminator).
+      float g = fbm(P * 5.5);
+      vec3 sun = mix(colB, colA, .45 + .55 * g);
+      float limb = .55 + .45 * pow(max(n.z, 0.), .45);
+      vec3 c = sun * limb * .74 + colA * rim * .16;
+      c += hover * .06;
+      gl_FragColor = vec4(min(c, vec3(.84)), alpha);
+      return;
+    }
+    vec3 c = albedo * (.07 + .86 * lam);
+    c += mix(colA, vec3(.7, .85, 1.), .4) * rim * atmo * (.25 + .75 * lam) * .55;
+    c += hover * vec3(.05, .07, .08);
+    gl_FragColor = vec4(min(c, vec3(.8)), alpha);
+  }
+`
+export const ringFragment = /* glsl */ `
+  uniform vec3 colA, colB;
+  uniform float alpha;
+  varying vec2 vUv;
+  void main() {
+    float r = vUv.x;
+    float bands = .55 + .45 * sin(r * 70.) * sin(r * 23. + 1.3);
+    float a = smoothstep(0., .08, r) * smoothstep(1., .85, r) * bands;
+    gl_FragColor = vec4(mix(colB, colA, r) * .5, a * .3 * alpha);
+  }
+`
+export const ringVertex = /* glsl */ `
+  attribute float ringT;
+  varying vec2 vUv;
+  void main() {
+    vUv = vec2(ringT, 0.);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+  }
+`
 export const screenVertex = /* glsl */ `
   varying vec2 coord;
   void main() {
@@ -160,6 +327,11 @@ export const compositeFragment = /* glsl */ `
               + texture2D(blur3,coord).rgb*.82;
     vec2 centered = coord - focusCenter;
     float veil = 1. - dot(centered, centered) * .36;
-    gl_FragColor = vec4((c + glow * (1.-.68*c)) * veil, 1.);
+    vec3 o = (c + glow * (1.-.68*c)) * veil;
+    // Hue-preserving highlight shoulder: identity below .85, C1-smooth roll-off
+    // that asymptotes at .962 (245/255), so additive pile-ups never clip white.
+    float m = max(max(o.r, o.g), o.b);
+    if (m > .85) o *= (.85 + .112 * (1. - exp(-(m - .85) / .112))) / m;
+    gl_FragColor = vec4(o, 1.);
   }
 `
