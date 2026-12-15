@@ -1267,7 +1267,8 @@ export class SceneView {
       if (!this.sticky) this.clearHover()
       if (id) {
         haptic('touch')
-        this.inspect(id)
+        // An open in-canvas puzzle may answer the tap in place instead of navigating.
+        if (!this.onPlateTap?.(id)) this.inspect(id)
       } else if (isTap) {
         // Double-tap empty canvas -> smooth camera home glide (Sound Atlas gesture)
         if (this.lastTapPos && now - this.lastTapAt < 340 && distance(p, this.lastTapPos) < 34) {

@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { hadamard, quantize, relError, kurtosis, flattenGoal, hadamardBlock } from '../src/fleet/puzzles.js'
+import {
+  hadamard,
+  quantize,
+  relError,
+  kurtosis,
+  flattenGoal,
+  cliffGoal,
+  hadamardBlock,
+  flattenState,
+} from '../src/fleet/puzzles.js'
 import { planetList, layoutPlanets, relRadius, parseParams, CLOSED_STAMP } from '../src/fleet/planets.js'
 
 const spiky = n => Float32Array.from({ length: n }, (_, i) => (i % 97 === 0 ? 9 : Math.sin(i * 1.7) * 0.3))
@@ -33,6 +42,22 @@ test('rotation flattens outliers and makes the 3-bit goal solvable only with it'
   assert.ok(g.best <= g.target, 'goal reachable with rotation')
   assert.equal(g.needsRotation, g.naive > g.target)
   assert.ok(relError(x, quantize(x, 8)) < 0.02)
+})
+
+test('cliff goal: Gaussian crop has no skyscrapers and a real one-bit cliff', () => {
+  // Deterministic near-Gaussian crop (Box-Muller on a fixed LCG), 24x16 like the terrain.
+  let s = 7
+  const u = () => (s = (s * 16807) % 2147483647) / 2147483647
+  const x = Float32Array.from(
+    { length: 384 },
+    () => Math.sqrt(-2 * Math.log(u())) * Math.cos(2 * Math.PI * u()),
+  )
+  assert.ok(Math.abs(kurtosis(x) - 3) < 1)
+  const g = cliffGoal(x, 0.15)
+  assert.ok(g.bits > 2 && g.bits < 8)
+  assert.ok(g.at <= 0.15)
+  assert.ok(g.below > 0.15)
+  assert.equal(flattenState(x, g.bits, false).error, g.at)
 })
 
 test('planets: log radius, ordered, closed giants stamped, layout fits', () => {
