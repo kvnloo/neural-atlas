@@ -141,28 +141,40 @@ export const dotFragment = /* glsl */ `
     gl_FragColor = vec4(c, a*vColor.a);
   }
 `
-// Bars & Sinks: the deepest X-ray layer. Each instance is one tensor cell,
-// extruded along the plate normal (+x) by its signed value around the plate,
-// which stays in place as the zero-plane. Opaque + depth-tested so the
-// additive plate reads as a translucent water line over the sinks.
+// Bars & Sinks: the deepest X-ray layer. Each instance is one tensor cell.
+// In the plate's own frame the lift runs along the plate normal (+x), rows
+// along y and columns along z. As uBlend rises the plate hinges back onto a
+// horizontal zero-plane (Rz 90deg, then a small yaw so rows run across the
+// screen): bars rise up, sinks hang below. Opaque + depth-tested.
+export const terrainFrame = /* glsl */ `
+  uniform vec3 uCenter;
+  uniform float uYaw, uBlend;
+  vec3 terrainRot(vec3 q) {
+    float a = 1.5707963 * uBlend, ca = cos(a), sa = sin(a);
+    q = vec3(q.x * ca - q.y * sa, q.x * sa + q.y * ca, q.z);
+    float b = uYaw * uBlend, cb = cos(b), sb = sin(b);
+    return vec3(q.x * cb + q.z * sb, q.y, -q.x * sb + q.z * cb);
+  }
+`
 export const terrainVertex = /* glsl */ `
+  ${terrainFrame}
   attribute vec2 aCell;
   attribute float aValue, aHot, aIndex;
-  uniform vec3 uCenter;
   uniform vec2 uSpan, uCellSize;
-  uniform float uHeight, uBlend, uHoverIndex;
+  uniform float uHeight, uHoverIndex;
   varying vec3 vNormal;
   varying float vValue, vHot, vTip, vHover, vAlong;
   void main() {
     float lift = aValue * uHeight * uBlend;
     float along = position.x + .5;
-    vec3 p = vec3(
-      uCenter.x + along * (abs(lift) < .0004 ? sign(aValue + 1e-5) * .0004 : lift),
-      uCenter.y + aCell.x * uSpan.x + position.y * uCellSize.x * mix(.35, 1., uBlend),
-      uCenter.z + aCell.y * uSpan.y + position.z * uCellSize.y * mix(.35, 1., uBlend));
+    vec3 q = vec3(
+      along * (abs(lift) < .0004 ? sign(aValue + 1e-5) * .0004 : lift),
+      aCell.x * uSpan.x + position.y * uCellSize.x * mix(.35, 1., uBlend),
+      aCell.y * uSpan.y + position.z * uCellSize.y * mix(.35, 1., uBlend));
+    vec3 p = uCenter + terrainRot(q);
     vec3 n = normal;
     n.x *= aValue < 0. ? -1. : 1.;
-    vNormal = normalize(normalMatrix * n);
+    vNormal = normalize(normalMatrix * terrainRot(n));
     vValue = aValue;
     vHot = aHot;
     vTip = step(.5, abs(normal.x)) * step(0., position.x);
@@ -179,16 +191,50 @@ export const terrainFragment = /* glsl */ `
     float m = abs(vValue);
     vec3 mint = vec3(.30, .86, .70), cyan = vec3(.26, .70, .92);
     vec3 violet = vec3(.52, .38, .92), amber = vec3(.94, .62, .26);
-    vec3 base = vValue >= 0. ? mix(mint, cyan, smoothstep(.2, .9, m)) : mix(violet, violet * .8, m);
+    // Sinks warm from violet toward a rose-amber floor as they deepen.
+    vec3 sinkTip = mix(violet, vec3(.86, .46, .52), .55);
+    vec3 base = vValue >= 0. ? mix(mint, cyan, smoothstep(.2, .9, m)) : mix(violet, sinkTip, vAlong * smoothstep(.15, .8, m));
     base = mix(base, amber, vHot * .85);
     vec3 L = normalize(vec3(-.35, .75, .55));
     float lambert = max(dot(normalize(vNormal), L), 0.);
     float shade = .20 + .48 * lambert + .16 * vTip;
-    // Sinks darken with depth: they read as submerged below the zero plane.
-    float depthFade = vValue < 0. ? mix(1., .55, vAlong) : mix(.7, 1., vAlong);
+    // Sinks fade only slightly with depth so the below-zero half stays legible.
+    float depthFade = vValue < 0. ? mix(1., .8, vAlong) : mix(.7, 1., vAlong);
     vec3 c = base * shade * depthFade * (.42 + .58 * m);
+    // Emissive crown: tall bars / deep sinks glow at the tip (m^2), so the
+    // peaks pop out of the field without lifting the whole carpet.
+    float crown = smoothstep(.55, 1., vAlong) * m * m;
+    c += base * crown * (.55 + .45 * vHot) * uBlend;
     c += vHover * vec3(.20, .18, .14);
-    gl_FragColor = vec4(min(c, vec3(.78)) * uIntensity, 1.);
+    gl_FragColor = vec4(min(c, vec3(.86)) * uIntensity, 1.);
+  }
+`
+// The luminous hairline zero-plane under the terrain: a cell grid plus a
+// brighter rim, additive, in the same hinged frame as the bars.
+export const zeroPlaneVertex = /* glsl */ `
+  ${terrainFrame}
+  uniform vec2 uSpan;
+  varying vec2 vUV;
+  void main() {
+    vUV = uv;
+    vec3 q = vec3(0., position.x * uSpan.x, -position.y * uSpan.y);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(uCenter + terrainRot(q), 1.);
+  }
+`
+export const zeroPlaneFragment = /* glsl */ `
+  uniform vec2 uCells;
+  uniform float uBlend, uIntensity;
+  varying vec2 vUV;
+  void main() {
+    vec2 g = vUV * uCells;
+    vec2 fg = fract(g);
+    vec2 px = min(fg, 1. - fg) / max(fwidth(g), vec2(1e-5));
+    float line = 1. - smoothstep(0., 1.1, min(px.x, px.y));
+    vec2 e = min(vUV, 1. - vUV) / max(fwidth(vUV), vec2(1e-5));
+    float rim = 1. - smoothstep(0., 1.6, min(e.x, e.y));
+    float halo = exp(-min(e.x, e.y) * .08) * .35;
+    vec3 c = vec3(.30, .78, .95) * (.035 + .16 * line + .55 * rim + .12 * halo);
+    gl_FragColor = vec4(c * uIntensity * smoothstep(.35, .95, uBlend), 1.);
   }
 `
 // Scale-lens planets: unit spheres in a pixel-space ortho camera. Surfaces are

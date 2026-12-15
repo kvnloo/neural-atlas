@@ -334,7 +334,7 @@ const glideSheet = createGlideSheet({
 // Honest provenance for the Bars & Sinks terrain: only components that carry a
 // real extracted checkpoint crop say so; everything else is labelled synthetic.
 const terrainProvCache = new Map()
-scene.terrainProvenance = id => {
+const terrainMeta = id => {
   const lNum = state.activeModel === 'voltron' ? clamp(state.voltronStage || 3, 1, 24) : state.sel.layer || 1
   const key = `${state.activeModel}|${lNum}|${id}`
   if (!terrainProvCache.has(key)) {
@@ -353,13 +353,18 @@ scene.terrainProvenance = id => {
     } catch {
       comp = null
     }
-    terrainProvCache.set(
-      key,
-      comp?.realWeights && comp?.crop ? 'Real BF16 crop' : 'Spectral crop (synthetic)',
-    )
+    const real = !!(comp?.realWeights && comp?.crop)
+    terrainProvCache.set(key, {
+      prov: real ? 'Real BF16 crop' : 'Spectral crop (synthetic)',
+      // Same calibration the sheet uses (cropStats targetRms), so the terrain
+      // callout and the sheet's MAX/RMS read the same signed weight values.
+      rms: real && comp.rms > 0 ? comp.rms : null,
+    })
   }
   return terrainProvCache.get(key)
 }
+scene.terrainProvenance = id => terrainMeta(id).prov
+scene.terrainRms = id => terrainMeta(id).rms
 
 // Scale lens -> dive: an open-weight planet resolves back into its stack.
 scene.onPlanetDive = mid => selectNetworkModel(mid)
@@ -1255,6 +1260,10 @@ function bindInspectorEvents() {
   }
 }
 
+// Phone: a focused weight plate becomes the Bars & Sinks hero, so the sheet
+// peeks (header + drag handle) instead of covering half the canvas.
+const terrainSnap = snap => (innerWidth < 760 && snap === 'half' ? 'peek' : snap)
+
 function expandComponent(plateId, { layerNum = null, from3D = false, openSheet = true } = {}) {
   if (!plateId || state.activeModel === 'qwen4' || state.activeModel === 'network') return
   restoreSubPreview()
@@ -1286,7 +1295,7 @@ function expandComponent(plateId, { layerNum = null, from3D = false, openSheet =
       const pt = scene.screenOf(plateId)
       if (pt) flyDotToHeader(pt, comp.color, $('#deck-dot'), scene.reduce)
     }
-    if (openSheet) glideSheet.to(snapOnSelect(glideSheet.snap))
+    if (openSheet) glideSheet.to(terrainSnap(snapOnSelect(glideSheet.snap)))
     renderCustomInspector()
     const sb = $('#sheet-body')
     if (sb) sb.scrollTop = 0
@@ -3616,7 +3625,7 @@ function applyRouteHash() {
     switchModel(targetModel, {
       targetView,
       layer: r.layer ?? null,
-      snap: r.snap ?? 'peek',
+      snap: r.part && targetView === 'layer' ? terrainSnap(r.snap ?? 'peek') : (r.snap ?? 'peek'),
       tab: r.tab ?? null,
       keepBreakthrough: !!state.activeBreakthrough,
     })
