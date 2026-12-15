@@ -84,6 +84,16 @@ export function flattenGoal(raw, bits = 3) {
   return { bits, target, naive, best, needsRotation: naive > target }
 }
 
+// Near-Gaussian crops (most real checkpoints at this sample size) have no
+// skyscrapers, so the honest lesson there is the bit cliff: the lowest width
+// whose error stays under `target`, and how hard error jumps one bit below.
+export function cliffGoal(raw, target = 0.15) {
+  const err = b => flattenState(raw, b, false).error
+  let bits = 8
+  while (bits > 2 && err(bits - 1) <= target) bits--
+  return { bits, target, at: err(bits), below: bits > 2 ? err(bits - 1) : null }
+}
+
 // ---------- copy (distilled: two sentences each) ----------
 
 const COPY = {
@@ -103,6 +113,12 @@ const COPY = {
         'Close. Sliding attention only keeps the last 256 tokens, so its memory stays fixed.',
       conv: 'Not this one. A ShortConv layer keeps a 7-tap state, the same size at any length.',
     },
+  },
+  cliff: {
+    whisper: 'how few bits?',
+    title: 'Find the bit cliff',
+    body: 'Every bar is a weight from this crop. Lower the bit width as far as it goes while error stays under {target}.',
+    win: 'At {bits} bits the grid still fits these weights; one bit fewer and error jumps to {below}. This crop has no outlier skyscrapers, so a rotation would barely help here.',
   },
   flatten: {
     whisper: 'skyscrapers?',
@@ -131,7 +147,9 @@ function markSolved(id) {
 
 // ---------- controller ----------
 
-export function mountPuzzles(scene, root) {
+// opts.makeRoom(): host hook to clear space over the canvas (e.g. lower a phone sheet)
+// so a puzzle that drives the 3D terrain stays visible while you play it.
+export function mountPuzzles(scene, root, opts = {}) {
   const star = document.createElement('button')
   star.type = 'button'
   star.className = 'whisper'
@@ -173,7 +191,7 @@ export function mountPuzzles(scene, root) {
     const ts = scene.renderer?.terrain?.samples
     if ((scene.terrainBlend || 0) > 0.95 && ts) {
       if (goalCache.raw !== ts.raw) goalCache = { raw: ts.raw, ok: flattenGoal(ts.raw, 3).needsRotation }
-      if (goalCache.ok) return 'flatten'
+      return goalCache.ok ? 'flatten' : 'cliff'
     }
     if (scene.planets && !scene.lensOn && scene.mode === 'model') return 'scale'
     if (scene.mode === 'model' && plateEntry(e => e.p.kind === 'full_attention')) return 'kv'
@@ -181,7 +199,7 @@ export function mountPuzzles(scene, root) {
   }
 
   function anchor(kind) {
-    if (kind === 'flatten') {
+    if (kind === 'flatten' || kind === 'cliff') {
       const e = plateEntry(x => x.p.id === scene.terrainId)
       if (!e) return null
       const { x, y, z, h, d } = e.p.pose
@@ -237,13 +255,13 @@ export function mountPuzzles(scene, root) {
       const occ = Math.max(0, scene.bottomOcc || 0)
       card.style.bottom = occ + 14 + 'px'
       if (open.kind === 'kv') pollKv()
-      if (open.kind === 'flatten' && scene.terrainId !== open.id) close()
+      if (open.terrain && scene.terrainId !== open.id) close()
     }
     anim = requestAnimationFrame(tick)
   }
 
   function close() {
-    if (open?.kind === 'flatten') {
+    if (open?.terrain) {
       scene.terrainOverride = null
       scene.dirty = true
     }
@@ -261,6 +279,7 @@ export function mountPuzzles(scene, root) {
     card.querySelector('.x').addEventListener('click', close)
     card.hidden = false
     star.hidden = true
+    if (kind === 'flatten' || kind === 'cliff') opts.makeRoom?.()
   }
 
   function win(kind, text) {
@@ -294,10 +313,27 @@ export function mountPuzzles(scene, root) {
     const id = scene.selectedId || null
     if (id === open.seen) return
     open.seen = id
+    judgeKv(id)
+  }
+  // While the card is open, a stack tap is answered in place (highlight + verdict)
+  // instead of diving into that layer, so a wrong guess never loses the stack.
+  // Re-tapping the already-selected layer the whisper points at still answers.
+  // After the win, taps navigate normally again.
+  scene.onPlateTap = id => {
+    if (open?.kind !== 'kv' || open.won || scene.mode !== 'model' || !layerKind(id)) return false
+    scene.setSelected(id)
+    open.seen = id
+    judgeKv(id)
+    return true
+  }
+  function judgeKv(id) {
+    if (!open || open.kind !== 'kv' || open.won) return
     const kind = layerKind(id)
     if (!kind) return
-    if (kind === 'full_attention') win('kv', COPY.kv.win)
-    else {
+    if (kind === 'full_attention') {
+      open.won = true
+      win('kv', COPY.kv.win)
+    } else {
       haptic('micro')
       const msg = card.querySelector('.msg')
       msg.className = 'msg nope'
@@ -306,12 +342,13 @@ export function mountPuzzles(scene, root) {
   }
 
   // --- Flatten the skyscrapers ---
-  function openFlatten() {
+  function openFlatten(kind = 'flatten') {
     const t = scene.renderer.terrain
     const raw = t.samples.raw
-    const goal = flattenGoal(raw, 3)
+    const goal = kind === 'cliff' ? cliffGoal(raw) : flattenGoal(raw, 3)
     open = {
-      kind: 'flatten',
+      kind,
+      terrain: true,
       id: scene.terrainId,
       raw,
       goal,
@@ -320,12 +357,16 @@ export function mountPuzzles(scene, root) {
       rot: 0,
       version: 1,
     }
-    const body = COPY.flatten.body.replace('{bits}', goal.bits).replace('{target}', fmtPct(goal.target))
+    const body = COPY[kind].body.replace('{bits}', goal.bits).replace('{target}', fmtPct(goal.target))
+    const rotBtn =
+      kind === 'flatten'
+        ? '<button type="button" class="rot" aria-pressed="false">Rotate (Hadamard)</button>'
+        : ''
     frame(
-      'flatten',
+      kind,
       `<p>${body}</p>
        <label class="bits"><span>Bits</span><input type="range" min="2" max="8" step="1" value="8" aria-label="Bit width"><output>8</output></label>
-       <div class="row"><button type="button" class="rot" aria-pressed="false">Rotate (Hadamard)</button><span class="err"></span></div>
+       <div class="row">${rotBtn}<span class="err"></span></div>
        <p class="msg">Lower the bits, then watch the error.</p>`,
     )
     const range = card.querySelector('input')
@@ -335,7 +376,7 @@ export function mountPuzzles(scene, root) {
       updateFlatten()
     })
     const rot = card.querySelector('.rot')
-    rot.addEventListener('click', () => {
+    rot?.addEventListener('click', () => {
       const on = rot.getAttribute('aria-pressed') !== 'true'
       rot.setAttribute('aria-pressed', String(on))
       animateRot(on ? 1 : 0)
@@ -347,7 +388,7 @@ export function mountPuzzles(scene, root) {
     const t0 = performance.now()
     const dur = scene.reduce ? 0 : 650
     const step = now => {
-      if (!open || open.kind !== 'flatten') return
+      if (!open || !open.terrain) return
       const k = dur ? Math.min(1, (now - t0) / dur) : 1
       const e = k * k * (3 - 2 * k)
       open.rot = from + (to - from) * e
@@ -370,6 +411,24 @@ export function mountPuzzles(scene, root) {
     const errEl = card.querySelector('.err')
     errEl.textContent = `error ${fmtPct(err)}`
     errEl.classList.toggle('ok', err <= o.goal.target)
+    if (o.kind === 'cliff') {
+      if (o.bits === o.goal.bits) {
+        if (!o.won) {
+          o.won = true
+          const below = fmtPct(o.goal.below ?? err)
+          win('cliff', COPY.cliff.win.replace('{bits}', o.goal.bits).replace('{below}', below))
+        }
+        return
+      }
+      o.won = false
+      const msg = card.querySelector('.msg')
+      const past = err > o.goal.target
+      msg.className = past ? 'msg nope' : 'msg'
+      msg.textContent = past
+        ? 'Past the cliff: most small bars round to zero. Step back up.'
+        : 'Still under. Keep going down.'
+      return
+    }
     const solved = o.rot > 0.99 && o.bits <= o.goal.bits && err <= o.goal.target
     if (solved && !o.won) {
       o.won = true
@@ -393,7 +452,7 @@ export function mountPuzzles(scene, root) {
     haptic('micro')
     if (context === 'scale') openScale()
     else if (context === 'kv') openKv()
-    else if (context === 'flatten') openFlatten()
+    else if (context === 'flatten' || context === 'cliff') openFlatten(context)
   })
   card.addEventListener('pointerdown', e => e.stopPropagation())
   window.addEventListener('keydown', e => {

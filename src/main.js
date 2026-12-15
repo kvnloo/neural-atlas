@@ -364,7 +364,12 @@ scene.terrainProvenance = id => {
 // Scale lens -> dive: an open-weight planet resolves back into its stack.
 scene.onPlanetDive = mid => selectNetworkModel(mid)
 // One quiet whisper star per scene: distilled lessons + 30-second puzzles.
-mountPuzzles(scene, $('#viewport'))
+mountPuzzles(scene, $('#viewport'), {
+  // Phone: lower the sheet so the Bars & Sinks terrain stays in view while the slider drives it.
+  makeRoom: () => {
+    if (innerWidth < 760 && glideSheet.snap !== 'peek') glideSheet.to('peek')
+  },
+})
 
 scene.onEmptyTap = () => {
   if (glideSheet.snap === 'full') glideSheet.to('half')
