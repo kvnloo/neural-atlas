@@ -856,6 +856,7 @@ export class SceneView {
       terrainBlend: this.terrainBlend,
       terrainHover: this.terrainHover?.index ?? -1,
       lens: this.lensState(),
+      terrainOverride: this.terrainOverride || null,
     })
     this.lastDraw = now
     this.cameraDirty = this.dirty = false

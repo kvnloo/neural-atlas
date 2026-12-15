@@ -521,6 +521,17 @@ export class Renderer {
     }
     const t = this.terrain
     if (t.mesh.parent !== this.scene) this.scene.add(t.mesh)
+    // Puzzle override: heights from a transformed copy of the same cells
+    // (null restores the true weights). Written only when the version changes.
+    const o = state.terrainOverride
+    const want = o && o.id === id && o.values?.length === t.samples.values.length ? o : null
+    const ver = want ? want.version : 0
+    if (t.overrideVersion !== ver) {
+      const attr = t.mesh.geometry.attributes.aValue
+      attr.array.set(want ? want.values : t.samples.values)
+      attr.needsUpdate = true
+      t.overrideVersion = ver
+    }
     const { x, y, z, h, d } = entry.p.pose
     const p = entry.p
     t.height = 0.36 * Math.max(h, d)
