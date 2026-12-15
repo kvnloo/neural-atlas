@@ -515,19 +515,50 @@ export class SceneView {
       read.hidden = true
       return
     }
-    const sign = info.raw >= 0 ? '+' : '−'
-    const val = info.isInt8 ? `${sign}${Math.abs(info.raw)} / 127` : `${sign}${Math.abs(info.raw).toFixed(3)}`
-    const sigma = Math.abs(info.raw) / (info.rms || 1)
-    read.dataset.kind = info.raw >= 0 ? 'bar' : 'sink'
-    read.innerHTML =
-      `<b>(${info.row}, ${info.col})</b> <span>${info.raw >= 0 ? 'bar' : 'sink'} ${val}</span>` +
-      `<span>${sigma.toFixed(1)}σ${info.hot ? ' · <i>outlier</i>' : ''}</span>`
+    this.fillTerrainRead(info, at, '')
+    read.dataset.sticky = sticky ? '1' : ''
+  }
+  fillTerrainRead(info, at, peak) {
+    const read = this._terrainRead
+    const key = `${info.plateId}|${info.index}|${info.raw}|${peak}`
+    if (read.dataset.key !== key) {
+      read.dataset.key = key
+      const sign = info.raw >= 0 ? '+' : '−'
+      const val = info.isInt8
+        ? `${sign}${Math.abs(info.raw)} / 127`
+        : `${sign}${Math.abs(info.raw).toFixed(3)}`
+      const sigma = Math.abs(info.raw) / (info.rms || 1)
+      read.dataset.kind = info.raw >= 0 ? 'bar' : 'sink'
+      read.innerHTML =
+        (peak ? '<em>tallest</em> ' : '') +
+        `<b>(${info.row}, ${info.col})</b> <span>${info.raw >= 0 ? 'bar' : 'sink'} ${val}</span>` +
+        `<span>${sigma.toFixed(1)}σ${info.hot ? ' · <i>outlier</i>' : ''}</span>`
+    }
+    read.dataset.peak = peak
     if (at) {
       read.style.left = clamp(at.x + 14, 8, this.w - 190) + 'px'
       read.style.top = clamp(at.y - 40, 8, this.h - 60) + 'px'
     }
-    read.dataset.sticky = sticky ? '1' : ''
     read.hidden = false
+  }
+  // Idle callout: with no hover, name the tallest bar or deepest sink so the
+  // first frame of the terrain already answers "what am I looking at?".
+  positionTerrainPeak() {
+    const read = this._terrainRead
+    // Phones have no free sky above the terrain; tap still reads any cell.
+    if (this.terrainHover || this.terrainOverride || this.w < 650) {
+      if (read.dataset.peak && !this.terrainHover) read.hidden = true
+      return
+    }
+    const peak = this.renderer.terrainPeak?.()
+    const at = peak && this.screen(peak.tip.x, peak.tip.y, peak.tip.z)
+    const visH = this.visH || this.h
+    if (!peak || !at || at.depth > 1 || at.y > visH - 24 || at.y < (this.topSafe || 64)) {
+      if (read.dataset.peak) read.hidden = true
+      return
+    }
+    this.fillTerrainRead(peak, at, '1')
+    read.dataset.sticky = ''
   }
   terrainAt(x, y) {
     if (!this.renderer.terrainPick || (this.terrainBlend || 0) < 0.5) return null
@@ -863,6 +894,7 @@ export class SceneView {
       lens: this.lensState(),
       terrainOverride: this.terrainOverride || null,
     })
+    if ((this.terrainBlend || 0) > 0.5 && this.terrainId) this.positionTerrainPeak()
     this.lastDraw = now
     this.cameraDirty = this.dirty = false
   }

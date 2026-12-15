@@ -291,6 +291,21 @@
   color: #e6edf3;
   font-weight: 600;
 }
+#viewport .terrain-read em {
+  font-style: normal;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #7f8b98;
+}
+#viewport .terrain-read[data-peak='1'] {
+  display: flex;
+  gap: 7px;
+  align-items: baseline;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0.88;
+}
 #viewport .terrain-read i {
   font-style: normal;
   color: #e7a65a;
