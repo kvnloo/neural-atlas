@@ -596,6 +596,39 @@ export class Renderer {
     }
     return null
   }
+  // The tallest |w| cell of the live terrain plus the world point at its tip,
+  // so the idle view can name the outlier the eye already lands on.
+  terrainPeak() {
+    const t = this.terrain
+    if (!t || !t.mesh.visible || t.blend < 0.5) return null
+    const s0 = t.samples,
+      p = t.entry.p
+    if (!s0?.values?.length) return null
+    let j = 0
+    for (let i = 1; i < s0.values.length; i++) if (Math.abs(s0.values[i]) > Math.abs(s0.values[j])) j = i
+    const row = Math.floor(j / p.cols),
+      col = j % p.cols
+    const { x: cx, y: cy, z: cz, h, d } = p.pose
+    return {
+      plateId: p.id,
+      index: j,
+      row,
+      col,
+      raw: s0.raw[j],
+      value: s0.values[j],
+      hot: !!s0.hot[j],
+      rms: s0.rms,
+      real: s0.real,
+      isInt8: s0.isInt8,
+      rows: p.rows,
+      cols: p.cols,
+      tip: {
+        x: cx + s0.values[j] * t.height * t.blend,
+        y: cy + ((row + 0.5) / p.rows - 0.5) * h,
+        z: cz + (0.5 - (col + 0.5) / p.cols) * d,
+      },
+    }
+  }
   load(graph, detail) {
     this.scene.clear()
     this.groups = []
