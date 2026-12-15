@@ -1,6 +1,7 @@
 import { scaleView } from './scale.js'
 import { fillIcons, icon } from './icons.js'
 import { SceneView } from './scene.js'
+import { mountPuzzles } from './fleet/puzzles.js'
 import { makeNetwork } from './network.js'
 import {
   clean,
@@ -360,6 +361,8 @@ scene.terrainProvenance = id => {
 
 // Scale lens -> dive: an open-weight planet resolves back into its stack.
 scene.onPlanetDive = mid => selectNetworkModel(mid)
+// One quiet whisper star per scene: distilled lessons + 30-second puzzles.
+mountPuzzles(scene, $('#viewport'))
 
 scene.onEmptyTap = () => {
   if (glideSheet.snap === 'full') glideSheet.to('half')
