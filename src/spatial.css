@@ -495,7 +495,9 @@ body.lens-on #first-time-hint {
   letter-spacing: 0.01em;
   cursor: pointer;
   opacity: 0.82;
-  transition: opacity 0.2s ease-out, background 0.2s ease-out;
+  transition:
+    opacity 0.2s ease-out,
+    background 0.2s ease-out;
 }
 #viewport .whisper i {
   font-style: normal;
@@ -513,10 +515,14 @@ body.lens-on #first-time-hint {
   outline: none;
 }
 @keyframes whisper-breathe {
-  50% { opacity: 0.45; }
+  50% {
+    opacity: 0.45;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  #viewport .whisper i { animation: none; }
+  #viewport .whisper i {
+    animation: none;
+  }
 }
 #viewport .puzzle-card {
   position: absolute;
@@ -534,17 +540,47 @@ body.lens-on #first-time-hint {
   color: #c9d3dd;
   font: 400 13px/1.45 var(--sans, system-ui, sans-serif);
 }
-#viewport .puzzle-card header { display: flex; align-items: center; gap: 7px; }
-#viewport .puzzle-card header i { font-style: normal; color: #f2d49a; }
-#viewport .puzzle-card header b { flex: 1; color: #eef3f7; font-weight: 600; }
-#viewport .puzzle-card .x {
-  border: 0; background: none; color: #8a98a6; font-size: 18px; line-height: 1; cursor: pointer; padding: 0 2px;
+#viewport .puzzle-card header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
 }
-#viewport .puzzle-card p { margin: 0; }
-#viewport .puzzle-card .msg { font-size: 12px; color: #93a3b2; }
-#viewport .puzzle-card .msg.nope { color: #e3b073; }
-#viewport .puzzle-card .msg.win { color: #7fd9c0; }
-#viewport .puzzle-card .row { display: flex; align-items: center; gap: 10px; }
+#viewport .puzzle-card header i {
+  font-style: normal;
+  color: #f2d49a;
+}
+#viewport .puzzle-card header b {
+  flex: 1;
+  color: #eef3f7;
+  font-weight: 600;
+}
+#viewport .puzzle-card .x {
+  border: 0;
+  background: none;
+  color: #8a98a6;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+#viewport .puzzle-card p {
+  margin: 0;
+}
+#viewport .puzzle-card .msg {
+  font-size: 12px;
+  color: #93a3b2;
+}
+#viewport .puzzle-card .msg.nope {
+  color: #e3b073;
+}
+#viewport .puzzle-card .msg.win {
+  color: #7fd9c0;
+}
+#viewport .puzzle-card .row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
 #viewport .puzzle-card button.go,
 #viewport .puzzle-card button.rot {
   border: 1px solid rgb(143 208 255 / 0.35);
@@ -559,7 +595,20 @@ body.lens-on #first-time-hint {
   border-color: rgb(127 217 192 / 0.6);
   background: rgb(127 217 192 / 0.14);
 }
-#viewport .puzzle-card .bits { display: grid; grid-template-columns: auto 1fr 18px; align-items: center; gap: 10px; font-size: 12px; }
-#viewport .puzzle-card .bits input { accent-color: #8fd0ff; }
-#viewport .puzzle-card .err { font: 500 12px/1 var(--mono, ui-monospace, monospace); color: #e3b073; }
-#viewport .puzzle-card .err.ok { color: #7fd9c0; }
+#viewport .puzzle-card .bits {
+  display: grid;
+  grid-template-columns: auto 1fr 18px;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+#viewport .puzzle-card .bits input {
+  accent-color: #8fd0ff;
+}
+#viewport .puzzle-card .err {
+  font: 500 12px/1 var(--mono, ui-monospace, monospace);
+  color: #e3b073;
+}
+#viewport .puzzle-card .err.ok {
+  color: #7fd9c0;
+}
