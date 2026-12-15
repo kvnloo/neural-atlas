@@ -49,18 +49,25 @@ export function buildSharePayload(
         : `Replay the full 10,209-item Voltron GCP Spot TPU trace (${state.traceFrontier.toFixed(1)}s · 216k tok/s peak)`
   } else if (state.activeModel === 'network') {
     if (state.sheetTab === 'fleet') {
+      const axisLabel =
+        state.paretoAxis === 'joule'
+          ? 'Intelligence per Joule'
+          : state.paretoAxis === 'ram'
+            ? 'Intelligence per GB RAM'
+            : 'Intelligence per $'
       const tier = RAM_TIERS.find(t => t.id === state.ramTier)
       title =
         tier && tier.gb
-          ? `Neural Atlas · SLM Leaderboard (${tier.label})`
-          : 'Neural Atlas · SLM Benchmark Leaderboard'
+          ? `Neural Atlas · Pareto Frontier (${axisLabel} · ${tier.label})`
+          : `Neural Atlas · Pareto Frontier (${axisLabel})`
+      text = `Compare open SLMs, voice agents & frontier giants on ${axisLabel} in interactive 3D`
+    } else if (state.netScale === 'solar') {
+      title = 'Neural Atlas · Solar-System Model Scale'
       text =
-        tier && tier.gb
-          ? `Best verified open SLMs fitting in ${tier.label} RAM on Neural Atlas`
-          : 'Compare community SLM breakthroughs & verified benchmarks by hardware tier in 3D'
+        'Compare SLMs from 2.8 MB CUA-S1 up to GPT-6.3 Astra, Claude Opus 5.5 & Gemini 4 Neon as planets in 3D'
     } else {
-      title = 'Neural Atlas · 6-Family SLM Network'
-      text = 'Explore 11 SLMs across 6 model families routed in 3D'
+      title = 'Neural Atlas · Multi-Family Neural Network'
+      text = 'Explore open SLMs, voice agents, JEPA world models & frontier scale anchors in 3D'
     }
   } else if (state.view === 'scale') {
     title = `Neural Atlas · ${cat.name} Parameter Map`

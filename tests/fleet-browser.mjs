@@ -329,7 +329,7 @@ try {
   assert.equal(await page.locator('#popover-backdrop').isHidden(), true)
   assert.equal(await page.evaluate(() => document.querySelector('#app').inert), false)
   assert.equal(await page.locator('#timeline-overlay').isVisible(), true)
-  assert.equal(await page.locator('.tl-tick').count(), 29)
+  assert.equal(await page.locator('.tl-tick').count(), 46)
   // Click 2017 Transformer major landmark & verify SVG parent/child arcs + hard stick state
   await page.locator('.tl-tick[data-tl-tick="transformer-2017"]').click()
   await page.waitForTimeout(220)
@@ -522,6 +522,61 @@ try {
   await page.screenshot({ path: `${outDir}/08d-mobile-390-timeline.png` })
   await page.locator('[data-close-timeline]').click()
   await page.waitForTimeout(200)
+  // 8b. Verify Fish Realtime-1 Mini (@pratikg), Pareto IQ/$ + IQ/Joule, Solar Planet Scale, Synergy & Closed Frontier refs at 1440×900
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.evaluate(() => {
+    location.hash = '#c/fish-realtime1-mini-pratikg'
+  })
+  await page.waitForTimeout(450)
+  assert.equal((await page.locator('#active-model-name').innerText()).trim(), 'Fish Realtime-1 Mini')
+  const fishStats = await page.locator('#active-model-stats').innerText()
+  assert.equal(
+    fishStats.includes('LookAtMyQuant'),
+    false,
+    'Fish Realtime-1 header must not say LookAtMyQuant',
+  )
+  assert.ok((await page.locator('#inspector').innerText()).includes('@pratikg'))
+  assert.equal(/\bNaN\b|\bundefined\b/.test(await page.locator('#inspector').innerText()), false)
+  await page.screenshot({ path: `${outDir}/10-fish-realtime1-1440.png` })
+
+  await page.evaluate(() => {
+    location.hash = '#pareto/cost'
+  })
+  await page.waitForTimeout(450)
+  assert.equal(await page.locator('#pareto-card svg.pareto-svg').count(), 1)
+  assert.ok((await page.locator('#pareto-card .pareto-node').count()) >= 5)
+  assert.ok((await page.locator('.commons-card').innerText()).includes('kvnloo/neural-commons'))
+  await page.screenshot({ path: `${outDir}/11-pareto-cost-1440.png` })
+  await page.locator('.pareto-pill[data-pareto-axis="joule"]').click()
+  await page.waitForTimeout(220)
+  assert.ok(await page.evaluate(() => location.hash.includes('pareto/joule')))
+  await page.locator('.pareto-pill[data-pareto-bench="lcb"]').click()
+  await page.waitForTimeout(220)
+  assert.ok(await page.evaluate(() => location.hash.includes('bench=lcb')))
+  await page.screenshot({ path: `${outDir}/12-pareto-joule-1440.png` })
+
+  await page.evaluate(() => {
+    location.hash = '#network?scale=solar'
+  })
+  await page.waitForTimeout(550)
+  assert.equal(await page.locator('#solar-scale-btn').getAttribute('aria-pressed'), 'true')
+  assert.ok(/CLOSED/i.test(await page.locator('.labels').innerText()))
+  await page.screenshot({ path: `${outDir}/13-solar-planets-1440.png` })
+
+  for (const [h, shot] of [
+    ['#synergy', '14-synergy-dc-1440.png'],
+    ['#jepa-anything', null],
+    ['#gpt-6.3-astra', '15-gpt63-astra-1440.png'],
+  ]) {
+    await page.evaluate(x => {
+      location.hash = x
+    }, h)
+    await page.waitForTimeout(400)
+    const txt = await page.locator('#sheet').innerText()
+    assert.equal(/\bNaN\b|\bundefined\b/.test(txt), false, `Found NaN/undefined on ${h}`)
+    if (shot) await page.screenshot({ path: `${outDir}/${shot}` })
+  }
+
   await page.close()
 
   // 9b. Real touch-enabled mobile 390x844 full-pane swipe UP & swipe DOWN verification!

@@ -142,7 +142,7 @@ Per model: `statAt(i)`, `bodyAt(i)`, `labelAt(i)`, `tryCmd`, `badge`, `familyLab
 | Prev / Next | `[data-tl-step]` | Action | Action |
 | Helpers | `authoredToDisplay`, `displayToAuthored`, `stickyTimelineSnapDisplay`, `stickyTimelineSnap`, `filterTimelineNodes` | Pure | — |
 
-**Positions.** Authored `pos` is year-proportional (29 milestones from 1900 through AlexNet 2012 to Dec 2026). Below 900 px ticks, arcs, snap, taps and drag use evenly spaced display positions on a 1680 px tape (gap ≥ 50 px, 60 px per tick) and convert to and from authored `pos` through the monotone map in `timeline.js`. At ≥ 900 px authored `pos` is used directly.
+**Positions.** Authored `pos` is year-proportional (46 milestones from 1900 through AlexNet 2012, World Models, I-JEPA / V-JEPA 2, Moshi, Darwin Gödel Machine, Intelligence per Watt / Joule Index 2025, JEPA-Anything, RSI-Anything, Fish Realtime-1 Mini, The Culture & Neural Commons, Synergy Wave, and Frontier Omni-Modal Scale to Dec 2026). Below 900 px ticks, arcs, snap, taps and drag use evenly spaced display positions on a 2520 px tape (gap ≥ 50 px) and convert to and from authored `pos` through the monotone map in `timeline.js`. At ≥ 900 px authored `pos` is used directly.
 
 ## Standalone Concept Specimen View (`#concept/<milestone-id>`)
 
@@ -151,3 +151,14 @@ Per model: `statAt(i)`, `bodyAt(i)`, `labelAt(i)`, `tryCmd`, `badge`, `familyLab
 | Solo 3D primitive | `graphs.js` `makeConceptSpecimenGraph` | Per `#concept/<id>` | Dynamic-Component (isolated, zero surrounding SLM stack) |
 | Return-to-model bridge | `#first-time-hint[data-hint-step=concept-bridge]` (`main.js` `renderFirstTimeHint`) | Active in `view === 'concept'` | Action (`See this technology in <previous model> ↗` + `← Timeline`) |
 | Concept inspector | `panels.js` `conceptInspector` (`Primitive`, `In Models`, `Lineage`) | Per concept | Dynamic-Component + Original `Paper ↗` link |
+
+## Pareto Frontier, Solar Planet Scale, Synergy Cascade & Telemetry
+
+| Surface | Selector / Owner | Lifecycle | Scope |
+| --- | --- | --- | --- |
+| Kardashev Pareto frontier | `#pareto-card`, `.pareto-bench-pill[data-pareto-bench]`, `.pareto-pill[data-pareto-axis]`, `svg.pareto-svg`, `g.pareto-node[data-pareto-model]`, `.pareto-readout` (`pareto.js` + `panels.js`) | Inside `#network` Leaderboard tab (`#pareto/cost`, `#pareto/joule`, `#pareto/ram` + `?bench=gpqa\|lcb\|aa`) | Global (same-benchmark real curves: GPQA Diamond, LiveCodeBench, AA Index v5 vs $/1M, J/1k & IPW, GB RAM) |
+| Neural Commons group lab | `.commons-card` (`panels.js`) | Inside `#network` Leaderboard tab | Global (links to `kvnloo/neural-commons`, `@poetengineer__` The Culture Codex & `#concept/poetengineer-culture-2026`) |
+| Solar-System scale toggle | `#solar-scale-btn[data-toggle-solar]` (`main.js` + `graphs.js` `makeSLMNetworkGraph`) | Shown only on `#network` (`#network?scale=solar`) | Action; volumetric planets via `graph.extras`; closed refs stamped `ESTIMATED · CLOSED-WEIGHT` |
+| Closed-weight macro envelope | `graphs.js` `makeClosedStageGraph` + `components.js` `closedStageComponents` | `gpt-6.3-astra`, `claude-opus-5.5`, `gemini-4-neon` | Global (honest 6-stage black box; zero fabricated weights/dims) |
+| Synergy Wave cascade | `catalog.js` `synergy` + `graphs.js` `makeFamilyModelGraph` (`#synergy`) | 6 orchestrated Data Center of Geniuses tiers + L1 fast-path & PHCD arcs | Global (multi-model cascade) |
+| Privacy-first PostHog telemetry | `src/fleet/analytics.js` → `api/telemetry.js` | Hosted HTTPS origins only (0 requests on `file://` or `localhost`; respects DNT & opt-out; zero cookies/IPs) | Site telemetry |

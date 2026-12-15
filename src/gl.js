@@ -260,6 +260,183 @@ export function textureBytes(p, pass, layer, target) {
   }
 }
 
+// Signed per-cell samples for the Bars & Sinks terrain, in the same cell order
+// the plate texture uses (row-major, row 0 at the bottom of the sheet).
+export function terrainSamples(p, textureData = null) {
+  const n = p.rows * p.cols
+  const raw = new Float32Array(n)
+  const w = p.weights
+  let real = false
+  if (w && w.length) {
+    for (let j = 0; j < n; j++) raw[j] = w[Math.floor((j * w.length) / n)]
+    real = w instanceof Int8Array && !!p.realCrop
+  } else if (textureData) {
+    for (let j = 0; j < n; j++) raw[j] = (textureData[j * 4] / 255) * (textureData[j * 4 + 1] ? 1 : -1)
+  }
+  let sq = 0
+  const mags = new Float32Array(n)
+  for (let j = 0; j < n; j++) {
+    sq += raw[j] * raw[j]
+    mags[j] = Math.abs(raw[j])
+  }
+  const rms = Math.sqrt(sq / (n || 1)) || 1
+  const sorted = mags.slice().sort()
+  const top = sorted[Math.min(n - 1, Math.floor(n * 0.995))] || 1
+  const values = new Float32Array(n),
+    hot = new Float32Array(n)
+  for (let j = 0; j < n; j++) {
+    values[j] = clamp(raw[j] / top, -1, 1)
+    hot[j] = mags[j] > 3 * rms ? 1 : 0
+  }
+  return { raw, values, hot, rms, top, real, isInt8: w instanceof Int8Array }
+}
+
+function makeTerrain(entry) {
+  const { p } = entry
+  const s = terrainSamples(p, entry.texture.image.data)
+  const n = p.rows * p.cols
+  const cell = new Float32Array(n * 2),
+    index = new Float32Array(n)
+  for (let j = 0; j < n; j++) {
+    const r = Math.floor(j / p.cols),
+      c = j % p.cols
+    cell[j * 2] = (r + 0.5) / p.rows - 0.5
+    cell[j * 2 + 1] = 0.5 - (c + 0.5) / p.cols
+    index[j] = j
+  }
+  const g = new THREE.BoxGeometry(1, 1, 1)
+  g.setAttribute('aCell', new THREE.InstancedBufferAttribute(cell, 2))
+  g.setAttribute('aValue', new THREE.InstancedBufferAttribute(s.values, 1))
+  g.setAttribute('aHot', new THREE.InstancedBufferAttribute(s.hot, 1))
+  g.setAttribute('aIndex', new THREE.InstancedBufferAttribute(index, 1))
+  const uniforms = {
+    uCenter: uniform(new THREE.Vector3()),
+    uSpan: uniform(new THREE.Vector2(1, 1)),
+    uCellSize: uniform(new THREE.Vector2(0.1, 0.1)),
+    uHeight: uniform(0.5),
+    uBlend: uniform(0),
+    uIntensity: uniform(1),
+    uHoverIndex: uniform(-1),
+  }
+  const material = makeShader(shaders.terrainVertex, shaders.terrainFragment, uniforms, {
+    side: THREE.DoubleSide,
+    depthWrite: true,
+    depthTest: true,
+  })
+  const mesh = new THREE.InstancedMesh(g, material, n)
+  mesh.frustumCulled = false
+  mesh.renderOrder = -1
+  return { id: p.id, entry, mesh, uniforms, samples: s }
+}
+
+// Scale lens: procedural planets drawn after the main pass with a pixel-space
+// orthographic camera into the same sharp target, so they share bloom and the
+// composite highlight shoulder but are laid out exactly in CSS pixels.
+const PLANET_GEOMETRY = new THREE.SphereGeometry(1, 56, 36)
+function ringGeometry() {
+  const seg = 96,
+    pos = [],
+    t = [],
+    idx = []
+  for (let i = 0; i <= seg; i++) {
+    const a = (i / seg) * Math.PI * 2
+    for (const [k, rr] of [
+      [0, 1.28],
+      [1, 1.72],
+    ]) {
+      pos.push(Math.cos(a) * rr, 0, Math.sin(a) * rr)
+      t.push(k)
+    }
+  }
+  for (let i = 0; i < seg; i++) {
+    const a = i * 2
+    idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2)
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute('ringT', new THREE.Float32BufferAttribute(t, 1))
+  g.setIndex(idx)
+  return g
+}
+const RING_GEOMETRY = ringGeometry()
+
+class PlanetLens {
+  constructor() {
+    this.scene = new THREE.Scene()
+    this.camera = new THREE.OrthographicCamera(0, 1, 0, -1, -4000, 4000)
+    this.items = new Map()
+  }
+  make(p) {
+    const u = {
+      colA: uniform(new THREE.Color(p.colA)),
+      colB: uniform(new THREE.Color(p.colB)),
+      kind: uniform(p.kind),
+      seed: uniform(p.seed),
+      alpha: uniform(0),
+      hover: uniform(0),
+      spin: uniform(0),
+      tilt: uniform(0.18 + p.seed * 0.3),
+    }
+    const mesh = new THREE.Mesh(
+      PLANET_GEOMETRY,
+      makeShader(shaders.planetVertex, shaders.planetFragment, u, { transparent: true, depthWrite: true }),
+    )
+    let ring = null
+    if (p.ring) {
+      const ru = { colA: u.colA, colB: u.colB, alpha: uniform(0) }
+      ring = new THREE.Mesh(
+        RING_GEOMETRY,
+        makeShader(shaders.ringVertex, shaders.ringFragment, ru, {
+          transparent: true,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        }),
+      )
+      ring.rotation.set(1.22, 0, 0.32 + p.seed * 0.2)
+      ring.userData.u = ru
+      this.scene.add(ring)
+    }
+    this.scene.add(mesh)
+    const item = { mesh, ring, u }
+    this.items.set(p.id, item)
+    return item
+  }
+  sync(lens, time) {
+    const blend = lens?.blend || 0
+    if (blend < 0.002) return false
+    this.camera.right = lens.w
+    this.camera.bottom = -lens.h
+    this.camera.updateProjectionMatrix()
+    const live = new Set()
+    lens.items.forEach((p, i) => {
+      const it = this.items.get(p.id) || this.make(p)
+      live.add(p.id)
+      // Each planet grows out of its own order slot, smallest first.
+      const k = clamp(blend * 1.6 - (i / lens.items.length) * 0.6, 0, 1)
+      const e = k * k * (3 - 2 * k)
+      const r = p.r * (0.35 + 0.65 * e)
+      it.mesh.position.set(p.x, -p.y, 0)
+      it.mesh.scale.setScalar(r)
+      it.mesh.visible = e > 0.001
+      it.u.alpha.value = e
+      it.u.hover.value = p.hover ? 1 : 0
+      it.u.spin.value = time * (0.05 + p.seed * 0.05) + p.seed * 6
+      if (it.ring) {
+        it.ring.position.copy(it.mesh.position)
+        it.ring.scale.setScalar(r)
+        it.ring.visible = it.mesh.visible
+        it.ring.userData.u.alpha.value = e
+      }
+    })
+    for (const [id, it] of this.items)
+      if (!live.has(id)) {
+        it.mesh.visible = false
+        if (it.ring) it.ring.visible = false
+      }
+    return true
+  }
+}
+
 export class Renderer {
   constructor(canvas, context) {
     this.webgl = new THREE.WebGLRenderer({ canvas, context, alpha: false, antialias: false })
@@ -271,7 +448,9 @@ export class Renderer {
       playing: uniform(0),
       density: uniform(1),
       pScale: uniform(1),
+      quiet: uniform(1),
     }
+    this.planetLens = new PlanetLens()
     this.pick = new THREE.Raycaster()
     this.pickCoords = new THREE.Vector2()
     this.meshes = []
@@ -279,7 +458,9 @@ export class Renderer {
     const msaa = typeof devicePixelRatio !== 'undefined' && devicePixelRatio >= 1.75 ? 0 : 2
     this.targets = Array.from(
       { length: 4 },
-      (_, i) => new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false, samples: i === 0 ? msaa : 0 }),
+      // Only the sharp scene pass needs depth: the opaque Bars & Sinks terrain
+      // occludes behind itself; every other material leaves depth untouched.
+      (_, i) => new THREE.WebGLRenderTarget(1, 1, { depthBuffer: i === 0, samples: i === 0 ? msaa : 0 }),
     )
     this.targetPixelW = 0
     this.targetPixelH = 0
@@ -310,7 +491,110 @@ export class Renderer {
       group.plates.forEach(p => p.texture.dispose())
     }
     this.resources.clear()
+    this.dropTerrain()
     this.scene.clear()
+  }
+  dropTerrain() {
+    if (!this.terrain) return
+    this.terrain.mesh.removeFromParent()
+    this.terrain.mesh.geometry.dispose()
+    this.terrain.mesh.material.dispose()
+    this.terrain = null
+  }
+  syncTerrain(state) {
+    const blend = state.terrainBlend || 0
+    const id = blend > 0.001 ? state.terrainId : null
+    if (!id) {
+      if (this.terrain) this.terrain.mesh.visible = false
+      return null
+    }
+    let entry = null
+    for (const group of this.groups || []) {
+      if (!group.graph.visible) continue
+      entry = group.plates.find(e => e.p.id === id)
+      if (entry) break
+    }
+    if (!entry) return null
+    if (!this.terrain || this.terrain.entry !== entry) {
+      this.dropTerrain()
+      this.terrain = makeTerrain(entry)
+    }
+    const t = this.terrain
+    if (t.mesh.parent !== this.scene) this.scene.add(t.mesh)
+    // Puzzle override: heights from a transformed copy of the same cells
+    // (null restores the true weights). Written only when the version changes.
+    const o = state.terrainOverride
+    const want = o && o.id === id && o.values?.length === t.samples.values.length ? o : null
+    const ver = want ? want.version : 0
+    if (t.overrideVersion !== ver) {
+      const attr = t.mesh.geometry.attributes.aValue
+      attr.array.set(want ? want.values : t.samples.values)
+      attr.needsUpdate = true
+      t.overrideVersion = ver
+    }
+    const { x, y, z, h, d } = entry.p.pose
+    const p = entry.p
+    t.height = 0.36 * Math.max(h, d)
+    t.uniforms.uCenter.value.set(x, y, z)
+    t.uniforms.uSpan.value.set(h, d)
+    t.uniforms.uCellSize.value.set((h / p.rows) * 0.74, (d / p.cols) * 0.74)
+    t.uniforms.uHeight.value = t.height
+    t.uniforms.uBlend.value = blend
+    t.uniforms.uIntensity.value = 0.35 + 0.65 * blend
+    t.uniforms.uHoverIndex.value = state.terrainHover ?? -1
+    t.blend = blend
+    t.mesh.visible = true
+    return t
+  }
+  // Ray-march the terrain slab (|x - zero plane| <= height) front to back and
+  // return the first bar or sink the ray passes through.
+  terrainPick(x, y, camera) {
+    const t = this.terrain
+    if (!t || !t.mesh.visible || t.blend < 0.5) return null
+    this.pickCoords.set(x, y)
+    this.pick.setFromCamera(this.pickCoords, camera)
+    const { origin, direction } = this.pick.ray
+    const p = t.entry.p
+    const { x: cx, y: cy, z: cz, h, d } = p.pose
+    const H = t.height * t.blend
+    if (Math.abs(direction.x) < 1e-5) return null
+    const ta = (cx + H - origin.x) / direction.x,
+      tb = (cx - H - origin.x) / direction.x
+    const t0 = Math.min(ta, tb),
+      t1 = Math.max(ta, tb)
+    const steps = 160
+    for (let i = 0; i <= steps; i++) {
+      const s = t0 + ((t1 - t0) * i) / steps
+      const px = origin.x + direction.x * s,
+        py = origin.y + direction.y * s,
+        pz = origin.z + direction.z * s
+      const u = (py - cy) / h + 0.5,
+        v = 0.5 - (pz - cz) / d
+      if (u < 0 || u >= 1 || v < 0 || v >= 1) continue
+      const row = Math.floor(u * p.rows),
+        col = Math.floor(v * p.cols)
+      const j = row * p.cols + col
+      const lift = t.samples.values[j] * H
+      const off = px - cx
+      if ((lift >= 0 && off >= -0.002 && off <= lift) || (lift < 0 && off <= 0.002 && off >= lift)) {
+        const s0 = t.samples
+        return {
+          plateId: p.id,
+          index: j,
+          row,
+          col,
+          raw: s0.raw[j],
+          value: s0.values[j],
+          hot: !!s0.hot[j],
+          rms: s0.rms,
+          real: s0.real,
+          isInt8: s0.isInt8,
+          rows: p.rows,
+          cols: p.cols,
+        }
+      }
+    }
+    return null
   }
   load(graph, detail) {
     this.scene.clear()
@@ -391,6 +675,11 @@ export class Renderer {
     const hasSpot = spotLevel > 0.01 && spotIds && spotIds.size > 0
     const strongWireSpot = hasSpot && !!state.spotlightStrong
     const wireSpotKey = strongWireSpot ? `${[...spotIds].sort().join(',')}:${Math.round(spotLevel * 20)}` : ''
+    const terrainBlend = this.syncTerrain(state) ? state.terrainBlend : 0
+    // Deepest layer = one object: fibers and sparks recede while the terrain stands.
+    // The Scale lens dims the whole network to a faint star map behind the planets.
+    const lensBlend = state.lens?.blend || 0
+    this.shared.quiet.value = (1 - 0.86 * terrainBlend) * (1 - 0.95 * lensBlend)
     for (const group of this.groups) {
       const { graph, plates, wires, lights } = group
       const outer = graph.mode === 'model'
@@ -421,13 +710,22 @@ export class Renderer {
         const neighbor = !spot && !!neighborIds?.has(p.id)
         const sel = state.selectedId === p.id
         mesh.position.set(x, y, z)
-        mesh.scale.set(w, h, d)
+        // Chassis depth: unfolded layer plates render as thick glass slabs so the
+        // rim and side bevel read; the outer stack keeps its thin sheets.
+        mesh.scale.set(outer ? w : w * 2.6, h, d)
         const glow = outer ? p.layer === state.current : state.current && Math.abs(p.t - state.phase) < 0.1
         const dimFactor = state.spotlightStrong ? (neighbor ? 0.36 : 0.8) : 0.52
         const dim = hasSpot && !spot && !hover ? 1 - dimFactor * spotLevel : 1
         mesh.renderOrder = hover ? 4 : spot ? 3 : neighbor || sel ? 2 : outer && glow ? 1 : 0
+        // The extruded plate thins to a translucent zero-plane under its own terrain.
+        const water =
+          terrainBlend > 0 ? (p.id === state.terrainId ? 1 - 0.62 * terrainBlend : 1 - 0.8 * terrainBlend) : 1
         uniforms.intensity.value =
-          (hover || spot ? 1 : sel ? Math.min(1, p.opacity + 0.14) : p.opacity) * opacity * dim
+          (hover || spot ? 1 : sel ? Math.min(1, p.opacity + 0.14) : p.opacity) *
+          opacity *
+          dim *
+          water *
+          (1 - 0.96 * lensBlend)
         uniforms.highlight.value =
           (hover
             ? 1
@@ -453,6 +751,12 @@ export class Renderer {
     const renderer = this.webgl
     renderer.setRenderTarget(this.targets[0])
     renderer.render(this.scene, camera)
+    if (this.planetLens.sync(state.lens, state.time)) {
+      renderer.autoClear = false
+      renderer.clearDepth()
+      renderer.render(this.planetLens.scene, this.planetLens.camera)
+      renderer.autoClear = true
+    }
     this.screen.material = this.soft
     for (let i = 1; i < 4; i++) {
       const source = this.targets[i - 1]

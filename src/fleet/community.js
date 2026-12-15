@@ -18,12 +18,17 @@ export const PROVENANCE_META = Object.freeze({
   independent: { label: 'independent', tone: 'verified' },
   'kvnloo-reproduced': { label: 'kvnloo-reproduced', tone: 'verified' },
   paper: { label: 'paper', tone: 'verified' },
+  // Closed-weight frontier references: public API pricing / public leaderboards only (never internal weights)
+  'public-api': { label: 'public API', tone: 'schematic' },
 })
+
+export const CLOSED_WEIGHT_TAG = 'CLOSED-WEIGHT · PUBLIC API'
 
 export const TASK_CLASSES = Object.freeze({
   reasoning: { id: 'reasoning', label: 'Reasoning & Code', short: 'Reasoning' },
   edge: { id: 'edge', label: 'Edge & Throughput', short: 'Edge RAM' },
   specialists: { id: 'specialists', label: 'Embedders & GUI', short: 'Specialists' },
+  voice: { id: 'voice', label: 'Voice & Multimodal', short: 'Voice' },
 })
 
 export const RAM_TIERS = Object.freeze([
@@ -1141,6 +1146,118 @@ export const COMMUNITY_BREAKTHROUGHS = Object.freeze([
         'Regenerates LoRA dropout masks in backward via 7-round Triton Philox (saving 168 KiB/tok/layer), fuses 4× (1+w) RMSNorms + QK-RoPE + sigmoid gate, compacts masked 202k head rows, and runs a dynamic 52-layer knapsack planner',
     },
   },
+
+  // ── FISH AUDIO · REALTIME-1 MINI (36B / 3B active · 32L causal audio encoder + 40L DeltaNet-MoE) ──
+  {
+    slug: 'fish-realtime1-mini-pratikg',
+    modelId: 'realtime1-mini',
+    taskClass: 'voice',
+    kind: 'quant',
+    creator: '@pratikg',
+    creatorName: 'Pratik Gandhi',
+    title: 'MLX 4-bit & 8-bit Audio+MoE Port (M5 Pro)',
+    trick: 'Custom MLX 32L causal audio encoder + Q4/Q8 36B-A3B shim',
+    deltaPill: '67.4 GB BF16 → 22.1 GB peak (4-bit) · 153 ms TTFT · 105 tok/s',
+    minGb: 22.1,
+    diskGb: 19.5,
+    primaryMetric: {
+      name: 'Decode Speed',
+      value: 105,
+      unit: 'tok/s',
+      baseline: '4-bit g64 MLX · 22.1 GB peak (8-bit: 65–67 tok/s @ 39.5 GB)',
+    },
+    metrics: [
+      {
+        k: 'TTFT (8.4 s / 3.5 s tool / 57.3 s)',
+        v: '153 ms / 257 ms / 437 ms',
+        sub: '4-bit · 8-bit: 198 / 329 / 516 ms',
+        pct: 94,
+      },
+      {
+        k: 'Decode Speed & Memory',
+        v: '105–106 tok/s @ 22.1 GB',
+        sub: '4-bit g64, 19.5 GB weights · 8-bit: 65–67 tok/s @ 39.5 GB',
+        pct: 90,
+      },
+      {
+        k: '57.3 s Gettysburg Clip',
+        v: '2.5 s total (23× real-time)',
+        sub: 'Word-for-word exact + valid tool call + spoken math',
+        pct: 96,
+      },
+      {
+        k: 'Turn Detector (ATD)',
+        v: '126 ms / 320 ms chunk (RTF 0.39)',
+        sub: 'Thinking-on reply starts at 1.32 s (4-bit)',
+        pct: 88,
+      },
+    ],
+    provenance: 'independent',
+    harness:
+      '@pratikg public M5 Pro Mac mini bench (HF dataset + code + CC BY 4.0 field notes) · MLX 4-bit g64 / 8-bit · 8.4 s, 3.5 s tool-call and 57.3 s Gettysburg clips · fishaudio/realtime1-mini-atd 320 ms chunks',
+    retrieved: RETRIEVED_DATE,
+    links: [
+      { label: 'X', url: 'https://x.com/pratikg/status/2132582191402263000' },
+      { label: 'HF Model', url: 'https://huggingface.co/pratikgx/realtime1-mini-thinker-mlx-4bit' },
+      {
+        label: 'HF Dataset',
+        url: 'https://huggingface.co/datasets/pratikgx/fish-realtime1-mini-m5-pro-mac-mini-bench',
+      },
+      {
+        label: 'GitHub',
+        url: 'https://github.com/pratikgx/local-ai-field-notes/blob/main/notes/2026-12-14-fish-audio-realtime1-mini.md',
+      },
+    ],
+    tryCmd: 'huggingface-cli download pratikgx/realtime1-mini-thinker-mlx-4bit',
+    fx: {
+      mode: 'voice-duplex',
+      label: '128-Mel Causal Audio Stream + ATD Turn Pulse',
+      badge: '22.1 GB · 153 ms TTFT',
+      bitNote:
+        '16 kHz speech → 128-bin log-mel → 32L causal audio encoder (past-only ~20 s window) → 40L DeltaNet-MoE (256 experts top-8) with a 126 ms / 320 ms-chunk turn detector',
+    },
+    tiers: [
+      {
+        id: '4bit',
+        shortLabel: '4-bit',
+        label: '4-bit (19.5 GB weights / 22.1 GB peak)',
+        gpuGb: 22.1,
+        m5TokS: '105 tok/s',
+        cudaTokS: '—',
+        nvmeMbTok: '153 ms',
+        speedLabel: 'M5 Pro',
+        nvmeLabel: 'TTFT',
+        macro: '22.1 GB peak',
+        note: '4-bit g64 MLX on M5 Pro Mac mini — 105 tok/s decode, 153 ms TTFT',
+      },
+      {
+        id: '8bit',
+        shortLabel: '8-bit',
+        label: '8-bit (36.8 GB weights / 39.5 GB peak)',
+        gpuGb: 39.5,
+        m5TokS: '66 tok/s',
+        cudaTokS: '—',
+        nvmeMbTok: '198 ms',
+        speedLabel: 'M5 Pro',
+        nvmeLabel: 'TTFT',
+        macro: '39.5 GB peak',
+        note: '8-bit MLX — 65–67 tok/s decode, 198 ms TTFT',
+      },
+      {
+        id: 'bf16',
+        shortLabel: 'BF16',
+        label: 'BF16 (67.4 GB)',
+        gpuGb: 67.4,
+        m5TokS: '—',
+        cudaTokS: '—',
+        nvmeMbTok: '> 64 GB',
+        speedLabel: 'M5 Pro',
+        nvmeLabel: 'Mac mini',
+        macro: '67.4 GB',
+        note: 'BF16 reference — exceeds the 64 GB Mac mini',
+      },
+    ],
+  },
 ])
 
 export function breakthroughsForModel(modelId) {
@@ -1242,6 +1359,55 @@ export const LEADERBOARD_ROWS = Object.freeze({
       provenance: 'self-reported',
       harness: 'Qwen/Qwen3.8-27B HF card (27B dense; up to 4× lossless decode via mlx-dspark)',
     },
+    // Closed-weight frontier references (never crowned: public API only, no local RAM footprint)
+    {
+      id: 'gpt-6.3-astra-api',
+      modelId: 'gpt-6.3-astra',
+      breakthroughSlug: '',
+      modelHash: '#gpt-6.3-astra',
+      name: 'GPT-6.3 Astra',
+      creator: `OpenAI · ${CLOSED_WEIGHT_TAG}`,
+      closedWeight: true,
+      ramGb: 950,
+      ramLabel: 'EST. ~950 GB',
+      scoreNum: 71.74,
+      scoreLabel: '71.74% Vals Index (#1) · 89.6% Code Migration · 78.9% TB-Science',
+      provenance: 'public-api',
+      harness:
+        'Public Vals Index 71.74% (#1), Terminal-Bench 4.1 67.3%, Vals Code Migration v1.1 89.6%, Terminal-Bench-Science 0.1 78.9% · $8.00 / $40.00 per 1M (in/out) · scale is an estimated envelope, not a disclosed size',
+    },
+    {
+      id: 'claude-opus-5.5-api',
+      modelId: 'claude-opus-5.5',
+      breakthroughSlug: '',
+      modelHash: '#claude-opus-5.5',
+      name: 'Claude Opus 5.5',
+      creator: `Anthropic · ${CLOSED_WEIGHT_TAG}`,
+      closedWeight: true,
+      ramGb: 720,
+      ramLabel: 'EST. ~720 GB',
+      scoreNum: null,
+      scoreLabel: '$4.00 / $20.00 per 1M (in/out) · unranked: no shared public suite here',
+      provenance: 'public-api',
+      harness:
+        'Public API pricing only ($4.00 in · $0.20 cached · $20.00 out per 1M; Fast Mode $8/$40) · scale is an estimated envelope, not a disclosed size',
+    },
+    {
+      id: 'gemini-4-neon-api',
+      modelId: 'gemini-4-neon',
+      breakthroughSlug: '',
+      modelHash: '#gemini-4-neon',
+      name: 'Gemini 4 Neon',
+      creator: `Google DeepMind · ${CLOSED_WEIGHT_TAG}`,
+      closedWeight: true,
+      ramGb: 1200,
+      ramLabel: 'EST. ~1.2 TB',
+      scoreNum: null,
+      scoreLabel: '$3.00 / $15.00 per 1M (in/out) · unranked: no shared public suite here',
+      provenance: 'public-api',
+      harness:
+        'Public API pricing only ($3.00 in · $0.15 cached · $15.00 out per 1M; Gemini 4 Hydrogen $1.50/$7.50) · scale is an estimated envelope, not a disclosed size',
+    },
   ],
   edge: [
     {
@@ -1305,6 +1471,53 @@ export const LEADERBOARD_ROWS = Object.freeze({
       harness:
         'shinmegamiboson/Qwen4-35B-A3B-LookAtMyQuant-3.5-10.6GB (87k HF downloads; excluded from tok/s crown)',
     },
+    // Closed-weight frontier cost references (hosted only — never raced against local tok/s)
+    {
+      id: 'gemini-4-neon-cost',
+      modelId: 'gemini-4-neon',
+      breakthroughSlug: '',
+      modelHash: '#gemini-4-neon',
+      name: 'Gemini 4 Neon (hosted)',
+      creator: `Google DeepMind · ${CLOSED_WEIGHT_TAG}`,
+      closedWeight: true,
+      ramGb: 1200,
+      ramLabel: 'EST. ~1.2 TB',
+      scoreNum: null,
+      scoreLabel: '$15.00 / 1M out · Hydrogen $7.50 (unranked: hosted, no local tok/s)',
+      provenance: 'public-api',
+      harness: 'Public API pricing ($3.00 in · $0.15 cached · $15.00 out per 1M) · excluded from tok/s crown',
+    },
+    {
+      id: 'claude-opus-5.5-cost',
+      modelId: 'claude-opus-5.5',
+      breakthroughSlug: '',
+      modelHash: '#claude-opus-5.5',
+      name: 'Claude Opus 5.5 (hosted)',
+      creator: `Anthropic · ${CLOSED_WEIGHT_TAG}`,
+      closedWeight: true,
+      ramGb: 720,
+      ramLabel: 'EST. ~720 GB',
+      scoreNum: null,
+      scoreLabel: '$20.00 / 1M out · Fast Mode $40 (unranked: hosted, no local tok/s)',
+      provenance: 'public-api',
+      harness: 'Public API pricing ($4.00 in · $0.20 cached · $20.00 out per 1M) · excluded from tok/s crown',
+    },
+    {
+      id: 'gpt-6.3-astra-cost',
+      modelId: 'gpt-6.3-astra',
+      breakthroughSlug: '',
+      modelHash: '#gpt-6.3-astra',
+      name: 'GPT-6.3 Astra (hosted)',
+      creator: `OpenAI · ${CLOSED_WEIGHT_TAG}`,
+      closedWeight: true,
+      ramGb: 950,
+      ramLabel: 'EST. ~950 GB',
+      scoreNum: null,
+      scoreLabel: '$40.00 / 1M out · 1.1M ctx · 128k max out (unranked: hosted, no local tok/s)',
+      provenance: 'public-api',
+      harness:
+        'Public API pricing ($8.00 in · $0.40 cached · $40.00 out per 1M; 1.1M context, 128k max output) · excluded from tok/s crown',
+    },
   ],
   specialists: [
     {
@@ -1344,6 +1557,48 @@ export const LEADERBOARD_ROWS = Object.freeze({
       harness: 'Closed-option GUI action scoring — GUI classifier class only',
     },
   ],
+  // Voice lane: ranked by MEASURED local decode tok/s only; hosted quality scores stay unranked
+  voice: [
+    {
+      id: 'fish-realtime1-mlx4',
+      modelId: 'realtime1-mini',
+      breakthroughSlug: 'fish-realtime1-mini-pratikg',
+      name: 'Fish Realtime-1 Mini (MLX 4-bit · @pratikg)',
+      creator: '@pratikg',
+      ramGb: 22.1,
+      scoreNum: 105,
+      scoreLabel: '105 tok/s · 153 ms TTFT · 22.1 GB peak [M5 Pro MLX]',
+      provenance: 'independent',
+      harness:
+        'Public M5 Pro Mac mini bench (HF dataset + code); 8-bit 65–67 tok/s @ 39.5 GB; ATD 126 ms / 320 ms chunk',
+    },
+    {
+      id: 'fish-realtime1-s2s-api',
+      modelId: 'realtime1-mini',
+      breakthroughSlug: 'fish-realtime1-mini-pratikg',
+      name: 'Fish Realtime-1 Mini (S2S v2.1 API)',
+      creator: 'Fish Audio',
+      ramGb: 67.4,
+      scoreNum: null,
+      scoreLabel: '84.9 AA S2S v2.1 · 99.7 Big Bench Audio · 80.7 τ-Voice 2.0 (unranked: hosted quality)',
+      provenance: 'self-reported',
+      harness:
+        'Artificial Analysis S2S v2.1 84.9 (#5 overall) · Big Bench Audio 99.7 · τ-Voice 2.0 80.7 (95.3 telecom) · MMSU 84.3 · MMAR 72.0 · Audio MultiChallenge 63.6% · ~$1.20 / conversation hr · 67.4 GB is the BF16 open-weight size',
+    },
+    {
+      id: 'voltron-audio-c2c',
+      modelId: 'voltron',
+      breakthroughSlug: 'voltron-shared-lora-c2c',
+      name: 'Voltron-1.3 Audio C2C Bridge',
+      creator: '@kvnloo',
+      ramGb: 1.5,
+      scoreNum: null,
+      scoreLabel: '6-layer Audio C2C KV on 1.50 GB base (unranked: no S2S benchmark)',
+      provenance: 'kvnloo-reproduced',
+      harness:
+        'Shared 1.50 GB Q4+Q3w2 LFM3 backbone with a 6-layer Audio C2C KV bridge; no speech-to-speech suite run yet',
+    },
+  ],
 })
 
 // Lowest verified resident RAM for a model (including community breakthrough quants like 0.62 GB LookAtMyQuant!)
@@ -1362,14 +1617,16 @@ export function paretoCrownsForTier(tierGb) {
   const crowns = {}
 
   // Reasoning & Code crown: highest verified score among entries fitting within tierGb!
-  const reasonFit = LEADERBOARD_ROWS.reasoning.filter(r => r.ramGb <= limit && r.scoreNum != null)
+  // Closed-weight frontier rows are public-API references only and never take a local hardware crown.
+  const local = rows => rows.filter(r => !r.closedWeight)
+  const reasonFit = local(LEADERBOARD_ROWS.reasoning).filter(r => r.ramGb <= limit && r.scoreNum != null)
   if (reasonFit.length) {
     // At <=1 GB or <=4 GB prefer highest verified score fitting in budget (tie-break: smaller RAM)
     const sorted = [...reasonFit].sort((a, b) => b.scoreNum - a.scoreNum || a.ramGb - b.ramGb)
     crowns.reasoning = sorted[0]
   }
   // Edge crown: best MEASURED decode throughput within tier (never races HF download counts against tok/s!)
-  const edgeFit = LEADERBOARD_ROWS.edge.filter(r => r.ramGb <= limit && r.scoreNum != null)
+  const edgeFit = local(LEADERBOARD_ROWS.edge).filter(r => r.ramGb <= limit && r.scoreNum != null)
   if (edgeFit.length) {
     crowns.edge = [...edgeFit].sort((a, b) => b.scoreNum - a.scoreNum || a.ramGb - b.ramGb)[0]
   }
@@ -1377,6 +1634,11 @@ export function paretoCrownsForTier(tierGb) {
   const specFit = LEADERBOARD_ROWS.specialists.filter(r => r.ramGb <= limit)
   if (specFit.length) {
     crowns.specialists = specFit[0]
+  }
+  // Voice crown: best MEASURED local decode tok/s within tier (hosted S2S quality scores stay unranked)
+  const voiceFit = local(LEADERBOARD_ROWS.voice).filter(r => r.ramGb <= limit && r.scoreNum != null)
+  if (voiceFit.length) {
+    crowns.voice = [...voiceFit].sort((a, b) => b.scoreNum - a.scoreNum || a.ramGb - b.ramGb)[0]
   }
   return crowns
 }

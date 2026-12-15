@@ -9,22 +9,31 @@ import { buildSharePayload } from './fleet/share.js'
 import { haptic } from './fleet/haptics.js'
 
 function formatPickerMetric(m, sort) {
-  if (m.id === 'network') return '6 Fam'
+  if (m.id === 'network') return `${LM_FAMILIES.filter(f => f.id !== 'fleet').length} Fam`
+  if (m.id === 'synergy') {
+    if (sort === 'time') return m.yearLabel || 'Dec 2026'
+    if (sort === 'ram') return '1.50 GB+'
+    if (sort === 'params') return 'Cascade'
+    if (sort === 'complexity') return '6 Tiers'
+    return ''
+  }
   if (sort === 'time') return m.yearLabel || String(Math.floor(m.year || 2026))
   if (sort === 'ram') {
+    if (m.closedWeight) return 'Est.'
     const gb = minResidentGbForModel(m)
     if (gb == null) return '—'
     return gb < 1 ? `${Math.round(gb * 1000)} MB` : `${gb < 10 ? gb.toFixed(2) : gb.toFixed(1)} GB`
   }
   if (sort === 'params') {
-    if (m.paramsB == null) return '—'
+    if (m.closedWeight || m.paramsB == null) return '—'
     if (m.paramsB < 0.01) return `${Math.round(m.paramsB * 1e6)}K`
     if (m.paramsB < 1) return `${Math.round(m.paramsB * 1e3)}M`
     return `${m.paramsB}B`
   }
   if (sort === 'complexity') {
+    if (m.closedWeight) return '—'
     const d = m.complexity ?? m.archSpec?.layers ?? 0
-    return m.id === 'inkling' ? `${d} visits` : `${d}L`
+    return m.id === 'inkling' ? `${d} visits` : d ? `${d}L` : '—'
   }
   return ''
 }

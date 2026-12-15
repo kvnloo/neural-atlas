@@ -691,36 +691,109 @@ function inklingComponents(fleetData, weights, layerNum, unrolled) {
   )
 }
 
-function familyComponents(spec, weights, layerNum) {
+function closedStageComponents(spec, layerNum) {
   const a = spec.archSpec
   const total = a.layers
   const l = Math.max(1, Math.min(total, layerNum || 1))
   const i = l - 1
+  const stage = a.labelAt(i)
+  const opaque = new Int8Array(96)
+  const raw = [
+    {
+      id: 'mix',
+      title: l === 1 ? 'Public API Request' : `From ${a.labelAt(i - 1)}`,
+      shortName: 'In',
+      stageTag: `Stage ${two(l)} / ${total}`,
+      color: a.colA,
+      equation: 'Request → Public API Boundary',
+      inShape: 'Prompt / Multimodal Input',
+      outShape: 'Macro Stage Input',
+      why: 'Only the behaviour observable at the public API boundary is represented here; internal preprocessing is unpublished.',
+      crop: opaque,
+      fromIds: [],
+      toIds: ['core'],
+    },
+    {
+      id: 'core',
+      title: stage,
+      shortName: stage.replace(' [Closed Weights]', ''),
+      stageTag: 'CLOSED-WEIGHT',
+      color: i === 2 ? '#ffe6b0' : a.colB,
+      equation: 'y = F_closed(x)   [weights & dimensions unpublished]',
+      inShape: 'Macro Stage Input',
+      outShape: 'Macro Stage Output',
+      why: a.bodyAt(i),
+      crop: opaque,
+      fromIds: ['mix'],
+      toIds: ['collect'],
+    },
+    {
+      id: 'collect',
+      title: l === total ? 'Public API Reply' : `To ${a.labelAt(i + 1)}`,
+      shortName: 'Out',
+      stageTag: l === total ? 'Response' : `To Stage ${two(l + 1)}`,
+      color: gold,
+      equation: 'Stage Output → Next Stage',
+      inShape: 'Macro Stage Output',
+      outShape: l === total ? 'Public API Reply' : a.labelAt(i + 1),
+      why: 'Internal wiring between stages is not published; arrows indicate logical pipeline order only.',
+      crop: opaque,
+      fromIds: ['core'],
+      toIds: [],
+    },
+  ]
+  return finalizeList(
+    raw.map(c => ({
+      ...c,
+      shape: [],
+      params: 0,
+      rms: null,
+      realWeights: false,
+      provenance: 'CLOSED-WEIGHT · ESTIMATED SCALE',
+      rows: 12,
+      cols: 8,
+      shapeText: 'Closed-weight (unpublished)',
+      paramsText: 'Undisclosed',
+      memText: 'API-hosted',
+    })),
+  )
+}
+
+function familyComponents(spec, weights, layerNum) {
+  const a = spec.archSpec
+  if (spec.closedWeight || a.closedWeight) return closedStageComponents(spec, layerNum)
+  const total = a.layers
+  const l = Math.max(1, Math.min(total, layerNum || 1))
+  const i = l - 1
   const kind = a.kindAt(i)
-  const d = a.dim
+  const isSchematic = !!a.schematicDim || typeof a.dim !== 'number'
+  const d = isSchematic ? null : a.dim
+  const dimLabel = isSchematic ? 'domain-defined' : fmtDim(d)
   const isCua = spec.id === 'cua-s1'
   const isZaya = spec.id === 'zaya'
   const isHobbyEmbed = spec.id === 'hobbylm-embed'
   const isMoe = kind === 'moe' || isZaya
-  const ffnW = isCua ? 512 : isHobbyEmbed ? 2048 : Math.round(d * 3.5)
-  const kvW = isCua ? 128 : Math.max(128, Math.round(d / 4))
+  const ffnW = isSchematic ? null : isCua ? 512 : isHobbyEmbed ? 2048 : Math.round(d * 3.5)
+  const kvW = isSchematic ? null : isCua ? 128 : Math.max(128, Math.round(d / 4))
   const crop = k => weights?.derivedCrop(((a.seed || 7) + i * 5 + k) % 24, 24, 16)
 
   const raw = [
     {
       id: 'mix',
-      title: isCua ? 'UTF-8 Byte Norm (d=128)' : 'Input RMSNorm',
-      shortName: isCua ? 'Byte Norm' : 'RMSNorm',
+      title: isCua ? 'UTF-8 Byte Norm (d=128)' : isSchematic ? 'Latent Context Norm' : 'Input RMSNorm',
+      shortName: isCua ? 'Byte Norm' : isSchematic ? 'State Norm' : 'RMSNorm',
       stageTag: `Layer ${two(l)} / ${total}`,
       color: a.colA,
-      shape: [d],
-      params: d,
-      equation: `x̂ = RMSNorm(x)   [d = ${fmtDim(d)}]`,
-      inShape: `[B, T, ${fmtDim(d)}]`,
-      outShape: `[B, T, ${fmtDim(d)}]`,
+      shape: isSchematic ? [] : [d],
+      params: isSchematic ? 0 : d,
+      equation: isSchematic ? 'ẑ = Norm(z_ctx)   [factorized latent]' : `x̂ = RMSNorm(x)   [d = ${dimLabel}]`,
+      inShape: isSchematic ? '[B, N_ctx, d_world]' : `[B, T, ${dimLabel}]`,
+      outShape: isSchematic ? '[B, N_ctx, d_world]' : `[B, T, ${dimLabel}]`,
       why: isCua
         ? 'Normalizes the 128-dim raw UTF-8 accessibility-tree byte embeddings with zero subword tokenizer.'
-        : `Normalizes the ${fmtDim(d)}-dim residual stream before ${a.labelAt(i)}.`,
+        : isSchematic
+          ? `Normalizes domain-encoded context states before ${a.labelAt(i)} in the shared latent world interface.`
+          : `Normalizes the ${dimLabel}-dim residual stream before ${a.labelAt(i)}.`,
       crop: crop(0),
       fromIds: [],
       toIds: ['proj-0', 'proj-1', 'proj-2', 'moeMix'],
@@ -733,62 +806,86 @@ function familyComponents(spec, weights, layerNum) {
           : 'Action Query (4 options)'
         : isZaya
           ? 'CCA Latent Conv Down-Proj'
-          : 'Query Projection (q_proj)',
-      shortName: isZaya ? 'CCA Down' : 'q_proj',
-      stageTag: isCua ? '4H × 32' : isZaya ? 'Latent CCA' : 'Query Heads',
+          : isSchematic
+            ? 'Context Factor Query'
+            : 'Query Projection (q_proj)',
+      shortName: isZaya ? 'CCA Down' : isSchematic ? 'Factor Q' : 'q_proj',
+      stageTag: isCua ? '4H × 32' : isZaya ? 'Latent CCA' : isSchematic ? 'OPF Factor' : 'Query Heads',
       color: a.colA,
-      shape: [d, d],
-      params: d * d,
+      shape: isSchematic ? [] : [d, d],
+      params: isSchematic ? 0 : d * d,
       equation: isZaya
         ? 'q_lat = ConvDown(x̂ · W_q)'
         : isCua
           ? 'Q = x̂ · W_q   [4 heads × 32]'
-          : `Q = RoPE(x̂ · W_q)   [d = ${fmtDim(d)}]`,
-      inShape: `[B, T, ${fmtDim(d)}]`,
-      outShape: isCua ? '[B, 4, T, 32]' : `[B, H, T, d_h]`,
+          : isSchematic
+            ? 'q_k = Proj_k(ẑ_ctx)   [orthogonal factor k]'
+            : `Q = RoPE(x̂ · W_q)   [d = ${dimLabel}]`,
+      inShape: isSchematic ? '[B, N_ctx, d_world]' : `[B, T, ${dimLabel}]`,
+      outShape: isCua ? '[B, 4, T, 32]' : isSchematic ? '[B, K, d_factor]' : `[B, H, T, d_h]`,
       why: isCua
         ? i === 0
           ? '4 lightweight query heads attending over up to 224 raw UTF-8 accessibility bytes.'
           : 'Queries the 4 candidate UI actions (fill, check, click, skip) directly over encoded screen state.'
         : isZaya
           ? 'Compresses queries into CCA convolutional latent space to cut KV memory across 40 layers.'
-          : `Projects the ${fmtDim(d)}-dim hidden vector into query heads for ${a.labelAt(i)}.`,
+          : isSchematic
+            ? `Projects the latent world state into complementary predictive factor queries for ${a.labelAt(i)}.`
+            : `Projects the ${dimLabel}-dim hidden vector into query heads for ${a.labelAt(i)}.`,
       crop: crop(1),
       fromIds: ['mix'],
       toIds: ['memory'],
     },
     {
       id: 'proj-1',
-      title: isZaya ? 'Compressed Latent Keys' : 'Key Projection (k_proj)',
-      shortName: isZaya ? 'Latent K' : 'k_proj',
-      stageTag: isCua ? '4H × 32' : 'Grouped KV',
+      title: isZaya
+        ? 'Compressed Latent Keys'
+        : isSchematic
+          ? 'Target Context Keys'
+          : 'Key Projection (k_proj)',
+      shortName: isZaya ? 'Latent K' : isSchematic ? 'Factor K' : 'k_proj',
+      stageTag: isCua ? '4H × 32' : isSchematic ? 'OPF Factor' : 'Grouped KV',
       color: a.colB,
-      shape: [kvW, d],
-      params: kvW * d,
-      equation: isZaya ? 'K_lat = ConvK(x̂ · W_k)' : `K = x̂ · W_k   [${fmtDim(kvW)} × ${fmtDim(d)}]`,
-      inShape: `[B, T, ${fmtDim(d)}]`,
-      outShape: `[B, KV, T, d_h]`,
+      shape: isSchematic ? [] : [kvW, d],
+      params: isSchematic ? 0 : kvW * d,
+      equation: isZaya
+        ? 'K_lat = ConvK(x̂ · W_k)'
+        : isSchematic
+          ? 'k_m = Proj_m(ẑ_ctx, a_t)   [intervention-aware]'
+          : `K = x̂ · W_k   [${fmtDim(kvW)} × ${dimLabel}]`,
+      inShape: isSchematic ? '[B, N_ctx, d_world]' : `[B, T, ${dimLabel}]`,
+      outShape: isSchematic ? '[B, K, d_factor]' : `[B, KV, T, d_h]`,
       why: isZaya
         ? 'Compressed latent key cache dramatically shrinking memory bandwidth on Spot TPU & edge serving.'
-        : 'Grouped-query key projection minimizing KV cache footprint during long-context inference.',
+        : isSchematic
+          ? 'Encodes context and candidate intervention keys inside the domain-agnostic predictive space.'
+          : 'Grouped-query key projection minimizing KV cache footprint during long-context inference.',
       crop: crop(2),
       fromIds: ['mix'],
       toIds: ['memory'],
     },
     {
       id: 'proj-2',
-      title: isZaya ? 'Compressed Latent Values' : 'Value Projection (v_proj)',
-      shortName: isZaya ? 'Latent V' : 'v_proj',
-      stageTag: isCua ? 'DOM Values' : 'Grouped KV',
+      title: isZaya
+        ? 'Compressed Latent Values'
+        : isSchematic
+          ? 'Predictive State Values'
+          : 'Value Projection (v_proj)',
+      shortName: isZaya ? 'Latent V' : isSchematic ? 'Factor V' : 'v_proj',
+      stageTag: isCua ? 'DOM Values' : isSchematic ? 'OPF Factor' : 'Grouped KV',
       color: isCua || isZaya ? a.accent : indigo,
-      shape: [kvW, d],
-      params: kvW * d,
-      equation: `V = x̂ · W_v   [${fmtDim(kvW)} × ${fmtDim(d)}]`,
-      inShape: `[B, T, ${fmtDim(d)}]`,
-      outShape: `[B, KV, T, d_h]`,
+      shape: isSchematic ? [] : [kvW, d],
+      params: isSchematic ? 0 : kvW * d,
+      equation: isSchematic
+        ? 'v_m = Value_m(ẑ_ctx)   [latent readout]'
+        : `V = x̂ · W_v   [${fmtDim(kvW)} × ${dimLabel}]`,
+      inShape: isSchematic ? '[B, N_ctx, d_world]' : `[B, T, ${dimLabel}]`,
+      outShape: isSchematic ? '[B, K, d_factor]' : `[B, KV, T, d_h]`,
       why: isCua
         ? 'Carries byte-level DOM attributes (role, name, aria-label, type) directly into the single-pass action scorer.'
-        : 'Grouped-query value heads weighted by attention scores to assemble contextual features.',
+        : isSchematic
+          ? 'Carries factorized latent dynamics forward without reconstructing raw pixels or tokens.'
+          : 'Grouped-query value heads weighted by attention scores to assemble contextual features.',
       crop: crop(3),
       fromIds: ['mix'],
       toIds: ['memory'],
@@ -803,19 +900,31 @@ function familyComponents(spec, weights, layerNum) {
           ? 'Compressed Conv Attention (CCA)'
           : isHobbyEmbed
             ? 'Bidirectional 8Q/2KV GQA'
-            : 'Grouped-Query Attention',
-      shortName: isCua ? (i === 0 ? 'Byte Attn' : 'Option-Attn') : isZaya ? 'CCA Mixer' : 'GQA Attn',
+            : isSchematic
+              ? 'Orthogonal Factor Predictor'
+              : 'Grouped-Query Attention',
+      shortName: isCua
+        ? i === 0
+          ? 'Byte Attn'
+          : 'Option-Attn'
+        : isZaya
+          ? 'CCA Mixer'
+          : isSchematic
+            ? 'OPF Predict'
+            : 'GQA Attn',
       stageTag: kind.toUpperCase(),
       color: a.colB,
-      shape: [d],
+      shape: isSchematic ? [] : [d],
       params: 0,
       equation: isHobbyEmbed
         ? 'Attn = softmax(QK_Norm(Q)·QK_Norm(K)ᵀ / √d_h) · V   [Bidirectional]'
         : isCua && i === 1
           ? 'Scores = OptionAttn(Q_action, K_dom, V_dom) → {fill,check,click,skip}'
-          : 'Attn = softmax(Q·Kᵀ / √d_h) · V',
-      inShape: 'Q, K, V heads',
-      outShape: `[B, T, ${fmtDim(d)}]`,
+          : isSchematic
+            ? 'ẑ_target = Predict_OPF(z_ctx, a_t)   [z_i ⊥ z_j]'
+            : 'Attn = softmax(Q·Kᵀ / √d_h) · V',
+      inShape: isSchematic ? 'Factorized Q, K, V' : 'Q, K, V heads',
+      outShape: isSchematic ? '[B, N_tgt, d_world]' : `[B, T, ${dimLabel}]`,
       why: a.bodyAt(i),
       crop: crop(4),
       fromIds: ['proj-0', 'proj-1', 'proj-2'],
@@ -823,18 +932,28 @@ function familyComponents(spec, weights, layerNum) {
     },
     {
       id: 'attnOut',
-      title: isZaya ? 'CCA Up-Proj + Residual Scalar' : 'Output Projection (o_proj)',
-      shortName: 'o_proj',
+      title: isZaya
+        ? 'CCA Up-Proj + Residual Scalar'
+        : isSchematic
+          ? 'Orthogonal Factor Recombination'
+          : 'Output Projection (o_proj)',
+      shortName: isSchematic ? 'Recombine' : 'o_proj',
       stageTag: 'Residual Return',
       color: indigo,
-      shape: [d, d],
-      params: d * d,
-      equation: isZaya ? 'h_1 = x + α · UpProj(Attn)' : 'h_1 = x + (Attn · W_o)',
-      inShape: `[B, T, ${fmtDim(d)}]`,
-      outShape: `[B, T, ${fmtDim(d)}]`,
+      shape: isSchematic ? [] : [d, d],
+      params: isSchematic ? 0 : d * d,
+      equation: isZaya
+        ? 'h_1 = x + α · UpProj(Attn)'
+        : isSchematic
+          ? 'z_1 = z_ctx + Σ_k Recombine_k(ẑ_k)'
+          : 'h_1 = x + (Attn · W_o)',
+      inShape: isSchematic ? '[B, N_tgt, d_world]' : `[B, T, ${dimLabel}]`,
+      outShape: isSchematic ? '[B, N_tgt, d_world]' : `[B, T, ${dimLabel}]`,
       why: isZaya
         ? 'Lifts CCA latent readout back to d=2,048 with learnable per-layer residual scaling.'
-        : `Projects concatenated head readouts back into the ${fmtDim(d)}-dim residual stream.`,
+        : isSchematic
+          ? 'Recombines complementary orthogonal factors into a unified latent world state for readout or rollout.'
+          : `Projects concatenated head readouts back into the ${dimLabel}-dim residual stream.`,
       crop: crop(5),
       fromIds: ['memory'],
       toIds: ['moeMix'],
@@ -847,56 +966,72 @@ function familyComponents(spec, weights, layerNum) {
           ? 'Dropless Sigmoid Router (top-8 / 32)'
           : isMoe
             ? 'Sparse MoE Router'
-            : 'Post-Attention Norm',
-      shortName: isMoe ? 'MoE Router' : 'FFN Norm',
-      stageTag: isMoe ? 'Sparse Routing' : 'Dense MLP Norm',
+            : isSchematic
+              ? 'Factor Pathway Norm'
+              : 'Post-Attention Norm',
+      shortName: isMoe ? 'MoE Router' : isSchematic ? 'Path Norm' : 'FFN Norm',
+      stageTag: isMoe ? 'Sparse Routing' : isSchematic ? 'Latent Pathway' : 'Dense MLP Norm',
       color: isMoe ? a.accent : indigo,
-      shape: isMoe ? [32, d] : [d],
-      params: isMoe ? 32 * d : d,
+      shape: isSchematic ? [] : isMoe ? [32, d] : [d],
+      params: isSchematic ? 0 : isMoe ? 32 * d : d,
       equation:
         isHobbyEmbed && isMoe
           ? 'p = Top8(σ(u · W_router))   [32 experts, dropless]'
           : isMoe
             ? 'p = TopK(Router(RMSNorm(h_1)))'
-            : 'u = RMSNorm(h_1)',
-      inShape: `[B, T, ${fmtDim(d)}]`,
-      outShape: isMoe ? 'Active expert mask' : `[B, T, ${fmtDim(d)}]`,
+            : isSchematic
+              ? 'u = Norm(z_1)   [pre-pathway]'
+              : 'u = RMSNorm(h_1)',
+      inShape: isSchematic ? '[B, N_tgt, d_world]' : `[B, T, ${dimLabel}]`,
+      outShape: isMoe ? 'Active expert mask' : isSchematic ? '[B, N_tgt, d_world]' : `[B, T, ${dimLabel}]`,
       why: isMoe
         ? 'Activates only a small subset of experts per token so active FLOPs stay tiny while total capacity scales.'
-        : 'Normalizes post-attention activations before the dense SwiGLU feed-forward block.',
+        : isSchematic
+          ? 'Stabilizes factorized latent norms before non-linear state refinement.'
+          : 'Normalizes post-attention activations before the dense SwiGLU feed-forward block.',
       crop: crop(6),
       fromIds: ['attnOut', 'mix'],
       toIds: ['ffn-w1', 'ffn-w3', 'collect'],
     },
     {
       id: 'ffn-w1',
-      title: isMoe ? 'Routed Experts · Gate (w1)' : 'FFN Gate Projection (w1)',
-      shortName: isMoe ? 'Expert w1' : 'SwiGLU w1',
+      title: isMoe
+        ? 'Routed Experts · Gate (w1)'
+        : isSchematic
+          ? 'Factor Pathway Gate'
+          : 'FFN Gate Projection (w1)',
+      shortName: isMoe ? 'Expert w1' : isSchematic ? 'Gate w1' : 'SwiGLU w1',
       stageTag: isMoe ? 'Active Bank A' : 'SiLU Gate',
       color: violet,
-      shape: [ffnW, d],
-      params: ffnW * d,
-      equation: `g = SiLU(u · W_1)   [${fmtDim(d)} → ${fmtDim(ffnW)}]`,
-      inShape: `[B, T, ${fmtDim(d)}]`,
-      outShape: `[B, T, ${fmtDim(ffnW)}]`,
+      shape: isSchematic ? [] : [ffnW, d],
+      params: isSchematic ? 0 : ffnW * d,
+      equation: isSchematic
+        ? 'g = SiLU(u · W_1)   [factorized latent]'
+        : `g = SiLU(u · W_1)   [${dimLabel} → ${fmtDim(ffnW)}]`,
+      inShape: isSchematic ? '[B, N_tgt, d_world]' : `[B, T, ${dimLabel}]`,
+      outShape: isSchematic ? '[B, N_tgt, d_ffn]' : `[B, T, ${fmtDim(ffnW)}]`,
       why: isMoe
         ? 'Gate weights of the active sparse experts chosen for the current token.'
-        : 'Expands features through a SiLU non-linearity to selectively gate MLP activations.',
+        : 'Expands features through a SiLU non-linearity to selectively gate latent updates.',
       crop: crop(7),
       fromIds: ['moeMix'],
       toIds: ['ffn-w2'],
     },
     {
       id: 'ffn-w3',
-      title: isMoe ? 'Routed Experts · Up (w3)' : 'FFN Up Projection (w3)',
-      shortName: isMoe ? 'Expert w3' : 'SwiGLU w3',
+      title: isMoe
+        ? 'Routed Experts · Up (w3)'
+        : isSchematic
+          ? 'Factor Pathway Up'
+          : 'FFN Up Projection (w3)',
+      shortName: isMoe ? 'Expert w3' : isSchematic ? 'Up w3' : 'SwiGLU w3',
       stageTag: isMoe ? 'Active Bank B' : 'Up Branch',
       color: pink,
-      shape: [ffnW, d],
-      params: ffnW * d,
-      equation: `v = u · W_3   →   h = g ⊙ v`,
-      inShape: `[B, T, ${fmtDim(d)}]`,
-      outShape: `[B, T, ${fmtDim(ffnW)}]`,
+      shape: isSchematic ? [] : [ffnW, d],
+      params: isSchematic ? 0 : ffnW * d,
+      equation: 'v = u · W_3   →   h = g ⊙ v',
+      inShape: isSchematic ? '[B, N_tgt, d_world]' : `[B, T, ${dimLabel}]`,
+      outShape: isSchematic ? '[B, N_tgt, d_ffn]' : `[B, T, ${fmtDim(ffnW)}]`,
       why: 'Parallel linear up-projection multiplied elementwise with SiLU(w1).',
       crop: crop(8),
       fromIds: ['moeMix'],
@@ -904,30 +1039,38 @@ function familyComponents(spec, weights, layerNum) {
     },
     {
       id: 'ffn-w2',
-      title: isMoe ? 'Expert Down & Merge (w2)' : 'FFN Down Projection (w2)',
-      shortName: isMoe ? 'Expert w2' : 'SwiGLU w2',
-      stageTag: 'Contract to d',
+      title: isMoe
+        ? 'Expert Down & Merge (w2)'
+        : isSchematic
+          ? 'Factor Pathway Down'
+          : 'FFN Down Projection (w2)',
+      shortName: isMoe ? 'Expert w2' : isSchematic ? 'Down w2' : 'SwiGLU w2',
+      stageTag: isSchematic ? 'Contract to latent' : 'Contract to d',
       color: amber,
-      shape: [d, ffnW],
-      params: d * ffnW,
-      equation: `Δh = (g ⊙ v) · W_2   [${fmtDim(ffnW)} → ${fmtDim(d)}]`,
-      inShape: `[B, T, ${fmtDim(ffnW)}]`,
-      outShape: `[B, T, ${fmtDim(d)}]`,
-      why: `Contracts expanded hidden features back down to ${fmtDim(d)} residual dimensions.`,
+      shape: isSchematic ? [] : [d, ffnW],
+      params: isSchematic ? 0 : d * ffnW,
+      equation: isSchematic
+        ? 'Δz = (g ⊙ v) · W_2   [→ d_world]'
+        : `Δh = (g ⊙ v) · W_2   [${fmtDim(ffnW)} → ${dimLabel}]`,
+      inShape: isSchematic ? '[B, N_tgt, d_ffn]' : `[B, T, ${fmtDim(ffnW)}]`,
+      outShape: isSchematic ? '[B, N_tgt, d_world]' : `[B, T, ${dimLabel}]`,
+      why: isSchematic
+        ? 'Contracts expanded predictive features back onto the shared latent world-state interface.'
+        : `Contracts expanded hidden features back down to ${dimLabel} residual dimensions.`,
       crop: crop(9),
       fromIds: ['ffn-w1', 'ffn-w3'],
       toIds: ['collect'],
     },
     {
       id: 'collect',
-      title: 'Residual Merge',
+      title: isSchematic ? 'Latent World-State Merge' : 'Residual Merge',
       shortName: 'Merge',
       stageTag: l === total ? `To ${a.outTitle || 'LM Head'}` : `To Layer ${two(l + 1)}`,
       color: gold,
-      shape: [d],
+      shape: isSchematic ? [] : [d],
       params: 0,
-      equation: 'x_{l+1} = h_1 + Δh',
-      inShape: `[B, T, ${fmtDim(d)}] + Δh`,
+      equation: isSchematic ? 'z_{l+1} = z_1 + Δz' : 'x_{l+1} = h_1 + Δh',
+      inShape: isSchematic ? '[B, N_tgt, d_world] + Δz' : `[B, T, ${dimLabel}] + Δh`,
       outShape: l === total ? a.outTitle || 'Output' : `Layer ${two(l + 1)}`,
       why:
         l === total
@@ -944,12 +1087,12 @@ function familyComponents(spec, weights, layerNum) {
       ...c,
       rms: null,
       realWeights: false,
-      provenance: 'Config schematic · exact shapes',
+      provenance: isSchematic ? 'Domain-agnostic OPF · schematic' : 'Config schematic · exact shapes',
       rows: 24,
       cols: 16,
-      shapeText: '[' + c.shape.map(fmtDim).join(' × ') + ']',
-      paramsText: c.params ? short(c.params) : 'Op / activation',
-      memText: fmtMem(c.params),
+      shapeText: isSchematic ? 'Domain-defined latent' : '[' + c.shape.map(fmtDim).join(' × ') + ']',
+      paramsText: isSchematic ? 'Domain-defined' : c.params ? short(c.params) : 'Op / activation',
+      memText: isSchematic ? 'Varies by world' : fmtMem(c.params),
     })),
   )
 }

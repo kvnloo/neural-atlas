@@ -51,8 +51,14 @@ Mixer accents (attention / MoE / SSM / conv / norm) are defined per graph in `gr
 - Header: five underline tabs (All, Math, Physics, Arch, SLMs) in one row, plus Close. Active tab has a 2 px domain-colour underline.
 - Card: fixed-slot hero year (once), domain pip, major diamond, title, one-line credit, hairline equation, 2–3 line summary, bounded parent / child chips, one **Inspect … 3D ↗**, optional verified **Paper ↗** link, and **Link**.
 - Rail ≥ 900 px: panoramic SVG Bézier arcs, major diamonds, minor ticks, cursor, drag / wheel / keys.
-- Rail < 900 px: masked 1680 px tape moved with `translate3d`; arcs and ticks use evenly spaced display positions (≥ 50 px apart, 60 px across 29 milestones); fixed centre reticle; a left drag advances time and a right drag reverses it; a tap glides; Prev / Next; `stickyTimelineSnap` runs in display space and reports the authored `visualPos`. Soft minor snaps pulse lightly, major snaps pulse gold with a boundary haptic on entry.
+- Rail < 900 px: masked 2520 px tape moved with `translate3d`; arcs and ticks use evenly spaced display positions (≥ 50 px apart across 44 milestones); fixed centre reticle; a left drag advances time and a right drag reverses it; a tap glides; Prev / Next; `stickyTimelineSnap` runs in display space and reports the authored `visualPos`. Soft minor snaps pulse lightly, major snaps pulse gold with a boundary haptic on entry.
 - Fits 390 × 844 with no scrollbar and no clipping.
+
+## Pareto Frontier, Solar Scale & Closed-Weight Honesty
+
+- **Pareto Frontier (`#pareto-card`)** sits inside the existing `#network` **Leaderboard** tab (`#pareto/cost`, `#pareto/joule`, `#pareto/ram`). Zero new top-level tabs or pages. Log-scale X-axis, hairline grid, glowing upper-left frontier step, clickable diamond/circle nodes synced to `#network`, and a live readout bar naming each point's exact benchmark suite, cost/power basis, and provenance (`measured`, `independent`, `self-reported`, `public API`, `estimated`).
+- **Solar-System Scale (`#solar-scale-btn`)** is a single quiet obsidian-glass pill inside `#network` (`#network?scale=solar`). Volumetric procedural planets scale logarithmically by memory/parameter footprint via cached `graph.extras` resources (0 external textures, 0 offline network requests).
+- **Closed-Weight References** (`gpt-6.3-astra`, `claude-opus-5.5`, `gemini-4-neon`) always render with explicit `CLOSED-WEIGHT · ESTIMATED SCALE` provenance, opaque macro stage envelopes, and public API pricing/benchmarks only — never fabricated weights, layer counts, or hidden dimensions.
 
 ## Text rules
 

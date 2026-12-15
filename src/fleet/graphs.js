@@ -1837,6 +1837,18 @@ export function makeFamilyModelGraph(spec, weights, { breakthrough = null } = {}
   const N = a.layers
   const isTiny = N <= 4
   const isMuseHalo = breakthrough === 'muse-glimmer-halo-bf16' && spec.id === 'muse-glimmer-30b'
+  const isVoice = breakthrough === 'fish-realtime1-mini-pratikg' && spec.id === 'realtime1-mini'
+  // Closed-weight refs: honest macro black box — never print a hidden width or weight crop
+  const isClosed = !!(a.closedWeight || spec.closedWeight)
+  const dimNum = typeof a.dim === 'number'
+  const dimText = isClosed ? 'CLOSED-WEIGHT · ESTIMATED SCALE' : dimNum ? `d = ${a.dim}` : 'Schematic widths'
+  const cropText = isClosed
+    ? 'No public weights · opaque envelope'
+    : dimNum
+      ? `Derived crop · d = ${a.dim}`
+      : 'Illustrative texture · schematic widths'
+  const cropOf = (seed, rows, cols) =>
+    isClosed ? opaqueCells(rows * cols) : weights?.derivedCrop(seed, rows, cols)
 
   const startX = isTiny ? -8.4 : -11.2
   const embedX = isTiny ? -5.3 : -8.45
@@ -1846,12 +1858,16 @@ export function makeFamilyModelGraph(spec, weights, { breakthrough = null } = {}
   const start = b.token('token', startX, isMuseHalo ? amber : a.colA, -0.05)
   start.explain = {
     eyebrow: isMuseHalo ? '@clasher11102 · Halo BF16 (2.034×)' : 'Input',
-    meta: isMuseHalo ? '1× B200 · Pure BF16' : `d = ${a.dim}`,
+    meta: isMuseHalo ? '1× B200 · Pure BF16' : dimText,
     title: isMuseHalo ? '11-Point SFT Sweep (1K–16K · 3 Repeats)' : a.inLabel || 'Input',
     body: isMuseHalo
       ? 'Pure BF16 LoRA SFT across all 52 layers (zero quantization, 2 files + 4-line hook): 3,781 → 7,689 tok/s/GPU (2.034× geomean, 1.64×–3.54×).'
-      : `Each input unit becomes a ${a.dim.toLocaleString('en-US')}-dim vector.`,
-    stat: isMuseHalo ? '550 → 155 ms at 1K×1 (+6.8 GiB) · 7/7 checks' : `d = ${a.dim}`,
+      : isClosed
+        ? 'Requests enter through the public API; internal tokenization is not published.'
+        : dimNum
+          ? `Each input unit becomes a ${a.dim.toLocaleString('en-US')}-dim vector.`
+          : 'Each observation is encoded into the shared latent world state.',
+    stat: isMuseHalo ? '550 → 155 ms at 1K×1 (+6.8 GiB) · 7/7 checks' : dimText,
   }
 
   const embed = b.plate(
@@ -1868,7 +1884,7 @@ export function makeFamilyModelGraph(spec, weights, { breakthrough = null } = {}
       rows: 48,
       t: 0.02,
       cover: true,
-      weights: weights?.derivedCrop((a.seed % 17) + 1, 48, 24),
+      weights: cropOf((a.seed % 17) + 1, 48, 24),
       explain: {
         eyebrow: isMuseHalo ? '@clasher11102 · Triton Philox + CUDA Graph' : 'Model view',
         meta: isMuseHalo ? '−168 KiB/tok/layer' : 'Config schematic',
@@ -1876,7 +1892,7 @@ export function makeFamilyModelGraph(spec, weights, { breakthrough = null } = {}
         body: isMuseHalo
           ? 'Regenerates rank-64 LoRA dropout masks in backward with 7-round Triton Philox instead of saving 168 KiB/tok/layer of dropped inputs & byte masks, unlocking dynamic 52-layer live residency.'
           : 'Looks up the vector for each input unit before layer 01.',
-        stat: isMuseHalo ? '2.034× geomean on 1× B200 · 7 LoRA projs/L' : `Derived crop · d = ${a.dim}`,
+        stat: isMuseHalo ? '2.034× geomean on 1× B200 · 7 LoRA projs/L' : cropText,
       },
     },
   )
@@ -1895,7 +1911,7 @@ export function makeFamilyModelGraph(spec, weights, { breakthrough = null } = {}
       rows: 48,
       t: 0.98,
       cover: true,
-      weights: weights?.derivedCrop((a.seed % 19) + 2, 48, 24),
+      weights: cropOf((a.seed % 19) + 2, 48, 24),
       explain: {
         eyebrow: isMuseHalo ? '@clasher11102 · 202k Vocab Head Compaction' : 'Model view',
         meta: isMuseHalo ? '3,781 → 7,689 tok/s' : 'Config schematic',
@@ -1903,7 +1919,7 @@ export function makeFamilyModelGraph(spec, weights, { breakthrough = null } = {}
         body: isMuseHalo
           ? 'Compacts masked prompt rows before the 202,048-token output head while keeping exact BF16 parity across all 7 Halo correctness checks on all 11 sweep points.'
           : 'Scores every candidate output from the final hidden state.',
-        stat: isMuseHalo ? '550 → 155 ms (1k×1) · ~36 vs 73 B200-hrs/1B tok' : `Derived crop · d = ${a.dim}`,
+        stat: isMuseHalo ? '550 → 155 ms (1k×1) · ~36 vs 73 B200-hrs/1B tok' : cropText,
       },
     },
   )
@@ -1911,7 +1927,7 @@ export function makeFamilyModelGraph(spec, weights, { breakthrough = null } = {}
   const end = b.token('next', endX, isMuseHalo ? '#46f5de' : gold, 1.05)
   end.explain = {
     eyebrow: 'Readout',
-    meta: `d = ${a.dim}`,
+    meta: dimText,
     title: a.outLabel || 'Next token',
     body: 'The chosen output feeds back in for the next step.',
     stat: 'After final layer',
@@ -1934,18 +1950,20 @@ export function makeFamilyModelGraph(spec, weights, { breakthrough = null } = {}
       : accent
         ? blend(a.colB, a.accent, 0.45)
         : blend(a.colA, a.colB, f)
-    const h = isTiny ? 4.4 : accent ? 5.95 : 5.55
-    const d = isTiny ? 2.2 : accent ? 2.5 : 2.25
+    const h = isClosed ? (accent ? 5.4 : 3.9) : isTiny ? 4.4 : accent ? 5.95 : 5.55
+    const d = isClosed ? (accent ? 3.1 : 2.4) : isTiny ? 2.2 : accent ? 2.5 : 2.25
     const face = b.plate('layer-' + (i + 1), x, 0, 0, h, d, col, {
-      cols: N > 28 ? 18 : 24,
-      rows: N > 28 ? 36 : 48,
-      w: N > 44 ? 0.02 : N > 28 ? 0.026 : isTiny ? 0.14 : 0.044,
-      opacity: accent ? 0.96 : 0.72,
+      cols: isClosed ? 8 : N > 28 ? 18 : 24,
+      rows: isClosed ? 12 : N > 28 ? 36 : 48,
+      w: isClosed ? (accent ? 1.6 : 0.9) : N > 44 ? 0.02 : N > 28 ? 0.026 : isTiny ? 0.14 : 0.044,
+      opacity: isClosed ? (accent ? 0.5 : 0.36) : accent ? 0.96 : 0.72,
       layer: i + 1,
       t: 0.08 + f * 0.84,
       dense: accent,
       kind,
-      weights: weights?.derivedCrop((a.seed % 11) + i + 5, N > 28 ? 36 : 48, N > 28 ? 18 : 24),
+      weights: isClosed
+        ? opaqueCells(8 * 12)
+        : weights?.derivedCrop((a.seed % 11) + i + 5, N > 28 ? 36 : 48, N > 28 ? 18 : 24),
       explain: {
         eyebrow: isMuseHalo
           ? `Halo BF16 Knapsack (2.03×) · Layer ${two(i + 1)} / ${N}`
@@ -1956,11 +1974,13 @@ export function makeFamilyModelGraph(spec, weights, { breakthrough = null } = {}
             : isOffloadBand
               ? 'Async Pinned MLP'
               : 'Live HBM + Philox'
-          : kind === 'moe'
-            ? 'Sparse MoE'
-            : kind === 'full' || kind === 'option'
-              ? 'Key layer'
-              : 'Dense block',
+          : isClosed
+            ? 'CLOSED-WEIGHT · ESTIMATED SCALE'
+            : kind === 'moe'
+              ? 'Sparse MoE'
+              : kind === 'full' || kind === 'option'
+                ? 'Key layer'
+                : 'Dense block',
         title: a.labelAt(i),
         body: isMuseHalo
           ? 'Dynamic 52-layer knapsack keeps activations live in B200 HBM (or async-offloads up to 28 MLP gate/up pairs at short max-batch) while 7-round Triton Philox regenerates LoRA dropout masks in backward and fused Triton kernels cover 4× (1+w) RMSNorms, QK-RoPE, and sigmoid gate.'
@@ -2003,12 +2023,32 @@ export function makeFamilyModelGraph(spec, weights, { breakthrough = null } = {}
     b.bypass(layers[0], layers[N - 1], 1, isTiny ? 3 : 4, a.accent, isTiny ? 3.2 : 4.25, true)
   }
 
+  if (isVoice) applyVoiceDuplexLens(b, { start, embed, output, end, layers, N })
+
+  // Synergy Wave (Data Center of Geniuses): L1-cache $0 fast path + PHCD distillation feedback arc
+  if (spec.id === 'synergy' && N >= 6) {
+    b.loopArc(layers[0], output, 3.4, mint, 8)
+    b.loopArc(layers[5], layers[1], -3.6, gold, 10)
+  }
+
   b.label(start, a.inLabel || 'Input', '', -1, { token: 'input', length: 40 })
   b.label(embed, a.embedTitle || 'Embedding', '', 1, { length: 38 })
   b.label(
     layers[Math.floor(N / 2)],
-    isMuseHalo ? '52L Knapsack · 2.034× B200' : 'Layer stack',
-    isMuseHalo ? '3,781 → 7,689 tok/s · BF16' : `× ${N}`,
+    isMuseHalo
+      ? '52L Knapsack · 2.034× B200'
+      : isVoice
+        ? '@pratikg MLX 4-bit'
+        : isClosed
+          ? 'CLOSED-WEIGHT'
+          : 'Layer stack',
+    isMuseHalo
+      ? '3,781 → 7,689 tok/s · BF16'
+      : isVoice
+        ? '105 tok/s · 22.1 GB'
+        : isClosed
+          ? 'ESTIMATED SCALE'
+          : `× ${N}`,
     1,
     {
       length: isMuseHalo ? 56 : 44,
@@ -2021,6 +2061,18 @@ export function makeFamilyModelGraph(spec, weights, { breakthrough = null } = {}
   if (isMuseHalo) {
     b.label(layers[7], 'Triton Philox', '−168 KiB/tok', -1, { length: 34, color: amber })
     b.label(layers[35], 'Fused Norms + RoPE', '155 ms 1k×1', -1, { length: 34, color: '#46f5de' })
+  } else if (isVoice) {
+    b.label(layers[3], 'Full GQA Sync', '16Q/2KV', -1, { length: 34, color: '#46f5de' })
+    b.label(layers[N - 1], 'ATD Turn Pulse', '126 ms / 320 ms', -1, { length: 52, color: '#46f5de' })
+  } else if (isClosed) {
+    const short = ['Ingest', 'Routing', 'Closed Core', 'Tool Loop', 'Verify', 'Output']
+    const sides = [-1, 1, -1, -1, -1, 1]
+    layers.forEach((layer, k) =>
+      b.label(layer, short[k] || a.labelAt(k), '', sides[k] ?? -1, {
+        length: k === 3 ? 58 : 34,
+        color: k === 2 ? '#ffe6b0' : a.colA,
+      }),
+    )
   } else {
     for (const hl of a.highlights || []) {
       const target = layers[Math.min(N - 1, Math.max(0, hl.idx))]
@@ -2039,10 +2091,82 @@ export function makeFamilyModelGraph(spec, weights, { breakthrough = null } = {}
     layer: 1,
     layerCount: N,
     hasCustomWeights: true,
+    closedWeight: isClosed,
+    fx: isVoice ? { mode: 'voice-duplex', turnMs: 126, chunkMs: 320 } : null,
     fitScale: isTiny
       ? (w, h, open = 0, solo = 0) =>
           mix(Math.max(10, Math.min((w - 80) / 18.5, (h - 70) / 9.2)), baseFitScale(w, h, 1, solo), open)
       : null,
+  }
+}
+
+// Closed-weight stage detail: one opaque envelope between boundary plates. Deliberately shows
+// no projections, heads or FFN widths, because none are published for closed models.
+function makeClosedStageGraph(spec, layerNum = 1) {
+  const a = spec.archSpec
+  const total = a.layers
+  const i = Math.max(0, Math.min(total - 1, layerNum - 1))
+  const b = makeBuilder((a.seed || 6400) + layerNum * 31)
+  const eyebrow = `Stage ${two(layerNum)} / ${total} · CLOSED-WEIGHT`
+  const stage = a.labelAt(i)
+  const inPlate = b.plate('mix', -6.2, 0, 0, 3.6, 1.7, a.colA, {
+    t: 0,
+    cols: 8,
+    rows: 12,
+    opacity: 0.5,
+    weights: opaqueCells(96),
+    explain: {
+      eyebrow,
+      meta: 'Public interface',
+      title: layerNum === 1 ? 'Public API request' : `From ${a.labelAt(i - 1)}`,
+      body: 'Only the behaviour visible through the public API is drawn here.',
+      stat: 'CLOSED-WEIGHT · ESTIMATED SCALE',
+    },
+  })
+  const core = b.plate('core', 0, 0, 0, 4.6, 3.0, i === 2 ? '#ffe6b0' : a.colB, {
+    t: 0.5,
+    w: 2.4,
+    cols: 8,
+    rows: 12,
+    opacity: 0.42,
+    weights: opaqueCells(96),
+    explain: {
+      eyebrow,
+      meta: 'Opaque envelope',
+      title: stage,
+      body: a.bodyAt(i),
+      stat: a.statAt(i),
+    },
+  })
+  const outPlate = b.plate('collect', 6.2, 0, 0, 3.6, 1.7, gold, {
+    t: 1,
+    cols: 8,
+    rows: 12,
+    opacity: 0.5,
+    weights: opaqueCells(96),
+    explain: {
+      eyebrow,
+      meta: 'Public interface',
+      title: layerNum === total ? 'Public API reply' : `To ${a.labelAt(i + 1)}`,
+      body: 'Internal wiring between stages is not published; arrows show order only.',
+      stat: 'CLOSED-WEIGHT · ESTIMATED SCALE',
+    },
+  })
+  b.bundle(inPlate, core, 40, { alpha: 0.18, spread: 0.2 })
+  b.bundle(core, outPlate, 40, { alpha: 0.18, spread: 0.2 })
+  b.label(inPlate, 'In', '', -1, { length: 40 })
+  b.label(core, stage.replace(' [Closed Weights]', ''), 'CLOSED-WEIGHT', 1, { length: 44, color: '#ffe6b0' })
+  b.label(outPlate, 'Out', '', -1, { length: 40 })
+  return {
+    nodes: b.nodes,
+    plates: b.plates,
+    cables: b.cables,
+    labels: b.labels,
+    dots: b.dots,
+    mode: 'layer',
+    layer: layerNum,
+    closedWeight: true,
+    hasCustomWeights: true,
   }
 }
 
@@ -2051,8 +2175,62 @@ export function makeFamilyModelGraph(spec, weights, { breakthrough = null } = {}
  *     bank labels, layer-to-layer glide, and internal plate picking on EVERY family model
  *     (HobbyLM-Embed-140M, HobbyLM-1B, CUA-S1, ZAYA1-8B, Qwen2.5-0.5B, Qwen3.5-4B, Qwen3.8-27B)!
  */
+
+// @pratikg voice-duplex lens for Fish Realtime-1 Mini: 128-bin log-mel causal stream entering the
+// 32L audio encoder bridge, plus the 126 ms ATD turn-detection pulse around the output head.
+function applyVoiceDuplexLens(b, { start, embed, output, end, layers, N }) {
+  const coral = '#ff8f6b',
+    teal = '#46f5de'
+  start.explain = {
+    eyebrow: '@pratikg · MLX 4-bit Voice Port',
+    meta: '16 kHz · 128 mel',
+    title: '128-mel Causal Audio Stream',
+    body: 'Raw 16 kHz speech → 128-bin non-centered log-mel frames (n_fft 400, hop 160). The encoder only looks back ([255, 0] window, ~20 s), so audio streams in with no intermediate ASR transcript.',
+    stat: '153 ms TTFT · 105 tok/s at 22.1 GB peak',
+  }
+  embed.explain = {
+    eyebrow: '@pratikg · Causal Audio Encoder Bridge',
+    meta: '32L · d=1,280 · 20 heads',
+    title: '32L Causal Streaming Audio Encoder',
+    body: 'Past-only 32-layer encoder (ffn 5,120, RoPE θ=10k) projects to output_dim 2,048 — about 13 audio tokens per second enter the DeltaNet MoE thinker directly.',
+    stat: '~13 audio tok/s → 2,048-d bridge',
+  }
+  output.explain = {
+    eyebrow: 'Companion ATD · Turn Detection',
+    meta: '126 ms / 320 ms chunk',
+    title: 'ATD Turn Detector + 252k Head',
+    body: 'The single-stream turn detector (24 DeltaNet + 8 GQA layers) scores every 320 ms audio chunk in 126 ms (RTF 0.39) to decide when the agent may speak; replies leave through the 252,288-token head with MTP=1.',
+    stat: 'RTF 0.39 on Mac · full-duplex',
+  }
+  end.explain = { ...end.explain, eyebrow: 'Spoken reply', meta: 'Full-duplex' }
+  // 128 mel bins as a 4 × 32 luminous spectrogram ribbon between the mic token and the encoder
+  const x0 = start.x + 0.55,
+    x1 = embed.x - 0.55
+  for (let i = 0; i < 128; i++) {
+    const col = i % 32,
+      row = Math.floor(i / 32)
+    const x = x0 + (col / 31) * (x1 - x0)
+    const amp = 0.18 * Math.sin(col * 0.7 + row * 1.3)
+    b.bead(
+      start,
+      [x, (row - 1.5) * 0.42 + amp, 0.15],
+      row % 2 ? coral : '#ffc36b',
+      1.1 + (col % 4) * 0.25,
+      0.55,
+    )
+  }
+  // ATD turn pulse: a ring of beads around the output head
+  for (let k = 0; k < 36; k++) {
+    const th = (k / 36) * Math.PI * 2
+    b.bead(output, [output.x, Math.cos(th) * 1.75, Math.sin(th) * 1.75], teal, 1.6, k % 3 ? 0.4 : 0.9)
+  }
+  // Duplex loop: the agent keeps listening while it speaks (overlay arc fades on unfold)
+  b.loopArc(layers[N - 1], layers[0], 4.15, teal, 10)
+}
+
 export function makeFamilyLayerGraph(spec, weights, layerNum = 1) {
   const a = spec.archSpec
+  if (a.closedWeight || spec.closedWeight) return makeClosedStageGraph(spec, layerNum)
   const total = a.layers
   const i = Math.max(0, Math.min(total - 1, layerNum - 1))
   const kind = a.kindAt(i)
@@ -2061,6 +2239,7 @@ export function makeFamilyLayerGraph(spec, weights, layerNum = 1) {
   const eyebrow = `Layer ${two(layerNum)} / ${total}`
   const isCua = spec.id === 'cua-s1'
   const isZaya = spec.id === 'zaya'
+  const isSchematic = !!a.schematicDim || typeof a.dim !== 'number'
   const isMoe = kind === 'moe' || isZaya
 
   const inNorm = b.plate('mix', -10.3, 0, 0, 4.55, 1.7, a.colA, {
@@ -2070,11 +2249,13 @@ export function makeFamilyLayerGraph(spec, weights, layerNum = 1) {
     weights: crop(0),
     explain: {
       eyebrow,
-      meta: `d = ${a.dim} · Config schematic`,
-      title: isCua ? 'UTF-8 Byte Norm (d=128)' : 'Input RMSNorm',
+      meta: isSchematic ? 'Domain-agnostic OPF · schematic' : `d = ${a.dim} · Config schematic`,
+      title: isCua ? 'UTF-8 Byte Norm (d=128)' : isSchematic ? 'Latent Context Norm' : 'Input RMSNorm',
       body: isCua
         ? 'Normalizes the 128-dim raw UTF-8 accessibility-tree byte representation with zero subword tokenizer.'
-        : `Normalizes the ${a.dim.toLocaleString('en-US')}-dim residual stream before ${a.labelAt(i)}.`,
+        : isSchematic
+          ? `Normalizes domain-encoded latent context states before ${a.labelAt(i)}.`
+          : `Normalizes the ${a.dim.toLocaleString('en-US')}-dim residual stream before ${a.labelAt(i)}.`,
       stat: a.statAt(i),
     },
   })
@@ -2142,8 +2323,10 @@ export function makeFamilyLayerGraph(spec, weights, layerNum = 1) {
             y: 2.0,
             h: 1.75,
             c: a.colA,
-            title: 'Query projection (q_proj)',
-            note: `${a.labelAt(i)} query heads with RoPE positional encoding (d = ${a.dim}).`,
+            title: isSchematic ? 'Context Factor Query' : 'Query projection (q_proj)',
+            note: isSchematic
+              ? `${a.labelAt(i)} factorized latent query pathway (domain-defined width).`
+              : `${a.labelAt(i)} query heads with RoPE positional encoding (d = ${a.dim}).`,
           },
           {
             id: 'proj-1',
@@ -2341,22 +2524,45 @@ export function makeFamilyLayerGraph(spec, weights, layerNum = 1) {
   }
 }
 
+// Closed-weight frontier horizon: ellipse centre / radii and angular slots for the 3 references
+const FRONTIER_RING = Object.freeze({ rx: 11.0, ry: 5.0, cy: 0.6 })
+const FRONTIER_HORIZON = Object.freeze([
+  { id: 'gpt-6.3-astra', th: (200 * Math.PI) / 180, col: '#ffcf8a' },
+  { id: 'gemini-4-neon', th: Math.PI / 2, col: '#ff9c59' },
+  { id: 'claude-opus-5.5', th: (-20 * Math.PI) / 180, col: '#e0915a' },
+])
+
+// Flat, low-energy cell texture for closed-weight black boxes (no public weights exist to sample)
+function opaqueCells(n) {
+  const out = new Int8Array(n)
+  for (let i = 0; i < n; i++) out[i] = 10 + ((i * 37) % 7)
+  return out
+}
+
 /**
  * 4. SLM Network (11 Active Models across 6 LM Families around functional-sr :8749)
  *    EVERY model is rendered as a genuine luminous miniature Neural-Atlas weight-matrix stack,
  *    grouped cleanly by LM family with silky additive routing fibers!
  */
-export function makeSLMNetworkGraph(fleetData, weights, selectedId = 'voltron-1.3') {
-  const b = makeBuilder(5510)
+export function makeSLMNetworkGraph(
+  fleetData,
+  weights,
+  selectedId = 'voltron-1.3',
+  { solarScale = false } = {},
+) {
   const models = allNetworkModels(fleetData)
+  if (solarScale) return makeSolarScaleGraph(models, weights, selectedId)
+  const b = makeBuilder(5510)
 
   // Central functional-sr :8749 router luminous orb + crystalline routing plate
+  const famCount = new Set(models.filter(m => m.family && m.family !== 'fleet').map(m => m.family)).size
+  const openCount = models.filter(m => !m.closedWeight).length
   const hub = b.token('hub', 0, mint, 0.5, 0, 0)
   hub.explain = {
-    eyebrow: 'Local SLM Router · 7 LM Families',
+    eyebrow: `Local SLM Router · ${famCount} LM Families`,
     meta: 'opt-in local bridge',
     title: 'functional-sr · engram L1',
-    body: 'Routes live requests across 11 independent models from 7 LM families via Known-State Shield, HobbyLM semantic retrieval, CUA-S1 GUI gating, and disagreement escalation. Zero cross-family weight sharing.',
+    body: `Routes live requests across ${openCount} open-weight models from ${famCount} LM families via Known-State Shield, HobbyLM semantic retrieval, CUA-S1 GUI gating, and disagreement escalation. Zero cross-family weight sharing; the faint outer ring holds closed-weight frontier references for scale only.`,
     stat: 'Tap any glowing model stack to inspect or open its 3D architecture',
   }
   const hubPlate = b.plate('hub-plate', 0, 0, 0, 1.45, 1.25, mint, {
@@ -2368,7 +2574,7 @@ export function makeSLMNetworkGraph(fleetData, weights, selectedId = 'voltron-1.
     weights: weights?.layerGate(2),
     explain: hub.explain,
   })
-  b.label(hubPlate, 'functional-sr :8749', '6 families · L1', -1, { color: mint, length: 28 })
+  b.label(hubPlate, 'functional-sr :8749', `${famCount} families · L1`, -1, { color: mint, length: 28 })
 
   const placements = [
     // Top arc: Liquid · LFM3 & Inkling
@@ -2533,6 +2739,48 @@ export function makeSLMNetworkGraph(fleetData, weights, selectedId = 'voltron-1.
       side: -1,
       tag: '35B',
     },
+    // Inner flank: Fish Audio voice agent & JEPA latent world model
+    {
+      id: 'jepa-anything',
+      x: -2.35,
+      y: 1.75,
+      z: 0.3,
+      sheets: 4,
+      h: 1.1,
+      d: 0.84,
+      colA: '#3be8b0',
+      colB: '#46b8ff',
+      side: 1,
+      tag: 'OPF',
+    },
+    {
+      id: 'realtime1-mini',
+      x: 3.9,
+      y: 1.25,
+      z: 0.3,
+      sheets: 6,
+      h: 1.6,
+      d: 1.12,
+      colA: '#ff8f6b',
+      colB: gold,
+      side: 1,
+      tag: '36B',
+    },
+    // Outer frontier horizon: closed-weight references (opaque black boxes, never routed locally)
+    ...FRONTIER_HORIZON.map(f => ({
+      id: f.id,
+      x: Math.cos(f.th) * FRONTIER_RING.rx,
+      y: FRONTIER_RING.cy + Math.sin(f.th) * FRONTIER_RING.ry,
+      z: -0.4,
+      sheets: 3,
+      h: 1.15,
+      d: 0.9,
+      colA: '#f6b756',
+      colB: f.col,
+      side: 1,
+      closed: true,
+      tag: 'CLOSED-WEIGHT',
+    })),
   ]
 
   const anchors = new Map()
@@ -2558,13 +2806,17 @@ export function makeSLMNetworkGraph(fleetData, weights, selectedId = 'voltron-1.
           w: 0.032,
           cols: 16,
           rows: 24,
-          opacity: pl.ghost ? 0.52 : selected ? 0.98 : 0.82,
+          opacity: pl.closed ? (selected ? 0.62 : 0.3) : pl.ghost ? 0.52 : selected ? 0.98 : 0.82,
           t: 0.14 + mIdx * 0.07,
-          weights:
-            m.id === 'voltron-1.3' ? weights?.layerSub(s * 3, 0) : weights?.derivedCrop(mIdx * 7 + s, 24, 16),
+          // Closed-weight refs get a flat opaque texture: there are no public weights to show
+          weights: pl.closed
+            ? opaqueCells(24 * 16)
+            : m.id === 'voltron-1.3'
+              ? weights?.layerSub(s * 3, 0)
+              : weights?.derivedCrop(mIdx * 7 + s, 24, 16),
           explain: {
             eyebrow: `${m.familyLabel || 'SLM'} · ${m.status}`,
-            meta: pl.tag,
+            meta: pl.closed ? 'ESTIMATED · CLOSED-WEIGHT' : pl.tag,
             title: m.name,
             body: `${m.arch}. ${m.reuse}.`,
             stat: m.speed,
@@ -2587,11 +2839,12 @@ export function makeSLMNetworkGraph(fleetData, weights, selectedId = 'voltron-1.
     }
     const centerPlate = stackPlates[Math.floor(stackPlates.length / 2)]
     anchors.set(m.id, centerPlate)
-    b.label(centerPlate, m.name.replace(' (Nano & 4B)', ''), pl.tag, pl.side, {
+    b.label(centerPlate, m.name.replace(' (Nano & 4B)', '').replace('ChatGPT · ', ''), pl.tag, pl.side, {
       color: selected ? mint : pl.colA,
       length: 25,
       id: `model:${m.id}`,
     })
+    if (pl.closed) return
 
     // Fine additive fiber-optic routing curve from functional-sr :8749 to this model stack
     const strands = selected ? 10 : pl.ghost ? 4 : 5
@@ -2643,6 +2896,36 @@ export function makeSLMNetworkGraph(fleetData, weights, selectedId = 'voltron-1.
     }
   }
 
+  // Faint frontier horizon ring (closed-weight scale references live on it, unrouted)
+  const ringSeg = 24
+  for (let k = 0; k < ringSeg; k++) {
+    const t0 = (k / ringSeg) * Math.PI * 2,
+      t1 = ((k + 1) / ringSeg) * Math.PI * 2
+    const kk = (4 / 3) * Math.tan((t1 - t0) / 4)
+    const { rx, ry, cy } = FRONTIER_RING
+    const P = t => [Math.cos(t) * rx, cy + Math.sin(t) * ry, -0.4]
+    const D = t => [-Math.sin(t) * rx, Math.cos(t) * ry, 0]
+    const p0 = P(t0),
+      p3 = P(t1),
+      d0 = D(t0),
+      d1 = D(t1)
+    b.wire(
+      hub,
+      hub,
+      p0,
+      [p0[0] + kk * d0[0], p0[1] + kk * d0[1], -0.4],
+      [p3[0] - kk * d1[0], p3[1] - kk * d1[1], -0.4],
+      p3,
+      '#f6b756',
+      '#ffcf8a',
+      0.07,
+      0.18,
+      0,
+      1,
+      false,
+    )
+  }
+
   // Amber LoRA adapter link: CUA-S1-4B rides frozen Qwen3.5-4B backbone
   const cuaAnchor = anchors.get('cua-s1')
   const q4bAnchor = anchors.get('qwen3.5-4b')
@@ -2678,7 +2961,305 @@ export function makeSLMNetworkGraph(fleetData, weights, selectedId = 'voltron-1.
     layerCount: 0,
     staticLayout: true,
     hasCustomWeights: true,
-    fitScale: (w, h) => Math.max(8, Math.min((w - 64) / 21.2, (h - 56) / 11.4)),
+    solarScale: false,
+    fitScale: (w, h) => Math.max(8, Math.min((w - 64) / 23.2, (h - 56) / 13.6)),
+  }
+}
+
+// ─── Solar-System Planetary Scale View (#network?scale=solar) ──────────────────────────────
+// Every model becomes a body whose radius is log-compressed from its resident footprint
+// (open weights) or an order-of-magnitude estimate (closed weights, stamped as such).
+// GPU resources (geometries, CanvasTextures, materials) are cached once per planetKind at
+// module level; each graph only creates lightweight Mesh/Line wrappers, so repeated
+// switches never leak GPU allocations (gl.js does not dispose graph.extras).
+const SOLAR_KINDS = Object.freeze({
+  asteroid: { base: '#8a7f74', alt: '#5e554c', style: 'crater' },
+  comet: { base: '#9fc4cf', alt: '#6f97a6', style: 'ice', tail: '#8fd3e8' },
+  moon: { base: '#9a9aa2', alt: '#6c6c76', style: 'crater' },
+  terrestrial: { base: '#3f7fb0', alt: '#4f9a62', style: 'continents' },
+  rocky: { base: '#a8643e', alt: '#7a4630', style: 'crater' },
+  ocean: { base: '#2f6fa8', alt: '#5aa2c8', style: 'ocean' },
+  ice: { base: '#8fc6d6', alt: '#c8a07e', style: 'ice' },
+  'gas-copper': { base: '#b8744a', alt: '#d39a6a', style: 'bands' },
+  'gas-amber': { base: '#c4924a', alt: '#a8703a', style: 'bands', ring: true },
+  sun: { base: '#d08a38', alt: '#b86a28', style: 'sun' },
+})
+
+export function solarPlanetKinds() {
+  return Object.keys(SOLAR_KINDS)
+}
+
+const solarCache = { sphere: null, ring: null, kinds: new Map(), orbits: new Map(), orbitMat: null }
+
+function solarSphere() {
+  if (!solarCache.sphere) solarCache.sphere = new THREE.SphereGeometry(1, 40, 24)
+  return solarCache.sphere
+}
+
+function solarTexture(kind, spec) {
+  if (typeof document === 'undefined') return null
+  const W = 256,
+    H = 128
+  const canvas = document.createElement('canvas')
+  canvas.width = W
+  canvas.height = H
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
+  const rand = randomSeed([...kind].reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) >>> 0, 7))
+  ctx.fillStyle = spec.base
+  ctx.fillRect(0, 0, W, H)
+  if (spec.style === 'bands' || spec.style === 'sun') {
+    for (let y = 0; y < H; y += 2) {
+      const f = 0.5 + 0.5 * Math.sin(y * 0.19 + Math.sin(y * 0.05) * 2.4)
+      ctx.fillStyle = blend(spec.base, spec.alt, spec.style === 'sun' ? f * 0.45 : f * 0.8)
+      ctx.fillRect(0, y, W, 2)
+    }
+    const spots = spec.style === 'sun' ? 140 : 6
+    for (let i = 0; i < spots; i++) {
+      ctx.fillStyle = blend(spec.alt, spec.base, rand() * 0.6)
+      ctx.globalAlpha = spec.style === 'sun' ? 0.35 : 0.55
+      ctx.beginPath()
+      const r = spec.style === 'sun' ? 1 + rand() * 3 : 4 + rand() * 7
+      ctx.ellipse(rand() * W, H * 0.2 + rand() * H * 0.6, r * 1.8, r, 0, 0, Math.PI * 2)
+      ctx.fill()
+    }
+  } else {
+    const blobs = spec.style === 'ocean' ? 26 : spec.style === 'continents' ? 34 : 60
+    for (let i = 0; i < blobs; i++) {
+      ctx.globalAlpha = spec.style === 'crater' ? 0.45 : 0.75
+      ctx.fillStyle = spec.style === 'crater' ? blend(spec.alt, '#2a2a30', rand() * 0.3) : spec.alt
+      ctx.beginPath()
+      const r = spec.style === 'crater' ? 2 + rand() * 6 : 4 + rand() * 14
+      ctx.ellipse(rand() * W, H * 0.12 + rand() * H * 0.76, r * 1.6, r, rand() * 3, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    if (spec.style === 'ice' || spec.style === 'continents' || spec.style === 'ocean') {
+      ctx.globalAlpha = spec.style === 'ice' ? 0.7 : 0.55
+      ctx.fillStyle = '#d6e4ea'
+      ctx.fillRect(0, 0, W, H * 0.07)
+      ctx.fillRect(0, H * 0.93, W, H * 0.07)
+    }
+  }
+  ctx.globalAlpha = 1
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.anisotropy = 2
+  return tex
+}
+
+function solarKind(kind) {
+  const key = SOLAR_KINDS[kind] ? kind : 'rocky'
+  if (solarCache.kinds.has(key)) return solarCache.kinds.get(key)
+  const spec = SOLAR_KINDS[key]
+  const map = solarTexture(key, spec)
+  const isSun = key === 'sun'
+  const body = isSun
+    ? new THREE.MeshBasicMaterial({ color: map ? 0xffffff : spec.base, map })
+    : new THREE.MeshLambertMaterial({
+        color: map ? 0xd8d8d8 : spec.base,
+        map,
+        emissive: new THREE.Color(spec.base).multiplyScalar(0.14),
+      })
+  if (map && !isSun) body.color.set(0xb8b8b8)
+  const rim = new THREE.MeshBasicMaterial({
+    color: isSun ? '#ff9c40' : spec.alt,
+    transparent: true,
+    opacity: isSun ? 0.16 : 0.12,
+    side: THREE.BackSide,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  })
+  const corona = isSun
+    ? new THREE.MeshBasicMaterial({
+        color: '#ff8a30',
+        transparent: true,
+        opacity: 0.06,
+        side: THREE.BackSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    : null
+  const ring = spec.ring
+    ? new THREE.MeshBasicMaterial({
+        color: '#b89466',
+        transparent: true,
+        opacity: 0.32,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    : null
+  const entry = { spec, body, rim, corona, ring }
+  solarCache.kinds.set(key, entry)
+  return entry
+}
+
+function solarOrbitLine(rx, ry) {
+  const key = rx.toFixed(2) + ':' + ry.toFixed(2)
+  if (!solarCache.orbits.has(key)) {
+    const pts = []
+    for (let a = 0; a <= 128; a++) {
+      const th = (a / 128) * Math.PI * 2
+      pts.push(new THREE.Vector3(Math.cos(th) * rx, Math.sin(th) * ry, -0.6))
+    }
+    solarCache.orbits.set(key, new THREE.BufferGeometry().setFromPoints(pts))
+  }
+  if (!solarCache.orbitMat) {
+    solarCache.orbitMat = new THREE.LineBasicMaterial({ color: 0x3a5272, transparent: true, opacity: 0.42 })
+  }
+  return new THREE.Line(solarCache.orbits.get(key), solarCache.orbitMat)
+}
+
+// Radius ∝ footprint^0.2: 2.8 MB → 0.10, 1.5 GB → 0.35, 22.1 GB → 0.59, 950 GB → 1.27 (sun ×1.3)
+export function solarRadius(scaleMassGb, planetKind) {
+  const gb = Math.max(0.001, Number(scaleMassGb) || 0.001)
+  const r = 0.1 * Math.pow(gb / 0.003, 0.2)
+  return planetKind === 'sun' ? r * 1.3 : r
+}
+
+const SOLAR_ORBITS = [
+  { rx: 3.25, ry: 2.35 },
+  { rx: 5.95, ry: 3.6 },
+  { rx: 8.7, ry: 4.65 },
+]
+// orbit index + angle (degrees). Sun (largest estimated mass) sits at the centre.
+const SOLAR_SLOTS = {
+  'qwen-0.5b': [0, 0],
+  'hobbylm-1b': [0, 60],
+  'jepa-anything': [0, 120],
+  'voltron-1.3': [0, 180],
+  'voltron-1.2': [0, 240],
+  'qwen3.5-4b': [0, 300],
+  zaya: [1, 30],
+  'qwen3.8-27b': [1, 90],
+  'muse-glimmer-30b': [1, 150],
+  'inkling-2': [1, 210],
+  'qwen4-35b': [1, 270],
+  'realtime1-mini': [1, 330],
+  'claude-opus-5.5': [2, 0],
+  'hobbylm-140m': [2, 122],
+  'gpt-6.3-astra': [2, 180],
+  'cua-s1': [2, 302],
+}
+
+function fmtMass(gb) {
+  if (gb == null) return ''
+  if (gb < 0.01) return `${(gb * 1000).toFixed(1)} MB`
+  if (gb < 1) return `${Math.round(gb * 1000)} MB`
+  return `${gb < 10 ? gb.toFixed(2) : gb.toFixed(1)} GB`
+}
+
+function makeSolarScaleGraph(models, weights, selectedId) {
+  const b = makeBuilder(6610)
+  const extras = []
+  const sunLight = new THREE.PointLight(0xffd7a0, Math.PI * 0.78, 0, 0)
+  sunLight.position.set(0, 0, 0.4)
+  const ambient = new THREE.AmbientLight(0xa8b8d0, Math.PI * 0.12)
+  extras.push(sunLight, ambient)
+  for (const o of SOLAR_ORBITS) extras.push(solarOrbitLine(o.rx, o.ry))
+
+  // Faint main-belt dust between the ocean worlds and the gas giants (owned by an inert anchor node)
+  const belt = { id: 'solar-belt', x: 0, y: 0, z: -0.6, w: 0.01, h: 0.01, d: 0.01, color: '#6a7f99', t: 0.5 }
+  b.nodes.push(belt)
+  for (let i = 0; i < 90; i++) {
+    const th = (i / 90) * Math.PI * 2 + b.between(-0.03, 0.03)
+    const k = 7.25 + b.between(-0.22, 0.22)
+    b.bead(belt, [Math.cos(th) * k, Math.sin(th) * k * 0.55, -0.6], '#6a7f99', b.between(0.6, 1.3), 0.18)
+  }
+
+  models.forEach((m, mIdx) => {
+    const kind = m.planetKind || 'rocky'
+    const isSun = kind === 'sun'
+    const slot = SOLAR_SLOTS[m.id]
+    if (!isSun && !slot) return
+    const r = solarRadius(m.scaleMassGb ?? m.sizeGb, kind)
+    let x = 0,
+      y = 0
+    if (!isSun) {
+      const o = SOLAR_ORBITS[slot[0]]
+      const th = (slot[1] * Math.PI) / 180
+      x = Math.cos(th) * o.rx
+      y = Math.sin(th) * o.ry
+    }
+    const z = 0
+    const res = solarKind(kind)
+    const body = new THREE.Mesh(solarSphere(), res.body)
+    body.position.set(x, y, z)
+    body.scale.setScalar(r)
+    body.rotation.set(0.35, mIdx * 0.7, 0.12)
+    extras.push(body)
+    const rim = new THREE.Mesh(solarSphere(), res.rim)
+    rim.position.set(x, y, z)
+    rim.scale.setScalar(r * (isSun ? 1.16 : 1.1))
+    extras.push(rim)
+    if (res.corona) {
+      const corona = new THREE.Mesh(solarSphere(), res.corona)
+      corona.position.set(x, y, z)
+      corona.scale.setScalar(r * 1.42)
+      extras.push(corona)
+    }
+    if (res.ring) {
+      if (!solarCache.ring) solarCache.ring = new THREE.RingGeometry(1.3, 1.95, 64)
+      const ring = new THREE.Mesh(solarCache.ring, res.ring)
+      ring.position.set(x, y, z)
+      ring.scale.setScalar(r)
+      ring.rotation.set(1.18, 0.18, 0.32)
+      extras.push(ring)
+    }
+    const selected = m.id === selectedId
+    const closed = !!m.closedWeight
+    const size = r * 2.05
+    // Invisible dark-obsidian pick plate with opacity > 0.15 so gl.js raycast selects EVERY planet cleanly
+    const hit = b.plate('model:' + m.id, x, y, z, size, 0.04, '#070a11', {
+      w: size,
+      cols: 4,
+      rows: 4,
+      opacity: selected ? 0.22 : 0.18,
+      t: 0.1 + mIdx * 0.05,
+      weights: new Int8Array(16),
+      explain: {
+        eyebrow: `${m.familyLabel || 'Model'} · ${m.status || ''}`.trim(),
+        meta: closed ? 'ESTIMATED · CLOSED-WEIGHT' : `${kind} · ${fmtMass(m.scaleMassGb)}`,
+        title: m.name || m.id,
+        body: closed
+          ? `Order-of-magnitude scale envelope only (~${Math.round(m.scaleMassGb)} GB); layer count, width and parameters are not public.`
+          : `${m.arch || 'Open-weight model'}. Radius scales with the ${fmtMass(m.scaleMassGb)} resident footprint.`,
+        stat: closed ? 'CLOSED-WEIGHT · ESTIMATED SCALE' : m.speed || fmtMass(m.scaleMassGb),
+      },
+    })
+    if (kind === 'comet') {
+      // Ion tail always points away from the central star
+      const len = Math.hypot(x, y) || 1
+      for (let t = 1; t <= 12; t++) {
+        const f = t * 0.11
+        b.bead(hit, [x + (x / len) * f, y + (y / len) * f, z], res.spec.tail, 2.4 - t * 0.16, 0.42 - t * 0.03)
+      }
+    }
+
+    const side = isSun ? 1 : y >= -0.01 ? 1 : -1
+    b.label(
+      hit,
+      String(m.name || m.id)
+        .replace(' (Nano & 4B)', '')
+        .replace('ChatGPT · ', ''),
+      closed ? 'CLOSED · EST.' : fmtMass(m.scaleMassGb),
+      side,
+      { color: selected ? mint : m.familyColor || mint, length: isSun ? 34 : 22, id: `model:${m.id}` },
+    )
+  })
+
+  return {
+    nodes: b.nodes,
+    plates: b.plates,
+    cables: b.cables,
+    labels: b.labels,
+    dots: b.dots,
+    extras,
+    solarScale: true,
+    mode: 'model',
+    layer: 1,
+    layerCount: 0,
+    staticLayout: true,
+    hasCustomWeights: true,
+    fitScale: (w, h) => Math.max(8, Math.min((w - 48) / 20.4, (h - 56) / 10.6)),
   }
 }
 

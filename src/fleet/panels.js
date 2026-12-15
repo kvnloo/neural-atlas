@@ -27,6 +27,7 @@ import {
   paretoCrownsForTier,
   stampSummary,
 } from './community.js'
+import { renderParetoChartHtml } from './pareto.js'
 
 const { mint, cyan, blue, indigo, violet, pink, gold, amber } = palette
 
@@ -308,11 +309,12 @@ export function layerHeaderInfo({
   if (activeModel === 'network') {
     const models = allNetworkModels(fleetData)
     const m = models.find(x => x.id === netModelId) || models[0]
+    const famCount = LM_FAMILIES.filter(f => f.id !== 'fleet').length
     return {
       color: m.familyColor || '#46f5de',
       title: m.name,
       sub: `${m.familyLabel} · ${m.arch}`,
-      status: '11 models · 6 LM families',
+      status: `${models.length} models · ${famCount} families`,
     }
   }
   if (activeModel === 'voltron') {
@@ -401,17 +403,38 @@ export function layerHeaderInfo({
   const a = cat.archSpec
   const l = Math.max(1, Math.min(a.layers, selectedLayer || 1))
   const btMatch = bt && bt.modelId === activeModel
+  const isClosed = !!(cat.closedWeight || a.closedWeight)
+  const isSynergy = cat.id === 'synergy'
+  const isSchematic = !!a.schematicDim || typeof a.dim !== 'number'
   return {
     color: btMatch ? (bt.slug === 'muse-glimmer-halo-bf16' ? amber : '#ffd580') : cat.familyColor,
     title:
       btMatch && view === 'model'
         ? `${bt.creator} · ${bt.title}`
-        : `Layer ${two(l)} / ${a.layers} · ${a.labelAt(l - 1)}`,
+        : isClosed
+          ? `Stage ${two(l)} / ${a.layers} · ${a.labelAt(l - 1)}`
+          : isSynergy
+            ? `Tier ${two(l)} / ${a.layers} · ${a.labelAt(l - 1)}`
+            : `Layer ${two(l)} / ${a.layers} · ${a.labelAt(l - 1)}`,
     sub:
       btMatch && view === 'model'
         ? bt.deltaPill
-        : `d=${a.dim} · ${a.kindAt(l - 1) === 'moe' ? 'sparse MoE' : 'dense block'}`,
-    status: btMatch ? `◆ ${bt.creator} · ${bt.fx?.badge || bt.title}` : 'Config schematic',
+        : isClosed
+          ? 'CLOSED-WEIGHT · ESTIMATED SCALE · Public API ref'
+          : isSynergy
+            ? '6-Tier Synergy Cascade · Chunk · Verify · Cache'
+            : isSchematic
+              ? 'Domain-agnostic OPF · Latent world state'
+              : `d=${a.dim} · ${a.kindAt(l - 1) === 'moe' ? 'sparse MoE' : 'dense block'}`,
+    status: btMatch
+      ? `◆ ${bt.creator} · ${bt.fx?.badge || bt.title}`
+      : isClosed
+        ? 'Closed-weight ref'
+        : isSynergy
+          ? 'Synergy Cascade'
+          : isSchematic
+            ? 'OPF World Model'
+            : 'Config schematic',
   }
 }
 
@@ -452,8 +475,8 @@ function breakthroughCardHtml(bt, { active = false, btTier = '0.6gb', compact = 
         ${
           activeTierObj
             ? `<div class="bt-tier-stats">
-                <span><b>${esc(activeTierObj.m5TokS)}</b> M5 Max</span>
-                <span><b>${esc(activeTierObj.nvmeMbTok)}</b> NVMe</span>
+                <span><b>${esc(activeTierObj.m5TokS)}</b> ${esc(activeTierObj.speedLabel || 'M5 Max')}</span>
+                <span><b>${esc(activeTierObj.nvmeMbTok)}</b> ${esc(activeTierObj.nvmeLabel || 'NVMe')}</span>
                 <span><b>${esc(activeTierObj.macro)}</b></span>
               </div>`
             : ''
@@ -931,6 +954,7 @@ export function inklingInspector({
           ${spec.experiments.links
             .map(l => `<a class="exp-link-chip" href="${esc(l.hash)}">${esc(l.label)}</a>`)
             .join('')}
+          <a class="exp-link-chip pareto-chip" href="#pareto/cost" data-pareto-chip="${esc(spec.netId || spec.id)}">Pareto IQ/$</a>
         </div>
       </div>
       ${communityListCardHtml('inkling', { activeBreakthrough, btTier, stamps })}`
@@ -1090,13 +1114,11 @@ export function familyModelInspector({
             )
             .join('')}
         </div>
-        ${
-          exp?.links?.length
-            ? `<div class="exp-link-row" style="margin-top:10px">${exp.links
-                .map(l => `<a class="exp-link-chip" href="${esc(l.hash)}">${esc(l.label)}</a>`)
-                .join('')}</div>`
-            : ''
-        }
+        <div class="exp-link-row" style="margin-top:10px">${(exp?.links || [])
+          .map(l => `<a class="exp-link-chip" href="${esc(l.hash)}">${esc(l.label)}</a>`)
+          .join(
+            '',
+          )}<a class="exp-link-chip pareto-chip" href="#pareto/cost" data-pareto-chip="${esc(spec.netId || spec.id)}">Pareto IQ/$</a></div>
       </div>
       ${
         bts.length
@@ -1146,113 +1168,162 @@ export function familyModelInspector({
   const isHobbyEmbed = spec.id === 'hobbylm-embed'
   const isMoe = kind === 'moe' || isZaya
 
-  const meters = isCua
+  const isClosed = !!(spec.closedWeight || a.closedWeight)
+  const isSynergy = spec.id === 'synergy'
+  const isSchematic = !!a.schematicDim || typeof a.dim !== 'number'
+  const meters = isClosed
     ? [
-        { k: 'Reach', v: '224 UTF-8 B', pct: 40, c: spec.familyColor },
-        { k: 'Memory', v: '2.8 MB total', pct: 6, c: '#46f5de' },
-        { k: 'Passes', v: '1 forward', pct: 100, c: '#ffd580' },
+        { k: 'Weights', v: 'Closed (API)', pct: 100, c: '#f6b756' },
+        { k: 'Pricing', v: spec.pricing?.out || 'Public API', pct: 72, c: spec.familyColor },
+        { k: 'Scale', v: 'Est. frontier', pct: 95, c: '#c28bff' },
       ]
-    : isHobbyEmbed
+    : isSynergy
       ? [
-          { k: 'Reach', v: 'Bidirectional', pct: 100, c: '#46f5de' },
-          { k: 'Memory', v: '84 MB Q4', pct: 14, c: '#4fd69a' },
-          {
-            k: 'Awake',
-            v: kind === 'dense' ? '100% dense' : '36M / 140M',
-            pct: kind === 'dense' ? 100 : 26,
-            c: '#c28bff',
-          },
+          { k: 'Cascade', v: '6 tiers', pct: 100, c: '#ffd580' },
+          { k: 'Certified', v: '+11.78 pp', pct: 94, c: '#46f5de' },
+          { k: 'Savings', v: '−84.3% tok', pct: 84, c: '#74b9ff' },
         ]
-      : isZaya
+      : isSchematic
         ? [
-            { k: 'Reach', v: 'Latent CCA', pct: 85, c: '#ff7aa8' },
-            { k: 'Memory', v: 'Compressed KV', pct: 32, c: '#46f5de' },
-            { k: 'Awake', v: '760M / 8.3B', pct: 10, c: '#ffd580' },
+            { k: 'Latent', v: 'OPF factors', pct: 86, c: spec.familyColor },
+            { k: 'Depth', v: `${a.layers} stages`, pct: 64, c: '#53a8ff' },
+            { k: 'Loop', v: 'World + RSI', pct: 92, c: '#46f5de' },
           ]
-        : [
-            {
-              k: 'Width',
-              v: `d = ${a.dim}`,
-              pct: Math.min(100, Math.round((a.dim / 5120) * 100)),
-              c: spec.familyColor,
-            },
-            {
-              k: 'Depth',
-              v: `${a.layers} layers`,
-              pct: Math.min(100, Math.round((a.layers / 40) * 100)),
-              c: '#53a8ff',
-            },
-            { k: 'Awake', v: isMoe ? 'Sparse MoE' : '100% dense', pct: isMoe ? 35 : 100, c: '#c28bff' },
-          ]
+        : isCua
+          ? [
+              { k: 'Reach', v: '224 UTF-8 B', pct: 40, c: spec.familyColor },
+              { k: 'Memory', v: '2.8 MB total', pct: 6, c: '#46f5de' },
+              { k: 'Passes', v: '1 forward', pct: 100, c: '#ffd580' },
+            ]
+          : isHobbyEmbed
+            ? [
+                { k: 'Reach', v: 'Bidirectional', pct: 100, c: '#46f5de' },
+                { k: 'Memory', v: '84 MB Q4', pct: 14, c: '#4fd69a' },
+                {
+                  k: 'Awake',
+                  v: kind === 'dense' ? '100% dense' : '36M / 140M',
+                  pct: kind === 'dense' ? 100 : 26,
+                  c: '#c28bff',
+                },
+              ]
+            : isZaya
+              ? [
+                  { k: 'Reach', v: 'Latent CCA', pct: 85, c: '#ff7aa8' },
+                  { k: 'Memory', v: 'Compressed KV', pct: 32, c: '#46f5de' },
+                  { k: 'Awake', v: '760M / 8.3B', pct: 10, c: '#ffd580' },
+                ]
+              : [
+                  {
+                    k: 'Width',
+                    v: `d = ${a.dim}`,
+                    pct: Math.min(100, Math.round((a.dim / 5120) * 100)),
+                    c: spec.familyColor,
+                  },
+                  {
+                    k: 'Depth',
+                    v: `${a.layers} layers`,
+                    pct: Math.min(100, Math.round((a.layers / 40) * 100)),
+                    c: '#53a8ff',
+                  },
+                  { k: 'Awake', v: isMoe ? 'Sparse MoE' : '100% dense', pct: isMoe ? 35 : 100, c: '#c28bff' },
+                ]
 
   const prevNum = lNum > 1 ? lNum - 1 : Math.min(a.layers, 2)
   const prevLabel = a.labelAt(prevNum - 1)
   const curLabel = a.labelAt(i)
-  const diffBody =
-    prevLabel === curLabel
+  const diffBody = isClosed
+    ? `Macro pipeline transition from ${prevLabel} to ${curLabel}. Internal layer topology is undisclosed.`
+    : prevLabel === curLabel
       ? `Continues refining ${curLabel} features across depth. Tap to spotlight L${two(prevNum)} and L${two(lNum)} together in 3D.`
       : `Transitions from ${prevLabel} into ${curLabel}. Tap to compare both plates side by side in 3D.`
 
-  const matRows = isCua
+  const matRows = isClosed
     ? [
-        { plate: 'mix', label: 'UTF-8 Byte Norm', shape: 'd=128', c: a.colA },
+        { plate: 'mix', label: 'Public API Input', shape: 'boundary', c: a.colA },
         {
-          plate: 'proj-0',
-          label: i === 0 ? 'Byte Query (4H)' : 'Action Query (4 opts)',
-          shape: '4H × 32',
-          c: a.colA,
+          plate: 'core',
+          label: curLabel.replace(' [Closed Weights]', ''),
+          shape: 'closed',
+          c: i === 2 ? '#ffe6b0' : a.colB,
         },
         {
-          plate: 'memory',
-          label: i === 0 ? 'Byte Self-Attn' : 'Option-Attn Scorer',
-          shape: 'fill/check/click/skip',
-          c: a.colB,
+          plate: 'collect',
+          label: lNum === a.layers ? 'Public API Reply' : 'Next Macro Stage',
+          shape: 'order only',
+          c: gold,
         },
-        { plate: 'ffn-w1', label: 'Compact MLP Expand', shape: '128 → 512', c: violet },
-        { plate: 'ffn-w2', label: 'Compact MLP Down', shape: '512 → 128', c: amber },
       ]
-    : [
-        {
-          plate: 'proj-0',
-          label: isZaya ? 'Latent Conv Down-Proj' : 'Query proj (q_proj)',
-          shape: `d=${a.dim}`,
-          c: a.colA,
-        },
-        {
-          plate: 'proj-1',
-          label: isZaya ? 'Compressed K/V' : 'Key / Value GQA',
-          shape: 'grouped KV',
-          c: a.colB,
-        },
-        {
-          plate: 'memory',
-          label: isZaya ? 'CCA Latent Mixer' : isHobbyEmbed ? 'Bi-GQA (QK-Norm)' : 'GQA Mixer',
-          shape: kind,
-          c: a.colB,
-        },
-        {
-          plate: 'moeMix',
-          label: isMoe ? 'Sparse MoE Router' : 'Post-Attn RMSNorm',
-          shape: isMoe ? 'sparse' : 'dense',
-          c: isMoe ? a.accent : indigo,
-        },
-        {
-          plate: 'ffn-w1',
-          label: isMoe ? 'Active Expert Bank' : 'SwiGLU w1 · w3',
-          shape: 'SiLU gate',
-          c: violet,
-        },
-        { plate: 'ffn-w2', label: 'Down projection (w2)', shape: `→ ${a.dim}`, c: amber },
-      ]
+    : isSchematic
+      ? [
+          { plate: 'proj-0', label: 'Context Factor Query', shape: 'OPF factor', c: a.colA },
+          { plate: 'proj-1', label: 'Intervention Keys', shape: 'latent KV', c: a.colB },
+          { plate: 'memory', label: 'Orthogonal Predictor', shape: kind, c: a.colB },
+          { plate: 'attnOut', label: 'Factor Recombination', shape: 'world state', c: indigo },
+          { plate: 'ffn-w1', label: 'Pathway Gate · Up', shape: 'SiLU gate', c: violet },
+          { plate: 'ffn-w2', label: 'Latent Projection', shape: '→ d_world', c: amber },
+        ]
+      : isCua
+        ? [
+            { plate: 'mix', label: 'UTF-8 Byte Norm', shape: 'd=128', c: a.colA },
+            {
+              plate: 'proj-0',
+              label: i === 0 ? 'Byte Query (4H)' : 'Action Query (4 opts)',
+              shape: '4H × 32',
+              c: a.colA,
+            },
+            {
+              plate: 'memory',
+              label: i === 0 ? 'Byte Self-Attn' : 'Option-Attn Scorer',
+              shape: 'fill/check/click/skip',
+              c: a.colB,
+            },
+            { plate: 'ffn-w1', label: 'Compact MLP Expand', shape: '128 → 512', c: violet },
+            { plate: 'ffn-w2', label: 'Compact MLP Down', shape: '512 → 128', c: amber },
+          ]
+        : [
+            {
+              plate: 'proj-0',
+              label: isZaya ? 'Latent Conv Down-Proj' : 'Query proj (q_proj)',
+              shape: `d=${a.dim}`,
+              c: a.colA,
+            },
+            {
+              plate: 'proj-1',
+              label: isZaya ? 'Compressed K/V' : 'Key / Value GQA',
+              shape: 'grouped KV',
+              c: a.colB,
+            },
+            {
+              plate: 'memory',
+              label: isZaya ? 'CCA Latent Mixer' : isHobbyEmbed ? 'Bi-GQA (QK-Norm)' : 'GQA Mixer',
+              shape: kind,
+              c: a.colB,
+            },
+            {
+              plate: 'moeMix',
+              label: isMoe ? 'Sparse MoE Router' : 'Post-Attn RMSNorm',
+              shape: isMoe ? 'sparse' : 'dense',
+              c: isMoe ? a.accent : indigo,
+            },
+            {
+              plate: 'ffn-w1',
+              label: isMoe ? 'Active Expert Bank' : 'SwiGLU w1 · w3',
+              shape: 'SiLU gate',
+              c: violet,
+            },
+            { plate: 'ffn-w2', label: 'Down projection (w2)', shape: `→ ${a.dim}`, c: amber },
+          ]
 
-  const crop = weights
-    ? weights.asWave(weights.derivedCrop(((a.seed || 11) + i) % 23, 32, 16))
-    : new Float32Array(64)
+  const crop = isClosed
+    ? new Float32Array(64)
+    : weights
+      ? weights.asWave(weights.derivedCrop(((a.seed || 11) + i) % 23, 32, 16))
+      : new Float32Array(64)
 
   return `<div class="deck-card">
       <div class="ins-line">
-        <span class="eyebrow">Layer stack · L${two(lNum)}/${a.layers}</span>
-        <span class="deck-prov schematic">Config schematic · exact shapes</span>
+        <span class="eyebrow">${isClosed ? `Macro envelope · S${two(lNum)}/${a.layers}` : isSynergy ? `Synergy tier · T${two(lNum)}/${a.layers}` : `Layer stack · L${two(lNum)}/${a.layers}`}</span>
+        <span class="deck-prov schematic">${isClosed ? 'CLOSED-WEIGHT · ESTIMATED SCALE' : isSynergy ? 'Measured Wave 1 cascade' : isSchematic ? 'Domain-agnostic OPF · schematic' : 'Config schematic · exact shapes'}</span>
       </div>
       <div class="trace-beat-title">${esc(curLabel)}</div>
       <p class="trace-beat-body">${esc(a.bodyAt(i))}</p>
@@ -1291,10 +1362,14 @@ export function familyModelInspector({
     <div class="deck-card">
       <div class="ins-line"><span class="eyebrow">Overview</span><span class="note">${esc(spec.status)}</span></div>
       <p class="trace-beat-body">${esc(spec.whySpecial)}</p>
-      <div class="vector-preview" style="margin-top:8px">
-        <span class="ins-line"><span class="ins-title">Illustrative layer texture</span><span class="mini-link">d = ${a.dim}</span></span>
+      ${
+        isClosed
+          ? ''
+          : `<div class="vector-preview" style="margin-top:8px">
+        <span class="ins-line"><span class="ins-title">${isSynergy ? 'Cascade envelope' : 'Illustrative layer texture'}</span><span class="mini-link">${typeof a.dim === 'number' ? `d = ${a.dim}` : isSynergy ? '6-tier cascade' : 'latent factors'}</span></span>
         <span class="wave" style="height:46px;margin-top:5px">${wave(crop, 82)}</span>
-      </div>
+      </div>`
+      }
       <div style="margin-top:8px">${repoButtonsHtml(spec.repos.slice(0, 2))}</div>
     </div>`
 }
@@ -1418,6 +1493,9 @@ export function networkInspector({
   lbLane = 'reasoning',
   ramTier = 'all',
   stamps = null,
+  paretoAxis = 'cost',
+  paretoBench = 'gpqa',
+  paretoPointId = null,
 }) {
   const models = allNetworkModels(fleetData)
   const m = models.find(x => x.id === selectedModelId) || models[0]
@@ -1454,7 +1532,14 @@ export function networkInspector({
       const bScore = b.scoreNum == null ? -1 : b.scoreNum
       return bScore - aScore || a.ramGb - b.ramGb
     })
-    return `<div class="deck-card span-2">
+    return `<div class="deck-card span-2 pareto-card" id="pareto-card">
+        <div class="ins-line">
+          <span class="eyebrow">Kardashev Pareto Frontier</span>
+          <span class="note">${esc(activeTier.label)}</span>
+        </div>
+        ${renderParetoChartHtml({ axisId: paretoAxis || 'cost', benchId: paretoBench || 'gpqa', selectedModelId: paretoPointId || selectedModelId, ramTierGb: activeTier.gb ?? null })}
+      </div>
+      <div class="deck-card span-2">
         <div class="ins-line">
           <span class="eyebrow">SLM Leaderboard · ${esc(TASK_CLASSES[laneKey].label)}</span>
           <span class="note">${sum.exploredModels}/${sum.totalModels} explored · ${sum.seenBreakthroughs}/${sum.totalBreakthroughs} breakthroughs</span>
@@ -1481,8 +1566,10 @@ export function networkInspector({
               const fits = activeTier.gb == null || r.ramGb <= activeTier.gb
               const isCrown = crownHolder && crownHolder.id === r.id
               const prov = PROVENANCE_META[r.provenance] || PROVENANCE_META['self-reported']
-              const ramStr = r.ramGb < 0.1 ? `${Math.round(r.ramGb * 1000)} MB` : `${r.ramGb.toFixed(2)} GB`
-              return `<button type="button" class="lb-row ${isCrown ? 'is-crown' : ''} ${!fits ? 'is-dim' : ''}" data-open-bt="${esc(r.breakthroughSlug)}" title="${esc(r.harness)}">
+              const ramStr =
+                r.ramLabel ??
+                (r.ramGb < 0.1 ? `${Math.round(r.ramGb * 1000)} MB` : `${r.ramGb.toFixed(2)} GB`)
+              return `<button type="button" class="lb-row ${isCrown ? 'is-crown' : ''} ${!fits ? 'is-dim' : ''}" ${r.breakthroughSlug ? `data-open-bt="${esc(r.breakthroughSlug)}"` : r.modelHash ? `data-open-hash="${esc(r.modelHash)}"` : ''} title="${esc(r.harness)}">
                   <span class="lb-main">
                     <span class="lb-rank">${isCrown ? '<b class="crown-mark">◆</b>' : '·'}</span>
                     <span class="lb-info">
@@ -1517,25 +1604,58 @@ export function networkInspector({
         <div class="bt-submit-row">
           <a class="bt-submit-link" href="${SUBMIT_BREAKTHROUGH_URL}" target="_blank" rel="noopener noreferrer">Beat this · Submit a community result ↗</a>
         </div>
+      </div>
+      <div class="deck-card span-2 commons-card">
+        <div class="ins-line">
+          <span class="eyebrow">Neural Commons · Group Experiments</span>
+          <span class="deck-prov">Inspired by @poetengineer__</span>
+        </div>
+        <div class="trace-beat-title">Open community fine-tuning lab &amp; collective cultivation</div>
+        <p class="trace-beat-body">Supplementary to GitHub &amp; Hugging Face: plant seeds in a collective alphabet-to-SLM model (inspired by <b>The Culture</b> Codex), share 32–96 MB LoRA cartridges, log reproducible Kardashev IPW runs, or publish 3-minute micro-classes.</p>
+        <div class="commons-exp-grid">
+          <div class="commons-exp"><b>EXP-001 · Collective Alphabet SLM</b><span>6 live readings (surprise · entropy · cadence · novelty · focus · shift)</span></div>
+          <div class="commons-exp"><b>EXP-002 · Shared LoRA Cartridges</b><span>Plug-in 96 MB adapters over stationary SLMs</span></div>
+          <div class="commons-exp"><b>EXP-003 · Kardashev Pareto Runs</b><span>Same-benchmark GPQA · LiveCodeBench · IPW logs</span></div>
+        </div>
+        <div class="deck-cta-row">
+          <button type="button" class="wide-action" data-open-hash="#concept/poetengineer-culture-2026">Inspect The Culture 3D ${icon('ArrowUpRight', 14)}</button>
+          <button type="button" class="atlas-chip" data-open-hash="#synergy">Synergy Lab ${icon('ArrowUpRight', 13)}</button>
+          <a class="bt-ext" href="https://github.com/kvnloo/neural-commons" target="_blank" rel="noopener noreferrer">kvnloo/neural-commons ↗</a>
+          <a class="bt-ext" href="https://culture.poet.engineer/codex" target="_blank" rel="noopener noreferrer">The Culture Codex ↗</a>
+        </div>
       </div>`
   }
 
   // Selected tab (Seat 1 Cut #2: replaced duplicate Quick Switch with this model's Community Breakthroughs!)
   const modelBts = m.atlas ? breakthroughsForModel(m.atlas) : []
+  const cat = m.atlas ? catalogById(m.atlas) : null
+  const closed = !!(m.closedWeight || cat?.closedWeight)
+  const pricing = m.pricing || cat?.pricing
+  const usd = v => (typeof v === 'number' && Number.isFinite(v) ? `$${v.toFixed(2)}` : '—')
   return `<div class="deck-card span-2">
-      <div class="ins-line"><span class="eyebrow" style="color:${m.familyColor || 'var(--teal)'}">${esc(m.familyLabel || m.status)}</span><span class="note">${esc(sizeStr)}</span></div>
+      <div class="ins-line"><span class="eyebrow" style="color:${m.familyColor || 'var(--teal)'}">${esc(m.familyLabel || m.status || '')}</span>${
+        closed
+          ? `<span class="deck-prov schematic closed-stamp">CLOSED-WEIGHT · ESTIMATED SCALE</span>`
+          : `<span class="note">${esc(sizeStr)}</span>`
+      }</div>
       <div class="current-row"><strong class="focus-token long">${esc(m.name)}</strong></div>
       <dl class="atlas-kv" style="margin-top:6px">
-        <dt>Architecture</dt><dd>${esc(m.arch)}</dd>
-        <dt>Measured speed</dt><dd>${esc(m.speed)}</dd>
-        <dt>Route</dt><dd>${esc(m.route)}</dd>
-        <dt>Reuse class</dt><dd>${esc(m.reuse)}</dd>
+        <dt>Architecture</dt><dd>${esc(m.arch || '—')}</dd>
+        ${
+          closed && pricing
+            ? `<dt>Public API</dt><dd>${usd(pricing.inPerM)} in · ${usd(pricing.outPerM)} out / 1M</dd>`
+            : `<dt>Measured speed</dt><dd>${esc(m.speed || '—')}</dd>`
+        }
+        <dt>Route</dt><dd>${esc(m.route || '—')}</dd>
+        <dt>Reuse class</dt><dd>${esc(m.reuse || '—')}</dd>
       </dl>
       <div class="deck-cta-row">
         ${
-          m.atlas
-            ? `<button type="button" class="wide-action" data-switch-model="${m.atlas}">Explore ${esc(m.name)} 3D stack ${icon('ArrowUpRight', 15)}</button>`
-            : ''
+          closed
+            ? `<button type="button" class="wide-action" data-open-pareto="cost" data-pareto-focus="${esc(m.id)}">Compare on Pareto Frontier ${icon('ArrowUpRight', 15)}</button>`
+            : m.atlas
+              ? `<button type="button" class="wide-action" data-switch-model="${m.atlas}">Explore ${esc(m.name)} 3D stack ${icon('ArrowUpRight', 15)}</button>`
+              : ''
         }
         <button type="button" class="atlas-chip" data-open-leaderboard>Leaderboard ${icon('Waypoints', 13)}</button>
       </div>
@@ -1548,7 +1668,7 @@ export function networkInspector({
               .slice(0, 2)
               .map(bt => breakthroughCardHtml(bt, { compact: true }))
               .join('')}</div>`
-          : `<p class="note">Click Leaderboard above to compare verified breakthroughs across all 6 families.</p>`
+          : `<p class="note">Click Leaderboard above to compare verified breakthroughs and IQ/$/Joule Pareto frontiers across all families.</p>`
       }
       ${m.repos?.length ? `<div style="margin-top:8px">${repoButtonsHtml(m.repos.slice(0, 2))}</div>` : ''}
     </div>`
