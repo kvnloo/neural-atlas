@@ -330,6 +330,37 @@ const glideSheet = createGlideSheet({
   },
 })
 
+// Honest provenance for the Bars & Sinks terrain: only components that carry a
+// real extracted checkpoint crop say so; everything else is labelled synthetic.
+const terrainProvCache = new Map()
+scene.terrainProvenance = id => {
+  const lNum =
+    state.activeModel === 'voltron' ? clamp(state.voltronStage || 3, 1, 24) : state.sel.layer || 1
+  const key = `${state.activeModel}|${lNum}|${id}`
+  if (!terrainProvCache.has(key)) {
+    let comp = null
+    try {
+      comp = findComponent(
+        componentsForLayer({
+          activeModel: state.activeModel,
+          fleetData,
+          weights: voltronWeights,
+          layerNum: lNum,
+          inklingUnrolled: state.inklingUnrolled,
+        }),
+        id,
+      )
+    } catch {
+      comp = null
+    }
+    terrainProvCache.set(key, comp?.realWeights && comp?.crop ? 'Real BF16 crop' : 'Spectral crop (synthetic)')
+  }
+  return terrainProvCache.get(key)
+}
+
+// Scale lens -> dive: an open-weight planet resolves back into its stack.
+scene.onPlanetDive = mid => selectNetworkModel(mid)
+
 scene.onEmptyTap = () => {
   if (glideSheet.snap === 'full') glideSheet.to('half')
   else if (glideSheet.snap === 'half') glideSheet.to('peek')

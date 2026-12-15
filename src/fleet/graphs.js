@@ -2861,9 +2861,18 @@ export function makeSLMNetworkGraph(fleetData, weights, selectedId = 'voltron-1.
   ]
 
   const anchors = new Map()
+  const planetSource = []
   placements.forEach((pl, mIdx) => {
     const m = models.find(x => x.id === pl.id)
     if (!m) return
+    planetSource.push({
+      id: m.id,
+      name: m.name.replace(' (Nano & 4B)', ''),
+      tag: pl.tag,
+      colA: pl.colA,
+      colB: pl.colB,
+      ghost: !!pl.ghost,
+    })
     const selected = pl.id === selectedId
     const stackPlates = []
     const span = (pl.sheets - 1) * 0.22
@@ -3003,6 +3012,7 @@ export function makeSLMNetworkGraph(fleetData, weights, selectedId = 'voltron-1.
     layerCount: 0,
     staticLayout: true,
     hasCustomWeights: true,
+    planetSource,
     fitScale: (w, h) => Math.max(8, Math.min((w - 64) / 21.2, (h - 56) / 11.4)),
   }
 }
