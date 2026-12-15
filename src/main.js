@@ -1,6 +1,7 @@
 import { scaleView } from './scale.js'
 import { fillIcons, icon } from './icons.js'
 import { SceneView } from './scene.js'
+import { mountPuzzles } from './fleet/puzzles.js'
 import { makeNetwork } from './network.js'
 import {
   clean,
@@ -336,6 +337,47 @@ const glideSheet = createGlideSheet({
     animateDeckTitle(dir)
   },
 })
+
+// Honest provenance for the Bars & Sinks 3D terrain: only components carrying a
+// real extracted checkpoint crop say so; closed-weight & schematic plates stay labeled.
+const terrainProvCache = new Map()
+scene.terrainProvenance = id => {
+  const lNum = state.activeModel === 'voltron' ? clamp(state.voltronStage || 3, 1, 24) : state.sel.layer || 1
+  const key = `${state.activeModel}|${lNum}|${id}`
+  if (!terrainProvCache.has(key)) {
+    let comp = null
+    try {
+      comp = findComponent(
+        componentsForLayer({
+          activeModel: state.activeModel,
+          fleetData,
+          weights: voltronWeights,
+          layerNum: lNum,
+          inklingUnrolled: state.inklingUnrolled,
+        }),
+        id,
+      )
+    } catch {
+      comp = null
+    }
+    const cat = catalogById(state.activeModel)
+    terrainProvCache.set(
+      key,
+      cat?.closedWeight
+        ? 'Closed-weight reference (opaque)'
+        : comp?.realWeights && comp?.crop
+          ? 'Real BF16 crop'
+          : 'Spectral crop (synthetic)',
+    )
+  }
+  return terrainProvCache.get(key)
+}
+scene.onPlanetDive = mid => selectNetworkModel(mid)
+scene.isNetworkModel = () => state.activeModel === 'network'
+scene.isSolarScaleActive = () => state.activeModel === 'network' && state.netScale === 'solar'
+scene.onOpenSolarScale = () => setNetScale('solar')
+// One quiet whisper star per scene: distilled lessons + 30-second interactive puzzles.
+mountPuzzles(scene, $('#viewport'))
 
 scene.onEmptyTap = () => {
   if (glideSheet.snap === 'full') glideSheet.to('half')
