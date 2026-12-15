@@ -72,7 +72,9 @@ import {
 } from './fleet/hints.js'
 import { createGlideSheet, flyDotToHeader, snapOnSelect } from './fleet/sheet.js'
 import { parseRoute, serializeRoute } from './fleet/routes.js'
+import { paretoPointById } from './fleet/pareto.js'
 import { buildSharePayload, initVisitorCounter, resolvePublicUrl } from './fleet/share.js'
+import { createAnalytics } from './fleet/analytics.js'
 import {
   TIMELINE_DOMAINS,
   TIMELINE_NODES,
@@ -93,6 +95,7 @@ fillIcons()
 
 const fleetData = loadFleetData()
 const voltronWeights = loadVoltronWeights()
+const analytics = createAnalytics()
 
 const state = {
   activeModel: 'voltron',
@@ -133,6 +136,10 @@ const state = {
   stamps: loadStamps(),
   hints: loadHintsState(),
   netModelId: 'voltron-1.3',
+  netScale: 'flat', // 'flat' | 'solar' (#network?scale=solar)
+  paretoAxis: null, // null = default 'cost'; set by #pareto/<axis> or the axis pills
+  paretoBench: 'gpqa', // 'gpqa' | 'lcb' | 'aa' (same-benchmark Y-axis on Kardashev Pareto chart)
+  paretoPointId: null, // selected Pareto point (point id; several points can share one netId)
   traceFrontier: 420.0,
   tracePlaying: false,
   traceSpeed: 1,
@@ -606,8 +613,21 @@ function updateLayerHeader() {
     const a = cat?.archSpec
     if (a) {
       const l = clamp(state.sel.layer || 1, 1, a.layers)
-      nameEl.textContent = `Layer ${two(l)} / ${a.layers} · ${a.labelAt(l - 1)}`
-      statsEl.innerHTML = `<span><b>d = ${a.dim}</b></span><i></i><span>Config schematic · exact shapes</span>`
+      const isClosed = !!(cat.closedWeight || a.closedWeight)
+      const isSynergy = cat.id === 'synergy'
+      const isSchematic = !!a.schematicDim || typeof a.dim !== 'number'
+      nameEl.textContent = isClosed
+        ? `Stage ${two(l)} / ${a.layers} · ${a.labelAt(l - 1)}`
+        : isSynergy
+          ? `Tier ${two(l)} / ${a.layers} · ${a.labelAt(l - 1)}`
+          : `Layer ${two(l)} / ${a.layers} · ${a.labelAt(l - 1)}`
+      statsEl.innerHTML = isClosed
+        ? '<span><b>CLOSED-WEIGHT · ESTIMATED SCALE</b></span><i></i><span>Public API specs only</span>'
+        : isSynergy
+          ? '<span><b>Synergy Wave Cascade</b></span><i></i><span>Chunk · Verify · Cache · Escalate</span>'
+          : isSchematic
+            ? '<span><b>Domain-agnostic OPF</b></span><i></i><span>Factorized latent world state</span>'
+            : `<span><b>d = ${a.dim}</b></span><i></i><span>Config schematic · exact shapes</span>`
     }
   }
 }
@@ -658,10 +678,25 @@ function updateTitleChrome() {
   if (isConcept && conceptNode) {
     $('#active-model-stats').innerHTML =
       `<span><b>${esc(conceptNode.equation)}</b></span><i></i><span>${esc(conceptNode.who)}</span>${conceptNode.paperVenue ? `<i></i><span>${esc(conceptNode.paperVenue)}</span>` : ''}`
-  } else if (!isTrace && activeBt && activeBt.modelId === state.activeModel && activeBt.tiers?.length) {
+  } else if (
+    !isTrace &&
+    activeBt &&
+    activeBt.modelId === state.activeModel &&
+    activeBt.slug === 'inkling-lookatmyquant' &&
+    activeBt.tiers?.length
+  ) {
     const tObj = activeBt.tiers.find(t => t.id === state.btTier) || activeBt.tiers[0]
     $('#active-model-stats').innerHTML =
       `<span><b>${esc(activeBt.creator)}</b> LookAtMyQuant</span><i></i><span><b>${esc(tObj.shortLabel || tObj.label)}</b> GPU RAM (0.5b+2b)</span><i></i><span><b>${esc(tObj.macro)}</b> BF16</span><i></i><span><b>${esc(tObj.m5TokS)}</b> M5 Max</span>`
+  } else if (!isTrace && activeBt && activeBt.modelId === state.activeModel && activeBt.tiers?.length) {
+    const tObj = activeBt.tiers.find(t => t.id === state.btTier) || activeBt.tiers[0]
+    const parts = [
+      `<span><b>${esc(activeBt.creator)}</b> ${esc(activeBt.title)}</span>`,
+      `<span><b>${esc(tObj.label || tObj.shortLabel)}</b></span>`,
+      tObj.m5TokS ? `<span><b>${esc(tObj.m5TokS)}</b></span>` : '',
+      tObj.nvmeMbTok ? `<span>${esc(tObj.nvmeMbTok)}</span>` : '',
+    ].filter(Boolean)
+    $('#active-model-stats').innerHTML = parts.join('<i></i>')
   } else if (!isTrace && activeBt && activeBt.modelId === state.activeModel && activeBt.fx?.badge) {
     $('#active-model-stats').innerHTML =
       `<span><b>${esc(activeBt.creator)}</b></span><i></i><span><b>${esc(activeBt.title)}</b></span><i></i><span>${esc(activeBt.deltaPill)}</span>`
@@ -676,6 +711,12 @@ function updateTitleChrome() {
   $('#lora-btn').hidden = !isVoltronModel
   $('#audio-btn').hidden = !isVoltronModel
   $('#inkling-mode-btn').hidden = !isInkling
+  const solarBtn = $('#solar-scale-btn')
+  if (solarBtn) {
+    solarBtn.hidden = !(state.activeModel === 'network' && !isTrace && !isConcept)
+    solarBtn.classList.toggle('active', state.netScale === 'solar')
+    solarBtn.setAttribute('aria-pressed', String(state.netScale === 'solar'))
+  }
   $('#live-connect').hidden =
     isConcept || (state.activeModel !== 'voltron' && state.activeModel !== 'network' && !isTrace)
   $('#layers-menu').hidden = !isLayer
@@ -893,7 +934,9 @@ function mountActiveGraph({ keepLayer = false, preserveView = false } = {}) {
   }
 
   if (state.activeModel === 'network') {
-    const g = makeSLMNetworkGraph(fleetData, voltronWeights, state.netModelId)
+    const g = makeSLMNetworkGraph(fleetData, voltronWeights, state.netModelId, {
+      solarScale: state.netScale === 'solar',
+    })
     scene.setGraph(g, {
       homePose: { yaw: 0.08, pitch: 0.14, magnification: 1, x: 0, y: 0 },
       instant,
@@ -1124,6 +1167,9 @@ function renderCustomInspector() {
       lbLane: state.lbLane,
       ramTier: state.ramTier,
       stamps: state.stamps,
+      paretoAxis: state.paretoAxis || 'cost',
+      paretoBench: state.paretoBench || 'gpqa',
+      paretoPointId: state.paretoPointId,
     })
   } else {
     const cat = catalogById(state.activeModel)
@@ -1431,10 +1477,14 @@ function switchModel(
   { targetView = 'model', layer = null, snap = null, tab = null, keepBreakthrough = false } = {},
 ) {
   if (!MODEL_CATALOG.some(m => m.id === modelId)) return
+  const prevModel = state.activeModel
   const changedModel = hasMountedOnce && modelId !== state.activeModel && !suppressHashSync
   playing(false)
   state.activeModel = modelId
-  if (changedModel) completeHint('models', { celebrate: false })
+  if (changedModel) {
+    completeHint('models', { celebrate: false })
+    analytics.track('model_switch', { from_model: prevModel, to_model: modelId, view: targetView })
+  }
   state.sel.part = null
   state.sel.diffLayers = null
   if (!keepBreakthrough) state.activeBreakthrough = null
@@ -2361,6 +2411,11 @@ function defaultTimelineNodeForModel(modelId) {
   if (modelId === 'qwen4') return 'ssm-deltanet-2023'
   if (modelId === 'qwen-0.5b') return 'transformer-2017'
   if (modelId === 'qwen3.5-4b' || modelId === 'qwen3.8-27b') return 'gqa-2023'
+  if (modelId === 'realtime1-mini') return 'fish-realtime-2026'
+  if (modelId === 'jepa-anything') return 'jepa-anything-2026'
+  if (modelId === 'gpt-6.3-astra' || modelId === 'claude-opus-5.5' || modelId === 'gemini-4-neon') {
+    return 'frontier-scale-2026'
+  }
   if (
     modelId === 'hobbylm-embed' ||
     modelId === 'hobbylm-1b' ||
@@ -2377,8 +2432,8 @@ function tlDomainMeta(id) {
   return TIMELINE_DOMAINS.find(d => d.id === id) || TIMELINE_DOMAINS[0]
 }
 
-// <900px: evenly spaced 1680px tape (60px/tick across 29 milestones); authored pos <-> display pos conversions live in fleet/timeline.js
-const TL_TAPE_PX = 1680
+// <900px: evenly spaced 2520px tape (60px/tick across 43 milestones); authored pos <-> display pos conversions live in fleet/timeline.js
+const TL_TAPE_PX = 2520
 const tlMobileMQ = window.matchMedia ? window.matchMedia('(max-width: 899px)') : { matches: false }
 const isTlMobile = () => !!tlMobileMQ.matches
 const tlX = pos => (isTlMobile() ? authoredToDisplay(pos) : pos)
@@ -2607,18 +2662,18 @@ function renderTimelineOverlay() {
                 'transformer-2017',
                 'lora-2021',
                 'sparse-moe-2024',
-                'inkling-frontier-2026',
+                'frontier-scale-2026',
               ])
               const mobileAnchorSet = new Set([
                 'tensors-1900',
                 'shannon-1948',
                 'backprop-1986',
                 'transformer-2017',
-                'inkling-frontier-2026',
+                'frontier-scale-2026',
               ])
               const isAnchor = anchorSet.has(n.id)
               const isMobAnchor = mobileAnchorSet.has(n.id)
-              const shortYr = n.id === 'inkling-frontier-2026' ? "'26" : n.yearLabel
+              const shortYr = n.id === 'frontier-scale-2026' ? "'26" : n.yearLabel
               return `<button type="button" class="tl-tick ${n.weight === 'major' ? 'is-major' : 'is-minor'}${isAnchor ? ' is-anchor' : ''}${isMobAnchor ? ' is-mob-anchor' : ''}" data-tl-tick="${n.id}" style="left:${(tlX(n.pos) * 100).toFixed(2)}%;--dc:${nd.color}" title="${esc(n.yearLabel)} · ${esc(n.title)}">
                 <i class="tl-stem" aria-hidden="true"></i>
                 <i class="tl-node-dot" aria-hidden="true"></i>
@@ -2934,9 +2989,118 @@ tlMobileMQ.addEventListener?.('change', () => {
 // =========================================================================
 // Unified Delegated Click Handler
 // =========================================================================
+function selectParetoPoint(pointId) {
+  const p = paretoPointById(pointId)
+  if (!p) return
+  haptic('detent')
+  state.paretoPointId = p.id
+  if (state.activeModel !== 'network') {
+    switchModel('network', { targetView: 'model', snap: 'half', tab: 'fleet' })
+  }
+  const netKnown = allNetworkModels(fleetData).some(m => m.id === p.netId)
+  if (netKnown && p.netId !== state.netModelId) {
+    state.netModelId = p.netId
+    mountActiveGraph({ preserveView: true })
+    scene.focusPart('model:' + p.netId, { zoom: 1.12 })
+  }
+  state.sheetTab = 'fleet'
+  renderCustomInspector()
+  $('#announce').textContent = `Pareto point: ${p.label}`
+  analytics.track('pareto_view', { axis: state.paretoAxis, point: p.id, model: p.netId })
+  syncUrlHash()
+  requestAnimationFrame(() => document.querySelector(`[data-pareto-model="${CSS.escape(p.id)}"]`)?.focus?.())
+}
+
+function setNetScale(next) {
+  state.netScale = next === 'solar' ? 'solar' : 'flat'
+  haptic('detent')
+  if (state.activeModel === 'network') mountActiveGraph({ preserveView: false })
+  updateTitleChrome()
+  $('#announce').textContent = state.netScale === 'solar' ? 'Solar scale on' : 'Solar scale off'
+  analytics.track('solar_scale_toggle', { enabled: state.netScale === 'solar' })
+  syncUrlHash()
+}
+
+// Pareto Records chip (<a href="#pareto/cost">): remember which model to focus before the route applies
+document.addEventListener(
+  'click',
+  e => {
+    const chip = e.target.closest?.('a[data-pareto-chip]')
+    if (chip) {
+      const focus = paretoPointById(chip.dataset.paretoChip)
+      state.paretoPointId = focus ? focus.id : null
+      if (focus) state.netModelId = focus.netId
+    }
+  },
+  true,
+)
+
+window.addEventListener(
+  'keydown',
+  e => {
+    const node = e.target?.closest?.('[data-pareto-model]')
+    if (!node || node.tagName === 'BUTTON') return
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      selectParetoPoint(node.dataset.paretoModel)
+    }
+  },
+  true,
+)
+
 document.addEventListener('click', e => {
+  const paretoNode = e.target.closest?.('[data-pareto-model]')
+  if (paretoNode && paretoNode.tagName !== 'BUTTON') {
+    selectParetoPoint(paretoNode.dataset.paretoModel)
+    return
+  }
   const button = e.target.closest('button')
   if (!button) return
+
+  if (button.hasAttribute('data-toggle-solar')) {
+    setNetScale(state.netScale === 'solar' ? 'flat' : 'solar')
+    return
+  }
+  if (button.dataset.paretoAxis) {
+    haptic('detent')
+    state.paretoAxis = button.dataset.paretoAxis
+    renderCustomInspector()
+    analytics.track('pareto_view', { axis: state.paretoAxis, bench: state.paretoBench || 'gpqa' })
+    syncUrlHash()
+    return
+  }
+  if (button.dataset.paretoBench) {
+    haptic('detent')
+    state.paretoBench = button.dataset.paretoBench
+    if (!state.paretoAxis) state.paretoAxis = 'cost'
+    renderCustomInspector()
+    analytics.track('pareto_view', { axis: state.paretoAxis, bench: state.paretoBench })
+    syncUrlHash()
+    return
+  }
+  if (button.dataset.paretoBt) {
+    haptic('keep')
+    const target = `#c/${button.dataset.paretoBt}`
+    if (location.hash === target) applyRouteHash()
+    else location.hash = target
+    return
+  }
+  if (button.dataset.openHash) {
+    haptic('keep')
+    const target = button.dataset.openHash
+    if (location.hash === target) applyRouteHash()
+    else location.hash = target
+    return
+  }
+  if (button.dataset.openPareto) {
+    haptic('keep')
+    const focus = paretoPointById(button.dataset.paretoFocus || '')
+    state.paretoPointId = focus ? focus.id : null
+    state.paretoAxis = button.dataset.openPareto
+    switchModel('network', { targetView: 'model', snap: 'half', tab: 'fleet' })
+    return
+  }
 
   if (button.hasAttribute('data-close-timeline')) {
     closeTimeline({ syncHash: true })
@@ -3536,6 +3700,9 @@ function applyRouteHash() {
     state.sel.part = r.part || null
     state.sel.diffLayers = null
     if (r.netModel) state.netModelId = r.netModel
+    state.netScale = r.scale === 'solar' ? 'solar' : 'flat'
+    state.paretoAxis = r.paretoAxis || null
+    state.paretoBench = r.paretoBench || 'gpqa'
 
     if (r.timeline) {
       if (!hasMountedOnce) {

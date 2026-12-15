@@ -11,6 +11,8 @@ const VALID_MODELS = new Set(MODEL_CATALOG.map(m => m.id))
 const VALID_TIERS = new Set(RAM_TIERS.map(t => t.id))
 const VALID_LANES = new Set(Object.keys(TASK_CLASSES))
 const VALID_TL_DOMAINS = new Set(TIMELINE_DOMAINS.map(d => d.id))
+export const PARETO_AXIS_IDS = Object.freeze(['cost', 'joule', 'ram'])
+export const PARETO_BENCH_IDS = Object.freeze(['gpqa', 'lcb', 'aa'])
 
 export const LORA_SLUGS = ['shield', 'stoa', 'math', 'policy']
 
@@ -150,6 +152,15 @@ export function parseRoute(rawHash, fleetData = null) {
     out.snap = 'half'
     if (segs[1] && VALID_TIERS.has(segs[1].toLowerCase())) out.ramTier = segs[1].toLowerCase()
     else if (segs[1] && VALID_LANES.has(segs[1].toLowerCase())) out.lbLane = segs[1].toLowerCase()
+  } else if (segs[0] === 'pareto') {
+    out.model = 'network'
+    out.view = 'model'
+    out.tab = 'fleet'
+    out.snap = 'half'
+    const axis = String(segs[1] || 'cost').toLowerCase()
+    out.paretoAxis = PARETO_AXIS_IDS.includes(axis) ? axis : 'cost'
+    const pb = String(q.get('bench') || '').toLowerCase()
+    if (PARETO_BENCH_IDS.includes(pb)) out.paretoBench = pb
   } else if (segs[0] === 'exp' && segs[1] && EXPERIMENT_PRESETS[segs[1].toLowerCase()]) {
     Object.assign(out, EXPERIMENT_PRESETS[segs[1].toLowerCase()])
   } else if (segs[0] === 'trace') {
@@ -231,7 +242,17 @@ export function parseRoute(rawHash, fleetData = null) {
   if (q.has('chapter')) out.traceChapter = q.get('chapter')
   if (q.has('speed') && Number.isFinite(+q.get('speed')) && +q.get('speed') > 0)
     out.traceSpeed = +q.get('speed')
-  if (q.has('bench')) out.traceBench = q.get('bench')
+  if (q.has('bench')) {
+    const rawBench = String(q.get('bench') || '')
+    if (
+      segs[0] === 'pareto' ||
+      (out.model === 'network' && PARETO_BENCH_IDS.includes(rawBench.toLowerCase()))
+    ) {
+      if (PARETO_BENCH_IDS.includes(rawBench.toLowerCase())) out.paretoBench = rawBench.toLowerCase()
+    } else {
+      out.traceBench = rawBench
+    }
+  }
   if (q.has('sample')) out.traceSample = q.get('sample')
   if (q.has('item') && Number.isFinite(+q.get('item')))
     out.traceItem = Math.max(0, Math.floor(+q.get('item')) - 1)
@@ -241,13 +262,22 @@ export function parseRoute(rawHash, fleetData = null) {
     const bt = breakthroughBySlug(q.get('bt'))
     if (bt && (!out.model || out.model === bt.modelId)) out.breakthrough = bt.slug
   }
-  if (q.has('btTier') && ['0.6gb', '1.6gb', '3.4gb', 'all'].includes(q.get('btTier'))) {
+  if (
+    q.has('btTier') &&
+    ['0.6gb', '1.6gb', '3.4gb', 'all', '4bit', '8bit', 'bf16'].includes(q.get('btTier'))
+  ) {
     out.btTier = q.get('btTier')
   }
   if (q.has('tier') && VALID_TIERS.has(q.get('tier').toLowerCase())) out.ramTier = q.get('tier').toLowerCase()
   if (q.has('lane') && VALID_LANES.has(q.get('lane').toLowerCase())) out.lbLane = q.get('lane').toLowerCase()
   if (q.has('exp') && EXPERIMENT_PRESETS[q.get('exp').toLowerCase()]) {
     Object.assign(out, EXPERIMENT_PRESETS[q.get('exp').toLowerCase()])
+  }
+  // Solar-system scale lens is a #network-only view option
+  if (q.get('scale') === 'solar' && (!out.model || out.model === 'network') && out.view !== 'trace') {
+    out.model = 'network'
+    if (!out.view) out.view = 'model'
+    out.scale = 'solar'
   }
 
   // Resolve named chapter / bench / sample against fleetData when provided
@@ -340,15 +370,19 @@ export function serializeRoute(state, fleetData = null) {
   } else if (state.activeModel === 'network') {
     defaultTab = 'selected'
     if (state.sheetTab === 'fleet') {
-      path = 'network/leaderboard'
+      path = PARETO_AXIS_IDS.includes(state.paretoAxis) ? `pareto/${state.paretoAxis}` : 'network/leaderboard'
       defaultTab = 'fleet'
       defaultSnap = 'half'
+      if (PARETO_AXIS_IDS.includes(state.paretoAxis) && state.paretoBench && state.paretoBench !== 'gpqa') {
+        params.set('bench', state.paretoBench)
+      }
       if (state.lbLane && state.lbLane !== 'reasoning') params.set('lane', state.lbLane)
       if (state.ramTier && state.ramTier !== 'all') params.set('tier', state.ramTier)
     } else {
       path = state.netModelId ? `network/${state.netModelId}` : 'network'
       if (state.netModelId) defaultSnap = 'half'
     }
+    if (state.netScale === 'solar') params.set('scale', 'solar')
   } else {
     if (state.view === 'model' && state.activeBreakthrough && !state.inklingUnrolled) {
       const bt = breakthroughBySlug(state.activeBreakthrough)

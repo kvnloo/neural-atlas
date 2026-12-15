@@ -40,7 +40,7 @@ export const HINT_STEPS = Object.freeze([
     id: 'models',
     desktopText: 'Switch across 11 SLMs, breakthroughs & ≤1 GB crowns',
     touchText: 'Tap title for 11 SLMs & ≤1 GB crowns',
-    actionLabel: '11 models',
+    actionLabel: '17 models',
     actionKind: 'models',
     anchor: '#model-picker',
   },

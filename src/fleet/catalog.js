@@ -46,6 +46,24 @@ export const LM_FAMILIES = Object.freeze([
     blurb: '52L sliding-window RoPE + full NoPE ultra-GQA (32Q/2KV, 202k vocab) multimodal decoders',
   },
   {
+    id: 'voice',
+    name: 'Fish Audio · Realtime',
+    color: '#ff8f6b',
+    blurb: 'Causal streaming audio encoder bridged into a hybrid DeltaNet MoE for full-duplex speech',
+  },
+  {
+    id: 'world',
+    name: 'World · JEPA & RSI',
+    color: '#3be8b0',
+    blurb: 'Latent predictive world models (OPF) driving recursive self-improvement loops',
+  },
+  {
+    id: 'frontier',
+    name: 'Frontier · Closed-Weight Ref',
+    color: '#f6b756',
+    blurb: 'Closed-weight scale anchors: public pricing & benchmarks only, estimated scale',
+  },
+  {
     id: 'fleet',
     name: 'Zer0 · SLM Network',
     color: '#46f5de',
@@ -64,8 +82,49 @@ export const ATLAS_REPOS = Object.freeze({
   ollama: { label: 'Ollama (Inkling)', url: 'https://github.com/kvnloo/ollama' },
   hobbylmRepo: { label: 'HobbyLM-Embed Code', url: 'https://github.com/kvnloo/hobbylm-embed-140m' },
   cuaRepo: { label: 'CUA Repo', url: 'https://github.com/kvnloo/cua' },
+  commons: { label: 'Neural Commons (Group Exps)', url: 'https://github.com/kvnloo/neural-commons' },
   upstream: { label: 'Upstream Qwen Atlas', url: 'https://github.com/SashaSaw/qwen-atlas' },
 })
+
+// Closed-weight frontier references: an honest 6-stage macro black box built only from publicly
+// documented behaviour. No layer counts, hidden widths or parameter counts are invented.
+export const CLOSED_WEIGHT_STAMP = 'CLOSED-WEIGHT · ESTIMATED SCALE'
+export const CLOSED_WEIGHT_STAGES = Object.freeze([
+  'Multimodal Ingest',
+  'Context Routing',
+  'Reasoning Core [Closed Weights]',
+  'Tool / Persistent Loop',
+  'Verification',
+  'Output Head',
+])
+const CLOSED_STAGE_BODY = [
+  'Public API inputs enter here; how they are tokenized internally is not published.',
+  'Long-context routing over the published context window; the internal attention layout is not disclosed.',
+  'Weights are closed: layer count, hidden width and parameter count are not public, so this is an opaque envelope, not a weight sheet.',
+  'Tool calls and long-running agent sessions as exposed by the public API.',
+  'Provider-side checks before output; the implementation is not published.',
+  'Streams the reply back through the public API.',
+]
+function closedArchSpec({ seed, colA, colB, stats = {} }) {
+  return {
+    seed,
+    layers: 6,
+    dim: 'undisclosed',
+    closedWeight: true,
+    colA,
+    colB,
+    accent: '#ffe6b0',
+    kindAt: i => (i === 2 ? 'full' : 'dense'),
+    labelAt: i => CLOSED_WEIGHT_STAGES[i] || 'Closed stage',
+    bodyAt: i => CLOSED_STAGE_BODY[i] || CLOSED_STAGE_BODY[2],
+    statAt: i => stats[i] || CLOSED_WEIGHT_STAMP,
+    highlights: [],
+    embedTitle: 'Public API Ingest',
+    outTitle: 'Public API Output',
+    inLabel: 'Request',
+    outLabel: 'Reply',
+  }
+}
 
 export const MODEL_CATALOG = Object.freeze([
   {
@@ -79,6 +138,9 @@ export const MODEL_CATALOG = Object.freeze([
     status: 'LIVE',
     paramsB: 1.99,
     sizeGb: 1.5,
+    closedWeight: false,
+    scaleMassGb: 1.5,
+    planetKind: 'terrestrial',
     year: 2026.7,
     yearLabel: '2026',
     complexity: 24,
@@ -142,6 +204,9 @@ export const MODEL_CATALOG = Object.freeze([
     status: 'CLIMBING',
     paramsB: 26.4,
     sizeGb: 18.89,
+    closedWeight: false,
+    scaleMassGb: 18.89,
+    planetKind: 'ocean',
     year: 2026.95,
     yearLabel: 'Dec 2026',
     complexity: 48,
@@ -228,6 +293,9 @@ export const MODEL_CATALOG = Object.freeze([
     status: 'ACTIVE',
     paramsB: 0.14,
     sizeGb: 0.084,
+    closedWeight: false,
+    scaleMassGb: 0.084,
+    planetKind: 'comet',
     year: 2025.8,
     yearLabel: '2025',
     complexity: 12,
@@ -304,6 +372,9 @@ export const MODEL_CATALOG = Object.freeze([
     status: 'ACTIVE',
     paramsB: 1.0,
     sizeGb: 0.72,
+    closedWeight: false,
+    scaleMassGb: 0.72,
+    planetKind: 'moon',
     year: 2025.9,
     yearLabel: '2025',
     complexity: 16,
@@ -378,6 +449,9 @@ export const MODEL_CATALOG = Object.freeze([
     status: 'LIVE',
     paramsB: 0.00086,
     sizeGb: 0.003,
+    closedWeight: false,
+    scaleMassGb: 0.003,
+    planetKind: 'asteroid',
     year: 2025.7,
     yearLabel: '2025',
     complexity: 2,
@@ -472,6 +546,9 @@ export const MODEL_CATALOG = Object.freeze([
     status: 'TARGET',
     paramsB: 8.3,
     sizeGb: 5.2,
+    closedWeight: false,
+    scaleMassGb: 5.2,
+    planetKind: 'ocean',
     year: 2025.85,
     yearLabel: '2025',
     complexity: 40,
@@ -552,6 +629,9 @@ export const MODEL_CATALOG = Object.freeze([
     status: 'ACTIVE',
     paramsB: 0.49,
     sizeGb: 0.38,
+    closedWeight: false,
+    scaleMassGb: 0.38,
+    planetKind: 'moon',
     year: 2024.7,
     yearLabel: '2024',
     complexity: 24,
@@ -633,6 +713,9 @@ export const MODEL_CATALOG = Object.freeze([
     status: 'LIVE',
     paramsB: 4.2,
     sizeGb: 2.73,
+    closedWeight: false,
+    scaleMassGb: 2.73,
+    planetKind: 'rocky',
     year: 2025.5,
     yearLabel: '2025',
     complexity: 36,
@@ -715,6 +798,9 @@ export const MODEL_CATALOG = Object.freeze([
     status: 'ACTIVE',
     paramsB: 27.0,
     sizeGb: 16.0,
+    closedWeight: false,
+    scaleMassGb: 16.0,
+    planetKind: 'ocean',
     year: 2026.1,
     yearLabel: '2026',
     complexity: 32,
@@ -801,6 +887,9 @@ export const MODEL_CATALOG = Object.freeze([
     status: 'REFERENCE',
     paramsB: 35.0,
     sizeGb: 32.15,
+    closedWeight: false,
+    scaleMassGb: 32.15,
+    planetKind: 'ocean',
     year: 2026.2,
     yearLabel: '2026',
     complexity: 40,
@@ -830,6 +919,9 @@ export const MODEL_CATALOG = Object.freeze([
     status: 'ACTIVE',
     paramsB: 30.0,
     sizeGb: 17.5,
+    closedWeight: false,
+    scaleMassGb: 17.5,
+    planetKind: 'ocean',
     year: 2026.9,
     yearLabel: 'Dec 2026',
     complexity: 52,
@@ -919,34 +1011,535 @@ export const MODEL_CATALOG = Object.freeze([
     },
   },
   {
+    id: 'realtime1-mini',
+    netId: 'realtime1-mini',
+    family: 'voice',
+    familyLabel: 'Fish Audio · Realtime',
+    familyColor: '#ff8f6b',
+    name: 'Fish Realtime-1 Mini',
+    badge: '36B (3B act) · 32L Audio + 40L MoE · Voice S2S',
+    status: 'LIVE',
+    paramsB: 36.0,
+    activeParamsB: 3.0,
+    sizeGb: 22.1,
+    closedWeight: false,
+    scaleMassGb: 22.1,
+    planetKind: 'ice',
+    year: 2026.95,
+    yearLabel: 'Dec 2026',
+    complexity: 72,
+    tags: ['voice', 'multimodal', 'deltanet', 'moe', 'quant'],
+    statsHtml:
+      '<span><b>36B</b> MoE · <b>3B</b> active</span><i></i><span><b>32L</b> causal audio encoder</span><i></i><span><b>30</b> DeltaNet + <b>10</b> Full GQA</span><i></i><span><b>22.1 GB</b> MLX 4-bit<span class="optional"> peak</span></span>',
+    orbs: ['16 kHz speech', 'spoken reply'],
+    headline:
+      'Full-duplex speech agent: a 32-layer causal audio encoder streaming into a 40-layer DeltaNet MoE',
+    whySpecial:
+      'Raw 16 kHz speech becomes 128-bin log-mel frames that a past-only 32-layer encoder streams straight into the 3B-active hybrid MoE backbone with no intermediate ASR transcript. It scores 84.9 on Artificial Analysis S2S v2.1 and 99.7 on Big Bench Audio, and @pratikg’s MLX 4-bit port runs it locally at 22.1 GB peak.',
+    howItWorks:
+      'Every 4th backbone layer (L04, L08, …, L40) is gated full GQA (16Q/2KV); the other 30 are Gated DeltaNet linear attention, and every layer routes tokens to 8 of 256 experts plus 1 shared expert. Open Records for the @pratikg voice-duplex lens showing the 128-mel stream and the 126 ms turn-detector pulse.',
+    tryCmd: 'huggingface-cli download pratikgx/realtime1-mini-thinker-mlx-4bit',
+    statusPill: '84.9 AA S2S · 22.1 GB MLX 4-bit',
+    experiments: {
+      headline: 'Speech-to-Speech Benchmarks & @pratikg MLX 4-bit Port',
+      summary:
+        'fishaudio/realtime1-mini-thinker (36B total, 3B active) pairs a 32-layer causal audio encoder with a 40-layer Gated DeltaNet + full-GQA MoE; the companion ATD turn detector decides when to speak in 126 ms per 320 ms chunk.',
+      metrics: [
+        {
+          k: 'Artificial Analysis S2S v2.1',
+          v: '84.9',
+          sub: '#5 overall · #3 among major-lab flagships',
+          pct: 85,
+        },
+        { k: 'Big Bench Audio (spoken reasoning)', v: '99.7', sub: '#1 among compared flagships', pct: 99 },
+        {
+          k: 'τ-Voice 2.0 (tool use)',
+          v: '80.7 overall',
+          sub: '95.3 telecom · MMSU 84.3 · MMAR 72.0 · Audio MultiChallenge 63.6%',
+          pct: 81,
+        },
+        {
+          k: 'Local footprint (@pratikg MLX)',
+          v: '22.1 GB 4-bit peak',
+          sub: '19.5 GB weights · 39.5 GB 8-bit · 67.4 GB BF16',
+          pct: 62,
+        },
+      ],
+      links: [
+        { label: '@pratikg MLX Voice Lens', hash: '#c/fish-realtime1-mini-pratikg' },
+        { label: 'DeltaNet MoE Block (L01)', hash: '#realtime1-mini/layer/1' },
+        { label: 'Full GQA Sync (L04)', hash: '#realtime1-mini/layer/4' },
+        { label: 'Final Block (L40)', hash: '#realtime1-mini/layer/40' },
+      ],
+    },
+    repos: [
+      { label: 'Fish Realtime-1 Mini (HF)', url: 'https://huggingface.co/fishaudio/realtime1-mini-thinker' },
+      { label: 'Turn Detector ATD (HF)', url: 'https://huggingface.co/fishaudio/realtime1-mini-atd' },
+      {
+        label: '@pratikg MLX 4-bit (HF)',
+        url: 'https://huggingface.co/pratikgx/realtime1-mini-thinker-mlx-4bit',
+      },
+      {
+        label: '@pratikg Field Notes (GH)',
+        url: 'https://github.com/pratikgx/local-ai-field-notes/blob/main/notes/2026-12-14-fish-audio-realtime1-mini.md',
+      },
+    ],
+    archSpec: {
+      seed: 3620,
+      layers: 40,
+      dim: 2048,
+      colA: '#ff8f6b',
+      colB: '#ffc36b',
+      accent: '#46f5de',
+      kindAt: i => (i % 4 === 3 ? 'full' : 'moe'),
+      labelAt: i =>
+        i % 4 === 3 ? 'Gated Full GQA (16Q/2KV) + 256E MoE' : 'Gated DeltaNet + 256E MoE (top-8)',
+      bodyAt: i =>
+        i % 4 === 3
+          ? 'Gated full attention with 16 query / 2 KV heads (head_dim 256), QK-Norm and 25% partial RoPE over a 262,144-token window, then 8 of 256 routed experts plus 1 gated shared expert.'
+          : 'Gated DeltaNet linear attention keeps a constant-size state while audio tokens stream in, then routes each token to 8 of 256 experts (512-d FFN) plus 1 gated shared expert.',
+      statAt: i =>
+        i % 4 === 3
+          ? 'd=2,048 · 16Q/2KV · head_dim 256 · 262k ctx'
+          : 'd=2,048 · Gated DeltaNet · 256E top-8 + 1 shared',
+      highlights: [
+        { idx: 0, title: 'Audio Bridge', sub: '32L → 2,048-d', side: -1, color: '#ff8f6b' },
+        { idx: 19, title: '256E top-8', sub: '3B active', side: 1, color: '#ffc36b' },
+        { idx: 35, title: 'ATD Turn', sub: '126 ms / 320 ms', side: -1, color: '#46f5de' },
+      ],
+      embedTitle: '32L Causal Audio Encoder',
+      outTitle: '252k Head + MTP',
+      inLabel: '128-mel Speech',
+      outLabel: 'Spoken reply',
+    },
+  },
+  {
+    id: 'jepa-anything',
+    netId: 'jepa-anything',
+    family: 'world',
+    familyLabel: 'World · JEPA & RSI',
+    familyColor: '#3be8b0',
+    name: 'JEPA-Anything · OPF',
+    badge: 'Latent World Model · OPF · JEPA/RSI',
+    status: 'ACTIVE',
+    paramsB: 0.6,
+    sizeGb: 1.2,
+    closedWeight: false,
+    scaleMassGb: 1.2,
+    planetKind: 'terrestrial',
+    year: 2026.75,
+    yearLabel: '2026',
+    complexity: 16,
+    tags: ['world', 'jepa', 'rsi', 'multimodal'],
+    statsHtml:
+      '<span><b>OPF</b> predictive factors</span><i></i><span><b>16</b>-stage schematic</span><i></i><span><b>0</b> pixel decoders</span><i></i><span><b>RSI</b> stop gate</span>',
+    orbs: ['observation', 'latent state'],
+    headline: 'Domain-agnostic latent world model: predict factors of the next state, never the pixels',
+    whySpecial:
+      'Instead of one monolithic target embedding, Orthogonal Predictive Factorization (OPF) splits the latent world state into complementary predictive factors, learns each through its own pathway, and recombines them. RSI-Anything then uses that world model to anticipate the consequence of a self-edit before keeping it.',
+    howItWorks:
+      'Domain-specific encoders map cells, molecules, fields or trajectories into a shared latent interface. Click the split, predictor and recombination stages to follow one context through OPF, then the propose → anticipate → verify → retain loop of the RSI stop gate. Stage widths are schematic, not published sizes.',
+    tryCmd: 'git clone https://github.com/kvnloo/JEPA-Anything',
+    statusPill: 'OPF latent world model · RSI loop',
+    experiments: {
+      headline: 'Orthogonal Predictive Factorization & World-Model RSI',
+      summary:
+        'JEPA-Anything (arXiv:2609.20800) supplies the reusable predictive core and task-design tools; RSI-Anything (arXiv:2610.13912) closes the loop by scoring candidate self-improvements in the learned world model; hermes-rsi gates what is retained.',
+      metrics: [
+        { k: 'Target space', v: 'Latent factors', sub: 'No pixel or token reconstruction', pct: 90 },
+        { k: 'Predictive core', v: 'OPF', sub: 'Complementary factors · dedicated pathways', pct: 80 },
+        {
+          k: 'Downstream use',
+          v: 'Readout · plan · rollout',
+          sub: 'Intervention and out-of-distribution prediction',
+          pct: 75,
+        },
+        { k: 'RSI loop', v: 'Propose → anticipate → verify → retain', sub: 'hermes-rsi stop gate', pct: 70 },
+      ],
+      links: [
+        { label: 'Orthogonal Factor Split (L07)', hash: '#jepa-anything/layer/7' },
+        { label: 'Latent Recombination (L14)', hash: '#jepa-anything/layer/14' },
+        { label: 'RSI Stop Gate (L16)', hash: '#jepa-anything/layer/16' },
+      ],
+    },
+    repos: [
+      { label: 'JEPA-Anything (GH)', url: 'https://github.com/kvnloo/JEPA-Anything' },
+      { label: 'RSI-Anything (GH)', url: 'https://github.com/kvnloo/RSI-Anything' },
+      { label: 'hermes-rsi Stop Gate (GH)', url: 'https://github.com/kvnloo/hermes-rsi' },
+      { label: 'JEPA-Anything (HF)', url: 'https://huggingface.co/collections/Gen-Verse/jepa-anything' },
+    ],
+    archSpec: {
+      seed: 2609,
+      layers: 16,
+      dim: 'schematic',
+      schematicDim: true,
+      colA: '#3be8b0',
+      colB: '#46b8ff',
+      accent: '#ffd580',
+      kindAt: i => (i === 6 || i === 13 || i === 15 ? 'full' : 'dense'),
+      labelAt: i =>
+        i < 6
+          ? `Context Encoder Block ${i + 1}`
+          : i === 6
+            ? 'Orthogonal Factor Split (OPF)'
+            : i < 13
+              ? `Factor Predictor ${i - 6}`
+              : i === 13
+                ? 'Latent Recombination'
+                : i === 14
+                  ? 'Readout & Intervention Head'
+                  : 'RSI Stop Gate',
+      bodyAt: i =>
+        i < 6
+          ? 'Domain-specific encoder block mapping observations (cells, molecules, fields, trajectories) into the shared latent world-state interface.'
+          : i === 6
+            ? 'Projects the latent state into complementary, mutually orthogonal predictive factors instead of one monolithic target.'
+            : i < 13
+              ? 'Dedicated prediction pathway for one factor: predicts how that factor changes under the available context or action.'
+              : i === 13
+                ? 'Recombines the predicted factors into one complete latent state for downstream use.'
+                : i === 14
+                  ? 'Consumes the recombined state for readout, intervention prediction, planning and multi-step rollout.'
+                  : 'RSI-Anything loop: propose a change, anticipate its consequence in the world model, verify, then retain or discard.',
+      statAt: i =>
+        i < 6
+          ? 'Encoder · domain adapter'
+          : i === 6
+            ? 'OPF · orthogonal projection'
+            : i < 13
+              ? 'Factor pathway · latent target'
+              : i === 13
+                ? 'Recombine · full latent state'
+                : i === 14
+                  ? 'Readout · plan · rollout'
+                  : 'Propose → anticipate → verify → retain',
+      highlights: [
+        { idx: 6, title: 'OPF Split', sub: 'orthogonal factors', side: -1, color: '#3be8b0' },
+        { idx: 13, title: 'Recombine', sub: 'latent state', side: 1, color: '#46b8ff' },
+        { idx: 15, title: 'RSI Gate', sub: 'retain / discard', side: -1, color: '#ffd580' },
+      ],
+      embedTitle: 'Domain Encoders',
+      outTitle: 'Latent Readout',
+      inLabel: 'Observation',
+      outLabel: 'Predicted state',
+    },
+  },
+  {
+    id: 'gpt-6.3-astra',
+    netId: 'gpt-6.3-astra',
+    family: 'frontier',
+    familyLabel: 'Frontier · Closed-Weight Ref',
+    familyColor: '#f6b756',
+    name: 'ChatGPT · GPT-6.3 Astra',
+    badge: 'Closed-weight · 1.1M ctx · Audio + Video',
+    status: 'FRONTIER',
+    paramsB: null,
+    sizeGb: null,
+    closedWeight: true,
+    scaleMassGb: 950,
+    planetKind: 'gas-amber',
+    year: 2026.95,
+    yearLabel: 'Dec 2026',
+    complexity: null,
+    tags: ['frontier', 'multimodal', 'voice'],
+    pricing: { inPerM: 8.0, cachedPerM: 0.4, outPerM: 40.0 },
+    benchmarks: [
+      { k: 'Vals Index', v: '71.74% (#1)' },
+      { k: 'Terminal-Bench 4.1', v: '67.3%' },
+      { k: 'Vals Code Migration v1.1', v: '89.6%' },
+      { k: 'Terminal-Bench-Science 0.1', v: '78.9%' },
+    ],
+    statsHtml:
+      '<span><b>CLOSED-WEIGHT</b> · estimated scale</span><i></i><span><b>$8 / $40</b> per 1M in/out</span><i></i><span><b>1.1M</b> ctx · <b>128k</b> out</span><i></i><span><b>71.74%</b> Vals Index</span>',
+    orbs: ['audio + video', '24h agent'],
+    headline:
+      'Closed-weight frontier anchor: 1.1M-token native audio + video reasoning with a 24h persistent agent mode',
+    whySpecial:
+      'Released Dec 11, 2026 at $8.00 / 1M input ($0.40 cached) and $40.00 / 1M output. It leads the public Vals Index at 71.74% and posts 67.3% Terminal-Bench 4.1, 89.6% Vals Code Migration v1.1 and 78.9% Terminal-Bench-Science 0.1. Layer count, width and parameter count are not public.',
+    howItWorks:
+      'The 3D view is a 6-stage macro black box built only from publicly documented behaviour (multimodal ingest, long-context routing, tool loop, verification, output). The reasoning core is drawn as an opaque envelope because its weights are closed. Its planet size in the scale view is an order-of-magnitude estimate.',
+    tryCmd: '',
+    statusPill: 'CLOSED-WEIGHT · ESTIMATED SCALE',
+    experiments: {
+      headline: 'Public API Pricing & Public Benchmarks (Closed-Weight)',
+      summary:
+        'Only public numbers: list API pricing and third-party benchmark scores. No internal architecture, layer or parameter figures are shown because none are published.',
+      metrics: [
+        { k: 'Vals Index', v: '71.74% (#1)', sub: 'Public multi-domain leaderboard', pct: 72 },
+        { k: 'Terminal-Bench 4.1', v: '67.3%', sub: 'Agentic terminal tasks', pct: 67 },
+        { k: 'Vals Code Migration v1.1', v: '89.6%', sub: 'Terminal-Bench-Science 0.1 · 78.9%', pct: 90 },
+        { k: 'Public API pricing', v: '$8.00 / $40.00', sub: 'per 1M in / out · $0.40 cached', pct: 20 },
+      ],
+      links: [{ label: 'Pareto IQ / $', hash: '#pareto/cost' }],
+    },
+    repos: [
+      { label: 'OpenAI', url: 'https://openai.com' },
+      { label: 'Vals Index', url: 'https://www.vals.ai' },
+    ],
+    archSpec: closedArchSpec({
+      seed: 4801,
+      colA: '#f6b756',
+      colB: '#ffcf8a',
+      stats: {
+        0: '1.1M ctx · native audio + video',
+        3: '24h persistent agent mode',
+        5: '128k max output tokens',
+      },
+    }),
+  },
+  {
+    id: 'claude-opus-5.5',
+    netId: 'claude-opus-5.5',
+    family: 'frontier',
+    familyLabel: 'Frontier · Closed-Weight Ref',
+    familyColor: '#f6b756',
+    name: 'Claude Opus 5.5',
+    badge: 'Closed-weight · Frontier reasoning',
+    status: 'FRONTIER',
+    paramsB: null,
+    sizeGb: null,
+    closedWeight: true,
+    scaleMassGb: 720,
+    planetKind: 'gas-copper',
+    year: 2026.85,
+    yearLabel: '2026',
+    complexity: null,
+    tags: ['frontier', 'multimodal'],
+    pricing: { inPerM: 4.0, cachedPerM: 0.2, outPerM: 20.0 },
+    benchmarks: [{ k: 'Fast Mode pricing', v: '$8 / $40 per 1M' }],
+    statsHtml:
+      '<span><b>CLOSED-WEIGHT</b> · estimated scale</span><i></i><span><b>$4 / $20</b> per 1M in/out</span><i></i><span><b>$0.20</b> cached input</span><i></i><span>Fast Mode <b>$8 / $40</b></span>',
+    orbs: ['prompt', 'reasoned reply'],
+    headline: 'Closed-weight frontier anchor priced at $4 / $20 per million tokens',
+    whySpecial:
+      'Anthropic’s flagship is a public price anchor for the IQ / $ frontier: $4.00 / 1M input ($0.20 cached) and $20.00 / 1M output, with a Fast Mode at $8 / $40. Its layer count, width and parameter count are not public.',
+    howItWorks:
+      'The 3D view is a 6-stage macro black box built only from publicly documented behaviour. The reasoning core is an opaque envelope because the weights are closed, and its planet size in the scale view is an order-of-magnitude estimate.',
+    tryCmd: '',
+    statusPill: 'CLOSED-WEIGHT · ESTIMATED SCALE',
+    experiments: {
+      headline: 'Public API Pricing (Closed-Weight)',
+      summary:
+        'Only public list pricing is shown. No internal architecture, layer or parameter figures are shown because none are published.',
+      metrics: [
+        { k: 'Public API pricing', v: '$4.00 / $20.00', sub: 'per 1M in / out', pct: 40 },
+        { k: 'Cached input', v: '$0.20 / 1M', sub: 'Prompt cache reads', pct: 70 },
+        { k: 'Fast Mode', v: '$8.00 / $40.00', sub: 'per 1M in / out', pct: 25 },
+      ],
+      links: [{ label: 'Pareto IQ / $', hash: '#pareto/cost' }],
+    },
+    repos: [{ label: 'Anthropic', url: 'https://www.anthropic.com' }],
+    archSpec: closedArchSpec({
+      seed: 5505,
+      colA: '#e0915a',
+      colB: '#f6b756',
+      stats: { 0: 'Text + image input', 3: 'Tool use via public API', 5: 'Fast Mode $8 / $40 per 1M' },
+    }),
+  },
+  {
+    id: 'gemini-4-neon',
+    netId: 'gemini-4-neon',
+    family: 'frontier',
+    familyLabel: 'Frontier · Closed-Weight Ref',
+    familyColor: '#f6b756',
+    name: 'Gemini 4 Neon',
+    badge: 'Closed-weight · Audio + Video native',
+    status: 'FRONTIER',
+    paramsB: null,
+    sizeGb: null,
+    closedWeight: true,
+    scaleMassGb: 1200,
+    planetKind: 'sun',
+    year: 2026.9,
+    yearLabel: '2026',
+    complexity: null,
+    tags: ['frontier', 'multimodal', 'voice'],
+    pricing: { inPerM: 3.0, cachedPerM: 0.15, outPerM: 15.0 },
+    benchmarks: [{ k: 'Gemini 4 Hydrogen pricing', v: '$1.50 / $7.50 per 1M' }],
+    statsHtml:
+      '<span><b>CLOSED-WEIGHT</b> · estimated scale</span><i></i><span><b>$3 / $15</b> per 1M in/out</span><i></i><span><b>$0.15</b> cached input</span><i></i><span>Hydrogen <b>$1.50 / $7.50</b></span>',
+    orbs: ['audio + video', 'reply'],
+    headline: 'Closed-weight frontier anchor with native audio + video at $3 / $15 per million tokens',
+    whySpecial:
+      'Google DeepMind’s flagship anchors the cheap end of the frontier tier: $3.00 / 1M input ($0.15 cached) and $15.00 / 1M output, with Gemini 4 Hydrogen at $1.50 / $7.50. Its layer count, width and parameter count are not public.',
+    howItWorks:
+      'The 3D view is a 6-stage macro black box built only from publicly documented behaviour. The reasoning core is an opaque envelope because the weights are closed. In the scale view it sits at the centre as the largest estimated mass.',
+    tryCmd: '',
+    statusPill: 'CLOSED-WEIGHT · ESTIMATED SCALE',
+    experiments: {
+      headline: 'Public API Pricing (Closed-Weight)',
+      summary:
+        'Only public list pricing is shown. No internal architecture, layer or parameter figures are shown because none are published.',
+      metrics: [
+        { k: 'Public API pricing', v: '$3.00 / $15.00', sub: 'per 1M in / out', pct: 50 },
+        { k: 'Cached input', v: '$0.15 / 1M', sub: 'Context cache reads', pct: 75 },
+        { k: 'Gemini 4 Hydrogen', v: '$1.50 / $7.50', sub: 'per 1M in / out', pct: 80 },
+      ],
+      links: [{ label: 'Pareto IQ / $', hash: '#pareto/cost' }],
+    },
+    repos: [{ label: 'Google DeepMind', url: 'https://blog.google/technology/google-deepmind/' }],
+    archSpec: closedArchSpec({
+      seed: 4900,
+      colA: '#ffc36b',
+      colB: '#ff9c59',
+      stats: {
+        0: 'Native audio + video input',
+        3: 'Tool use via public API',
+        5: 'Hydrogen tier $1.50 / $7.50',
+      },
+    }),
+  },
+  {
+    id: 'synergy',
+    netId: null,
+    family: 'fleet',
+    familyLabel: 'Zer0 · Synergy Wave',
+    familyColor: '#ffd580',
+    name: 'Data Center of Geniuses',
+    badge: '6-Tier Synergy Cascade · Voltron × ZAYA1.5 × Inkling × Frontier',
+    status: 'LIVE',
+    paramsB: null,
+    sizeGb: 1.5,
+    closedWeight: false,
+    scaleMassGb: 36.0,
+    planetKind: null,
+    year: 2026.97,
+    yearLabel: 'Dec 2026',
+    complexity: 6,
+    tags: ['rsi'],
+    statsHtml:
+      '<span><b>6</b> orchestrated tiers</span><i></i><span><b>+11.78 pp</b> ZAYA×Voltron (63W/0L)</span><i></i><span><b>87.5%</b> LCB Hard (−3.1% $/solved)</span><i></i><span><b>−84.3%</b> SWE prompt tok</span>',
+    orbs: ['L1 cache', 'verified ✓'],
+    headline:
+      'Multi-model Synergy Wave cascade: chunk, verify mechanically, cache in Engram L1, escalate only <600-tok residuals',
+    whySpecial:
+      'Pairs local $0 Voltron-1.3 (DiffProbe + Spec2Exec + <4K fault packets), split-GPU ZAYA1.5-8B-Diffusion TiDAR (+77% over co-residency), 48-visit Inkling-2 repo localization, and fail-closed GPT-6.3 Astra residual calls behind Engram L1 verified memory — raising ZAYA1.5 +11.78 pp with 0 regressions and beating Direct Frontier cost per solved task on LiveCodeBench Hard.',
+    howItWorks:
+      'Tap any of the 6 glowing Data Center tiers to inspect its internal handoff, watch the mint L1 fast-path bypass and champagne-gold PHCD distillation loop back to Voltron, or open Records to compare every certified Synergy Wave 1 receipt.',
+    tryCmd: 'git clone https://github.com/kvnloo/engram',
+    statusPill: '+11.78 pp (63W/0L) · 87.5% LCB Hard',
+    experiments: {
+      headline: 'Synergy Wave 1 Certified Multi-Model Receipts',
+      summary:
+        'Mechanically graded across 535 clean dev + GPQA Diamond items (3,210 ZAYA×Voltron receipts), 24 LiveCodeBench Hard hidden-test tasks, and 12 multi-file SWE-bench Pro Docker repos under a strict familywise statistical gate (α=0.0125, Ville E ≥ 80).',
+      metrics: [
+        {
+          k: 'ZAYA1.5 × Voltron Spec2Exec (n=535)',
+          v: '41.88% → 53.65% (+11.78 pp)',
+          sub: '63 fixes / 0 regressions · p = 2.17e-19 · −12.7% $/correct · GPQA 62.6%',
+          pct: 94,
+        },
+        {
+          k: 'ZAYA1.5 K=4 Prefix Forks (n=535)',
+          v: '54.02% (+12.15 pp)',
+          sub: '69 fixes / 4 regressions · 0.0% truncation on science numeric (74.0%)',
+          pct: 95,
+        },
+        {
+          k: 'LCB Hard 2-Tier Cascade L3a (n=24)',
+          v: '87.50% (21/24) · $0.00605/solved',
+          sub: '−3.1% $/solved vs Direct Frontier · 18/18 <600-tok escalations solved',
+          pct: 88,
+        },
+        {
+          k: 'SWE-bench Pro <4K Fault Packet',
+          v: '6.38× compression · −35.0% $/solved',
+          sub: '84.33% Frontier prompt tok saved · 0 / 2,670 hallucinated lines · 3/4 Go parity',
+          pct: 85,
+        },
+      ],
+      links: [
+        { label: 'Tier 1 · Engram L1 Cache & Forks', hash: '#synergy/layer/1' },
+        { label: 'Tier 2 · Voltron DiffProbe & Spec2Exec', hash: '#synergy/layer/2' },
+        { label: 'Tier 3 · ZAYA1.5 Split-GPU TiDAR', hash: '#synergy/layer/3' },
+        { label: 'Compare on IQ / $ Pareto Frontier', hash: '#pareto/cost' },
+      ],
+    },
+    repos: [
+      { label: 'Engram L1 & Swarm', url: 'https://github.com/kvnloo/engram' },
+      { label: 'Zer0 Stack (z0)', url: 'https://github.com/kvnloo/z0' },
+      { label: 'lfm3-mlx', url: 'https://github.com/kvnloo/lfm3-mlx' },
+      { label: 'Neural Atlas', url: 'https://github.com/kvnloo/neural-atlas' },
+    ],
+    archSpec: {
+      seed: 9600,
+      layers: 6,
+      dim: 'schematic',
+      schematicDim: true,
+      colA: '#46f5de',
+      colB: '#74b9ff',
+      accent: '#ffd580',
+      kindAt: i => (i === 0 || i === 4 ? 'full' : i === 2 || i === 3 ? 'moe' : 'dense'),
+      labelAt: i =>
+        [
+          'Engram L1 Cache & Prefix Forks',
+          'Voltron-1.3 Edge · DiffProbe & Spec2Exec',
+          'ZAYA1.5-8B-Diffusion · Split-GPU TiDAR',
+          'Inkling-2-Mini & Qwen3.8 Repo Specialists',
+          'Mechanical Verifier, Swarm & Astra Gate',
+          'GPT-6.3 Astra <600t Residual + PHCD Loop',
+        ][i] || 'Synergy Tier',
+      bodyAt: i =>
+        [
+          'Verified-only L1-A exact cache, byte-exact L1-B hybrid prefix fork snapshots (24L Voltron + 48-visit Inkling), and L1-C champions + graveyard deduplication. Cache hits short-circuit directly to output at $0.',
+          'Runs local $0 B=8 first-pass solves, adversarial DiffProbe edge tests, unstarved SymPy/pint Spec2Exec witnesses (enable_thinking=False), and <4K fault-packet compression (6.76×, 0.00% hallucinated lines). Unmerged 32 MB FP16 sidecar retains 100.0% delta precision.',
+          'Dedicated split-GPU serving beats same-GPU co-residency by +77% TiDAR throughput (1,788–2,080 tok/s, 3.47 tok/pass). Paired with unstarved Voltron Spec2Exec, accuracy rises +11.78 pp (63W/0L, p=2.17e-19); K=4 prefix forks hit 54.02% with 0% science truncation.',
+          'Inkling-2-Mini (48 visits, 1M ctx, 48.2% DeepSWE) handles repo-scale localization and fuzz-test generation while Qwen3.8-27B provides mid-tier dense verification (55.6% LCB Hard solo, 94.4% 3-tier pass@1).',
+          'Executes sandboxed Python, SymPy, and offline Docker test suites alongside classical graph selectors (CTQW interference & Bloch-TAP Ising) and a fail-closed familywise statistical gate (α=0.0125, Ville E ≥ 80).',
+          'Escalates only unresolved tasks as compact <600-tok or <4K verified packets (18/18 = 100% solved on LCB Hard at −3.1% $/solved vs Direct Frontier; −84.3% SWE prompt tokens). Verified teacher hints feed back via same-128k-tokenizer Privileged-Hint Context Distillation.',
+        ][i] || 'Orchestrated tier inside the Synergy cascade.',
+      statAt: i =>
+        [
+          'L1-A/B/C verified-only · byte-exact fork parity',
+          '$0 local B=8 · 6.76× packet compression · 0.00% hallucinated lines',
+          '+77% split-GPU TiDAR · +11.78 pp (63W/0L) · −12.7% $/correct',
+          '1M ctx repo localization · 94.4% 3-tier LCB pass@1',
+          'Sandboxed exec · CTQW / Bloch-TAP · Ville E ≥ 80 fail-closed',
+          '18/18 <600-tok escalations solved · −84.3% SWE prompt tok · PHCD',
+        ][i] || 'Synergy cascade stage',
+      highlights: [
+        { idx: 0, title: 'Engram L1', sub: '$0 fast path', side: -1, color: '#46f5de' },
+        { idx: 2, title: 'Split-GPU TiDAR', sub: '+11.78 pp', side: 1, color: '#ff7aa8' },
+        { idx: 5, title: '<600t Residual', sub: 'PHCD loop', side: -1, color: '#ffd580' },
+      ],
+      embedTitle: 'Task Router',
+      outTitle: 'Verified Output',
+      inLabel: 'Problem',
+      outLabel: 'Certified ✓',
+    },
+  },
+  {
     id: 'network',
     netId: null,
     family: 'fleet',
     familyLabel: 'Zer0 · SLM Network',
     familyColor: '#46f5de',
     name: 'SLM Network',
-    badge: '12 Models · 7 Families · :8749',
+    badge: '17 Models · 10 Families · :8749',
     status: 'LIVE',
     paramsB: null,
     sizeGb: null,
+    closedWeight: false,
+    scaleMassGb: null,
+    planetKind: null,
     year: 2026.9,
     yearLabel: '2026',
     complexity: 48,
     tags: [],
     statsHtml:
-      '<span><b>11</b> models · <b>6</b> LM families</span><i></i><span><b>0</b> cross-family weight sharing</span><i></i><span><b>functional-sr</b> :8749 + <b>Engram</b> L1</span>',
+      '<span><b>14</b> open models · <b>3</b> closed refs</span><i></i><span><b>10</b> LM families</span><i></i><span><b>0</b> cross-family weight sharing</span><i></i><span><b>functional-sr</b> :8749 + <b>Engram</b> L1</span>',
     orbs: ['router :8749', 'best SLM'],
     headline: 'Live multi-family SLM constellation — right-sized models routed in milliseconds',
     whySpecial:
-      'Rather than sending every prompt to a giant cloud model, Zer0 routes each request to the smallest specialist across 6 independent families — from 2.8 MB CUA-S1 and 84 MB HobbyLM-Embed up to Voltron, Inkling, ZAYA, and Qwen3.8-27B.',
+      'Rather than sending every prompt to a giant cloud model, Zer0 routes each request to the smallest specialist across independent open-weight families — from 2.8 MB CUA-S1 and 84 MB HobbyLM-Embed up to Voltron, Inkling, Fish Realtime-1 Mini and Qwen3.8-27B. An outer ring shows 3 closed-weight frontier references (GPT-6.3 Astra, Claude Opus 5.5, Gemini 4 Neon) for scale only.',
     howItWorks:
       'Tap any luminous miniature model stack orbiting functional-sr :8749 to inspect its architecture, compare families, jump directly into its 3D Layer Stack, or open its GitHub / HuggingFace repository.',
     tryCmd: 'git clone https://github.com/kvnloo/z0',
     repos: [
+      { label: 'Neural Commons (Group Exps)', url: 'https://github.com/kvnloo/neural-commons' },
       { label: 'Zer0 Stack (z0)', url: 'https://github.com/kvnloo/z0' },
       { label: 'Engram L1 Cache', url: 'https://github.com/kvnloo/engram' },
       { label: 'mlx-dspark', url: 'https://github.com/kvnloo/mlx-dspark' },
-      { label: 'Sound Atlas Engine', url: 'https://github.com/kvnloo/radial-atlas' },
     ],
   },
 ])
@@ -975,6 +1568,9 @@ export function allNetworkModels(fleetData) {
     {
       id: 'voltron-1.2',
       atlas: 'voltron',
+      closedWeight: false,
+      scaleMassGb: 1.5,
+      planetKind: 'terrestrial',
       family: 'liquid',
       familyLabel: 'Liquid · LFM3',
       familyColor: '#46f5de',
@@ -1103,11 +1699,97 @@ export function allNetworkModels(fleetData) {
       reuse: 'Distinct Meta Muse Glimmer backbone (4× RMSNorm + sigmoid gate)',
       repos: catalogById('muse-glimmer-30b').repos,
     },
+    {
+      id: 'realtime1-mini',
+      atlas: 'realtime1-mini',
+      name: catalogById('realtime1-mini').name,
+      paramsB: catalogById('realtime1-mini').paramsB,
+      sizeGb: catalogById('realtime1-mini').sizeGb,
+      status: catalogById('realtime1-mini').status,
+      family: catalogById('realtime1-mini').family,
+      familyLabel: catalogById('realtime1-mini').familyLabel,
+      familyColor: catalogById('realtime1-mini').familyColor,
+      arch: '32L causal audio encoder → 40L hybrid MoE (30 Gated DeltaNet + 10 full GQA, 256E top-8, 3B active)',
+      speed: '84.9 AA S2S v2.1 · 99.7 Big Bench Audio · 22.1 GB MLX 4-bit',
+      route: 'Full-duplex voice agents · 126 ms ATD turn detection',
+      reuse: 'Distinct Fish Audio speech backbone · @pratikg MLX port',
+      repos: catalogById('realtime1-mini').repos,
+    },
+    {
+      id: 'jepa-anything',
+      atlas: 'jepa-anything',
+      name: catalogById('jepa-anything').name,
+      paramsB: catalogById('jepa-anything').paramsB,
+      sizeGb: catalogById('jepa-anything').sizeGb,
+      status: catalogById('jepa-anything').status,
+      family: catalogById('jepa-anything').family,
+      familyLabel: catalogById('jepa-anything').familyLabel,
+      familyColor: catalogById('jepa-anything').familyColor,
+      arch: 'Domain encoders → Orthogonal Predictive Factorization → factor predictors → latent recombination',
+      speed: 'Latent-space prediction · no pixel decoder',
+      route: 'World-model planning & RSI-Anything propose → anticipate → verify → retain',
+      reuse: 'Distinct JEPA world-model core · hermes-rsi stop gate',
+      repos: catalogById('jepa-anything').repos,
+    },
+    {
+      id: 'gpt-6.3-astra',
+      atlas: 'gpt-6.3-astra',
+      name: catalogById('gpt-6.3-astra').name,
+      paramsB: catalogById('gpt-6.3-astra').paramsB,
+      sizeGb: catalogById('gpt-6.3-astra').sizeGb,
+      status: catalogById('gpt-6.3-astra').status,
+      family: catalogById('gpt-6.3-astra').family,
+      familyLabel: catalogById('gpt-6.3-astra').familyLabel,
+      familyColor: catalogById('gpt-6.3-astra').familyColor,
+      arch: 'Closed weights · 6-stage macro black box (architecture not published)',
+      speed: '$8.00 / $40.00 per 1M · 71.74% Vals Index (#1)',
+      route: 'Frontier reference for scale & Pareto comparison only (not routed locally)',
+      reuse: 'CLOSED-WEIGHT · ESTIMATED SCALE',
+      repos: catalogById('gpt-6.3-astra').repos,
+    },
+    {
+      id: 'claude-opus-5.5',
+      atlas: 'claude-opus-5.5',
+      name: catalogById('claude-opus-5.5').name,
+      paramsB: catalogById('claude-opus-5.5').paramsB,
+      sizeGb: catalogById('claude-opus-5.5').sizeGb,
+      status: catalogById('claude-opus-5.5').status,
+      family: catalogById('claude-opus-5.5').family,
+      familyLabel: catalogById('claude-opus-5.5').familyLabel,
+      familyColor: catalogById('claude-opus-5.5').familyColor,
+      arch: 'Closed weights · 6-stage macro black box (architecture not published)',
+      speed: '$4.00 / $20.00 per 1M · Fast Mode $8 / $40',
+      route: 'Frontier reference for scale & Pareto comparison only (not routed locally)',
+      reuse: 'CLOSED-WEIGHT · ESTIMATED SCALE',
+      repos: catalogById('claude-opus-5.5').repos,
+    },
+    {
+      id: 'gemini-4-neon',
+      atlas: 'gemini-4-neon',
+      name: catalogById('gemini-4-neon').name,
+      paramsB: catalogById('gemini-4-neon').paramsB,
+      sizeGb: catalogById('gemini-4-neon').sizeGb,
+      status: catalogById('gemini-4-neon').status,
+      family: catalogById('gemini-4-neon').family,
+      familyLabel: catalogById('gemini-4-neon').familyLabel,
+      familyColor: catalogById('gemini-4-neon').familyColor,
+      arch: 'Closed weights · 6-stage macro black box (architecture not published)',
+      speed: '$3.00 / $15.00 per 1M · Hydrogen $1.50 / $7.50',
+      route: 'Frontier reference for scale & Pareto comparison only (not routed locally)',
+      reuse: 'CLOSED-WEIGHT · ESTIMATED SCALE',
+      repos: catalogById('gemini-4-neon').repos,
+    },
   ]
 
   for (const spec of extras) {
     const base = existing.get(spec.id) || {}
-    out.push({ ...base, ...spec })
+    const cat = catalogByNetId(spec.id)
+    const merged = { ...base, ...spec }
+    // Solar-scale fields: open models use their real resident footprint, closed ones an estimate.
+    merged.closedWeight = spec.closedWeight ?? cat?.closedWeight ?? false
+    merged.scaleMassGb = spec.scaleMassGb ?? cat?.scaleMassGb ?? merged.sizeGb ?? null
+    merged.planetKind = spec.planetKind ?? cat?.planetKind ?? null
+    out.push(merged)
   }
   return out
 }

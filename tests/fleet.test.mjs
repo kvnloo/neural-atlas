@@ -79,8 +79,26 @@ import {
   makeInklingLayerGraph,
   makeFamilyModelGraph,
   makeFamilyLayerGraph,
+  makeSLMNetworkGraph,
   makeConceptSpecimenGraph,
 } from '../src/fleet/graphs.js'
+import {
+  PARETO_AXES,
+  PARETO_BENCHMARKS,
+  PARETO_POINTS,
+  computeParetoFrontier,
+  fmtIpw,
+  paretoBenchById,
+  paretoLayout,
+  renderParetoChartHtml,
+} from '../src/fleet/pareto.js'
+import { networkInspector } from '../src/fleet/panels.js'
+import {
+  resolveTelemetryEndpoint,
+  isTelemetryOptedOut,
+  sanitizeTelemetryPayload,
+  createAnalytics,
+} from '../src/fleet/analytics.js'
 import { arrange, prepare } from '../src/unfold.js'
 
 const meta = JSON.parse(readFileSync('data/fleet_meta.json', 'utf8'))
@@ -153,10 +171,15 @@ test('stationary benchmark sectors are disjoint and cover both suites cleanly', 
 test('built standalone index.html passes strict sanitization and zero-local-path gate', () => {
   const html = readFileSync('index.html', 'utf8')
   const blocked = new RegExp('\\b' + ['P', 'L', 'E'].join('') + '\\b')
-  const privateOps = /:11530\b|mbp_live|Studio loopback|always-on mechanical lane|t_f14a9829/i
+  const privateOps = /:1153[01]\b|mbp_live|Studio loopback|always-on mechanical lane|t_f14a9829/i
   for (const [label, text] of [
     ['index.html', html],
     ['src/fleet/catalog.js', readFileSync('src/fleet/catalog.js', 'utf8')],
+    ['src/fleet/community.js', readFileSync('src/fleet/community.js', 'utf8')],
+    ['src/fleet/pareto.js', readFileSync('src/fleet/pareto.js', 'utf8')],
+    ['src/fleet/timeline.js', readFileSync('src/fleet/timeline.js', 'utf8')],
+    ['src/fleet/analytics.js', readFileSync('src/fleet/analytics.js', 'utf8')],
+    ['api/telemetry.js', readFileSync('api/telemetry.js', 'utf8')],
     ['src/fleet/panels.js', readFileSync('src/fleet/panels.js', 'utf8')],
     ['src/fleet/graphs.js', readFileSync('src/fleet/graphs.js', 'utf8')],
     ['docs/COMPONENT_MAP.md', readFileSync('docs/COMPONENT_MAP.md', 'utf8')],
@@ -191,11 +214,23 @@ test('LM families and model catalog expose all 11 models with verified public HT
     const m = MODEL_CATALOG.find(x => x.id === id)
     assert.ok(m, `missing model ${id}`)
     assert.ok(m.familyLabel && m.repos?.length > 0, `missing family or repo links for ${id}`)
+  }
+  for (const m of MODEL_CATALOG) {
+    assert.ok(m.repos?.length > 0, `missing repo links for ${m.id}`)
     for (const r of m.repos) {
-      assert.match(r.url, /^https:\/\/(github\.com|huggingface\.co)\//, `invalid repo url ${r.url}`)
+      if (m.closedWeight) {
+        // Closed-weight references may only cite official vendor / benchmark / paper pages
+        assert.match(
+          r.url,
+          /^https:\/\/(www\.)?(openai\.com|anthropic\.com|blog\.google|vals\.ai|arxiv\.org)(\/|$)/,
+          `invalid closed-weight url ${r.url}`,
+        )
+      } else {
+        assert.match(r.url, /^https:\/\/(github\.com|huggingface\.co)\//, `invalid repo url ${r.url}`)
+      }
     }
   }
-  assert.equal(allNetworkModels(meta).length, 12)
+  assert.equal(allNetworkModels(meta).length, 17)
 })
 
 test('Sound Atlas haptics engine enforces preemption, refractory spacing, THUD ordering, and stickySnap', () => {
@@ -384,6 +419,13 @@ test('every architecture model has isolated model-specific experiments and genui
     'qwen-0.5b',
     'qwen3.5-4b',
     'qwen3.8-27b',
+    'muse-glimmer-30b',
+    'realtime1-mini',
+    'jepa-anything',
+    'synergy',
+    'gpt-6.3-astra',
+    'claude-opus-5.5',
+    'gemini-4-neon',
   ]) {
     const spec = catalogById(id)
     checks.push([
@@ -971,7 +1013,7 @@ test('minimal model organizer sorts by time/RAM/params/depth, filters by tech ta
   const byTime = organizeModels(MODEL_CATALOG, { sort: 'time', minResidentGb: minResidentGbForModel })
   assert.equal(byTime[0].id, 'qwen-0.5b')
   assert.equal(byTime[byTime.length - 1].id, 'network')
-  assert.equal(byTime[byTime.length - 2].id, 'inkling')
+  assert.equal(byTime[byTime.length - 2].id, 'synergy')
 
   const byRam = organizeModels(MODEL_CATALOG, { sort: 'ram', minResidentGb: minResidentGbForModel })
   assert.equal(byRam[0].id, 'cua-s1')
@@ -981,11 +1023,14 @@ test('minimal model organizer sorts by time/RAM/params/depth, filters by tech ta
 
   const byParams = organizeModels(MODEL_CATALOG, { sort: 'params' })
   assert.equal(byParams[0].id, 'cua-s1')
-  assert.equal(byParams[byParams.length - 2].id, 'qwen4')
+  assert.equal(byParams.filter(m => m.paramsB != null).at(-1).id, 'realtime1-mini')
+  // Closed-weight refs publish no parameter count, so they sort after every open single-model entry
+  assert.ok(byParams.filter(m => m.closedWeight).every(m => m.paramsB == null))
 
   const byDepth = organizeModels(MODEL_CATALOG, { sort: 'complexity' })
-  assert.equal(byDepth[0].id, 'muse-glimmer-30b')
-  assert.equal(byDepth[1].id, 'inkling')
+  assert.equal(byDepth[0].id, 'realtime1-mini')
+  assert.equal(byDepth[1].id, 'muse-glimmer-30b')
+  assert.equal(byDepth[2].id, 'inkling')
 
   const shortConv = organizeModels(MODEL_CATALOG, { tag: 'shortconv' }).map(m => m.id)
   assert.deepEqual(shortConv, ['voltron', 'inkling'])
@@ -1095,10 +1140,10 @@ test('minimal model organizer sorts by time/RAM/params/depth, filters by tech ta
   assert.equal(tShortConvInk.exact, true)
   assert.equal(tShortConvInk.part, 'mix')
   assert.equal(tShortConvInk.hash, '#inkling/layer/7/mix')
-  // Stamp summary non-network denominator matches 11 real models (never 12 with network)
+  // Stamp summary non-network denominator matches 17 explorable architectures (never 18 with network)
   const nonNetCount = MODEL_CATALOG.filter(m => m.id !== 'network').length
-  assert.equal(nonNetCount, 11)
-  assert.equal(stampSummary({}, nonNetCount).totalModels, 11)
+  assert.equal(nonNetCount, 17)
+  assert.equal(stampSummary({}, nonNetCount).totalModels, 17)
   const tGqaMuse = resolveConceptModelTarget(timelineNodeById('gqa-2023'), 'muse-glimmer-30b', MODEL_CATALOG)
   assert.equal(tGqaMuse.exact, true)
   assert.ok(tGqaMuse.hash.startsWith('#muse-glimmer-30b/layer/'))
@@ -1179,8 +1224,8 @@ test('mobile timeline display space is evenly spaced and round-trips authored po
     prev = d
   }
   // tape gap >= 50px on 1200px
-  // 1680px tape spacing across all 29 milestones stays >= 50px (60px per tick)
-  assert.ok(1680 / (n - 1) >= 50)
+  // 2520px tape spacing across all 43 milestones stays >= 50px (60px per tick)
+  assert.ok(2520 / (n - 1) >= 50)
   const snap = stickyTimelineSnapDisplay(authoredToDisplay(sorted[10].pos), filterTimelineNodes('all'))
   assert.equal(snap.activeNode.id, sorted[10].id)
 })
@@ -1238,4 +1283,221 @@ test('catalog tip text does not repeat model identity or install lines', () => {
     }
   }
   assert.ok(testedProducers >= 8, `Expected >= 8 archSpec producers tested, got ${testedProducers}`)
+})
+
+test('Fish Realtime-1 Mini (@pratikg), JEPA-Anything, Synergy Data Center of Geniuses & closed frontier refs stay honest and NaN-free', () => {
+  const fish = catalogById('realtime1-mini')
+  assert.equal(fish.family, 'voice')
+  assert.equal(fish.paramsB, 36.0)
+  const bt = breakthroughBySlug('fish-realtime1-mini-pratikg')
+  assert.ok(bt && bt.modelId === 'realtime1-mini' && bt.creator === '@pratikg')
+  assert.ok(bt.links.some(l => l.url.includes('2132582191402263000')))
+  assert.ok(bt.links.some(l => l.url.includes('realtime1-mini-thinker-mlx-4bit')))
+  assert.equal(
+    parseRoute('#c/fish-realtime1-mini-pratikg', { meta }).breakthrough,
+    'fish-realtime1-mini-pratikg',
+  )
+
+  const gVoice = makeFamilyModelGraph(fish, null, { breakthrough: 'fish-realtime1-mini-pratikg' })
+  assert.equal(gVoice.fx?.mode, 'voice-duplex')
+
+  // Synergy Wave (Data Center of Geniuses) exposes 6 tiers and real Wave 1 metrics
+  const syn = catalogById('synergy')
+  assert.equal(syn.family, 'fleet')
+  assert.equal(syn.archSpec.layers, 6)
+  assert.equal(parseRoute('#synergy/layer/3', { meta }).model, 'synergy')
+  assert.equal(parseRoute('#synergy/layer/3', { meta }).layer, 3)
+
+  // Closed-weight frontier models never fabricate params or internal matrix shapes
+  for (const id of ['gpt-6.3-astra', 'claude-opus-5.5', 'gemini-4-neon']) {
+    const m = catalogById(id)
+    assert.equal(m.closedWeight, true)
+    assert.equal(m.paramsB, null)
+    const comps = componentsForLayer({ activeModel: id, fleetData: { meta }, weights: null, layerNum: 3 })
+    assert.deepEqual(
+      comps.map(c => c.id),
+      ['mix', 'core', 'collect'],
+    )
+    assert.equal(/NaN|undefined/.test(JSON.stringify(comps)), false, `NaN/undefined in ${id} components`)
+  }
+  // Schematic OPF & Synergy components stay NaN-free
+  for (const id of ['jepa-anything', 'synergy', 'realtime1-mini']) {
+    const comps = componentsForLayer({ activeModel: id, fleetData: { meta }, weights: null, layerNum: 2 })
+    assert.ok(comps.length >= 10)
+    assert.equal(/NaN|undefined/.test(JSON.stringify(comps)), false, `NaN/undefined in ${id} components`)
+  }
+})
+
+test('Kardashev Pareto frontier computes exact same-benchmark skyline across GPQA, LiveCodeBench, AA v5 & IPW + Commons card', () => {
+  const synth = [
+    { id: 'a', x: 1, y: 70 },
+    { id: 'b', x: 2, y: 68 }, // dominated by a
+    { id: 'c', x: 2, y: 80 }, // frontier
+    { id: 'd', x: 2, y: 80 }, // tie with c (also non-dominated)
+    { id: 'e', x: 5, y: 79 }, // dominated by c
+    { id: 'f', x: 8, y: 92 }, // frontier
+  ]
+  const hull = computeParetoFrontier(synth, 'x', 'y').map(i => synth[i].id)
+  assert.deepEqual(hull, ['a', 'c', 'f'])
+
+  assert.deepEqual(
+    PARETO_AXES.map(a => a.id),
+    ['cost', 'joule', 'ram'],
+  )
+  assert.deepEqual(
+    PARETO_BENCHMARKS.map(b => b.id),
+    ['gpqa', 'lcb', 'aa'],
+  )
+  assert.equal(paretoBenchById('lcb').label, 'LiveCodeBench')
+  assert.equal(fmtIpw(61.1, 35), '1.75 pts/W')
+  assert.ok(PARETO_POINTS.some(p => p.id === 'synergy-l3a'))
+  assert.ok(PARETO_POINTS.some(p => p.id === 'realtime1-mini'))
+  assert.ok(PARETO_POINTS.some(p => p.id === 'gpt-6.3-astra' && p.closedWeight))
+
+  for (const benchId of ['gpqa', 'lcb', 'aa']) {
+    for (const axisId of ['cost', 'joule', 'ram']) {
+      const layout = paretoLayout(axisId, benchId)
+      assert.ok(layout.frontierIds.length >= 2, `bench ${benchId} axis ${axisId} frontier`)
+      const html = renderParetoChartHtml({ axisId, benchId, selectedModelId: 'voltron' })
+      assert.ok(html.includes('viewBox="0 0 560 220"'))
+      assert.ok(html.includes('class="pareto-overlay"'))
+      assert.ok(html.includes('data-pareto-model="'))
+      assert.ok(html.includes(`data-pareto-bench-active="${benchId}"`))
+    }
+  }
+  for (const axisId of ['cost', 'joule', 'ram']) {
+    const r = parseRoute(`#pareto/${axisId}`, { meta })
+    assert.equal(r.model, 'network')
+    assert.equal(r.tab, 'fleet')
+    assert.equal(r.paretoAxis, axisId)
+    const ser = serializeRoute(
+      { activeModel: 'network', view: 'model', sheetTab: 'fleet', paretoAxis: axisId, paretoBench: 'gpqa' },
+      { meta },
+    )
+    assert.equal(ser, `#pareto/${axisId}`)
+  }
+  const rBench = parseRoute('#pareto/joule?bench=lcb', { meta })
+  assert.equal(rBench.paretoAxis, 'joule')
+  assert.equal(rBench.paretoBench, 'lcb')
+  assert.equal(rBench.traceBench, undefined)
+  assert.equal(
+    serializeRoute(
+      { activeModel: 'network', view: 'model', sheetTab: 'fleet', paretoAxis: 'joule', paretoBench: 'lcb' },
+      { meta },
+    ),
+    '#pareto/joule?bench=lcb',
+  )
+  // Neural Commons group-experiments card renders inside #network Leaderboard
+  const lbHtml = networkInspector({
+    fleetData: { meta },
+    selectedModelId: 'voltron-1.3',
+    live: { mode: 'off', status: null },
+    tab: 'fleet',
+    paretoAxis: 'joule',
+    paretoBench: 'lcb',
+  })
+  assert.ok(lbHtml.includes('kvnloo/neural-commons'))
+  assert.ok(lbHtml.includes('@poetengineer__'))
+  assert.ok(lbHtml.includes('#concept/poetengineer-culture-2026'))
+})
+
+test('Solar-system scale view builds cached 3D planets, honors #network?scale=solar, and stamps closed frontier refs', () => {
+  const flat = makeSLMNetworkGraph({ meta }, null, 'voltron-1.3', { solarScale: false })
+  const solar1 = makeSLMNetworkGraph({ meta }, null, 'voltron-1.3', { solarScale: true })
+  const solar2 = makeSLMNetworkGraph({ meta }, null, 'gpt-6.3-astra', { solarScale: true })
+  assert.equal(flat.extras?.length || 0, 0)
+  assert.ok(solar1.extras.length > 0, 'solar view should provide 3D planet extras')
+  assert.equal(solar1.solarScale, true)
+  const closedLbls = solar1.labels.filter(l => /CLOSED/i.test(String(l.subtitle || '')))
+  assert.ok(closedLbls.length >= 3, 'closed frontier planets must be explicitly stamped')
+  // Module-level geometry/texture caching avoids leaking WebGL buffers across toggles
+  const m1 = solar1.extras.find(o => o.isMesh && o.geometry?.type === 'SphereGeometry')
+  const m2 = solar2.extras.find(o => o.isMesh && o.geometry?.type === 'SphereGeometry')
+  assert.ok(m1 && m2 && m1.geometry === m2.geometry, 'solar sphere geometry must be cached')
+
+  const r = parseRoute('#network?scale=solar', { meta })
+  assert.equal(r.model, 'network')
+  assert.equal(r.scale, 'solar')
+  assert.equal(
+    serializeRoute(
+      { activeModel: 'network', view: 'model', netScale: 'solar', sheetTab: 'selected' },
+      { meta },
+    ),
+    '#network?scale=solar',
+  )
+})
+
+test('expanded 46-milestone timeline stays strictly monotonic with verified Voice, World/JEPA, IPW, Culture, RSI & Synergy nodes', () => {
+  assert.equal(TIMELINE_NODES.length, 46)
+  for (let i = 1; i < TIMELINE_NODES.length; i++) {
+    assert.ok(
+      TIMELINE_NODES[i].pos > TIMELINE_NODES[i - 1].pos,
+      `non-monotonic pos at ${TIMELINE_NODES[i].id}`,
+    )
+  }
+  for (const id of [
+    'godel-machine-2003',
+    'world-models-2018',
+    'clip-2021',
+    'ijepa-2023',
+    'dreamerv3-2023',
+    'llava-2023',
+    'genie-2024',
+    'moshi-2024',
+    'dgm-alphaevolve-2025',
+    'vjepa2-2025',
+    'ipw-kardashev-2025',
+    'jepa-anything-2026',
+    'rsi-anything-2026',
+    'fish-realtime-2026',
+    'poetengineer-culture-2026',
+    'synergy-wave-2026',
+    'frontier-scale-2026',
+  ]) {
+    const n = timelineNodeById(id)
+    assert.ok(n, `missing timeline milestone ${id}`)
+    assert.match(n.paperUrl, /^https:\/\//)
+    assert.ok(n.concept && n.concept.plateTitle, `missing 3D concept specimen for ${id}`)
+    const g = makeConceptSpecimenGraph(n, null)
+    assert.ok(g.plates.length >= 1)
+  }
+})
+
+test('PostHog analytics proxy client stays strictly offline-safe and honors opt-out / DNT / event allowlist', () => {
+  assert.equal(resolveTelemetryEndpoint({ protocol: 'file:', hostname: '' }), null)
+  assert.equal(resolveTelemetryEndpoint({ protocol: 'http:', hostname: 'localhost' }), null)
+  assert.equal(resolveTelemetryEndpoint({ protocol: 'http:', hostname: '127.0.0.1' }), null)
+  assert.equal(
+    resolveTelemetryEndpoint({ protocol: 'https:', hostname: 'tensor-atlas.vercel.app' }),
+    '/api/telemetry',
+  )
+  assert.equal(
+    resolveTelemetryEndpoint({ protocol: 'https:', hostname: 'kvnloo.github.io' }),
+    'https://tensor-atlas.vercel.app/api/telemetry',
+  )
+  assert.equal(isTelemetryOptedOut({ nav: { doNotTrack: '1' } }), true)
+  assert.equal(isTelemetryOptedOut({ nav: { globalPrivacyControl: true } }), true)
+  assert.equal(sanitizeTelemetryPayload('unknown_evil_event', {}), null)
+  const clean = sanitizeTelemetryPayload(
+    'pareto_view',
+    { axis: 'joule', bad$key: 'x', ok_num: 42 },
+    's_test123456',
+  )
+  assert.deepEqual(clean, {
+    event: 'pareto_view',
+    distinct_id: 's_test123456',
+    properties: { axis: 'joule', ok_num: 42 },
+  })
+  // Offline file:// makes zero network calls
+  let calls = 0
+  const offlineA = createAnalytics({
+    loc: { protocol: 'file:', hostname: '' },
+    nav: {},
+    fetchImpl: () => {
+      calls++
+      return Promise.resolve({ ok: true })
+    },
+  })
+  assert.equal(offlineA.track('model_switch', { to_model: 'voltron' }), false)
+  assert.equal(calls, 0)
 })
