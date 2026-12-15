@@ -222,7 +222,8 @@ export class SceneView {
     const relief = 0.36 * Math.max(p.h, p.d)
     const corners = []
     for (const dx of [-relief, relief])
-      for (const dy of [-0.5, 0.5]) for (const dz of [-0.5, 0.5]) corners.push([p.x + dx, p.y + dy * p.h, p.z + dz * p.d])
+      for (const dy of [-0.5, 0.5])
+        for (const dz of [-0.5, 0.5]) corners.push([p.x + dx, p.y + dy * p.h, p.z + dz * p.d])
     const measure = () => {
       this.updateCamera()
       let x0 = Infinity,
@@ -245,7 +246,10 @@ export class SceneView {
     const band = this.w < 650 ? 34 : 0
     topSafe += band
     const visH = Math.max(120, this.h - topSafe - occ)
-    const fit = Math.min((visH * 0.78) / Math.max(1, one.y1 - one.y0), (this.w * 0.7) / Math.max(1, one.x1 - one.x0))
+    const fit = Math.min(
+      (visH * 0.78) / Math.max(1, one.y1 - one.y0),
+      (this.w * 0.7) / Math.max(1, one.x1 - one.x0),
+    )
     const mag = clamp(fit, 1.45, 4.6)
     // Scale about the screen center, then null the residual offset.
     this.aim.magnification = mag
@@ -335,7 +339,9 @@ export class SceneView {
     const target = this.lensOn && this.planets ? 1 : 0
     const cur = this.lensBlend || 0
     if (cur !== target) {
-      const next = this.reduce ? target : cur + Math.sign(target - cur) * Math.min(Math.abs(target - cur), dt * 1.6)
+      const next = this.reduce
+        ? target
+        : cur + Math.sign(target - cur) * Math.min(Math.abs(target - cur), dt * 1.6)
       this.lensBlend = Math.abs(next - target) < 0.002 ? target : next
       this.dirty = true
     }
@@ -366,8 +372,7 @@ export class SceneView {
       if (!node) {
         node = document.createElement('div')
         node.className = 'planet-label' + (p.open ? '' : ' closed')
-        node.innerHTML =
-          `<b>${p.name}</b><span>${p.tag}</span>` + (p.open ? '' : `<em>${CLOSED_STAMP}</em>`)
+        node.innerHTML = `<b>${p.name}</b><span>${p.tag}</span>` + (p.open ? '' : `<em>${CLOSED_STAMP}</em>`)
         ui.labels.append(node)
         ui.nodes.set(p.id, node)
       }

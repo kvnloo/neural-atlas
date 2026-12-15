@@ -99,7 +99,8 @@ const COPY = {
     body: 'At 32K tokens of context, one kind of layer has to keep a key and value for every past token. Tap the layer that does.',
     win: 'Full attention keeps all 32K tokens, so its KV cache grows with context. Voltron uses only 6 of them, which is why its memory stays small.',
     wrong: {
-      sliding_attention: 'Close. Sliding attention only keeps the last 256 tokens, so its memory stays fixed.',
+      sliding_attention:
+        'Close. Sliding attention only keeps the last 256 tokens, so its memory stays fixed.',
       conv: 'Not this one. A ShortConv layer keeps a 7-tap state, the same size at any length.',
     },
   },
@@ -221,7 +222,13 @@ export function mountPuzzles(scene, root) {
     }
     if (!star.hidden && !scene.motion) {
       const pt = anchor(context)
-      if (pt && pt.x > 8 && pt.x < scene.w - 40 && pt.y > 60 && pt.y < scene.h - (scene.bottomOcc || 0) - 20) {
+      if (
+        pt &&
+        pt.x > 8 &&
+        pt.x < scene.w - 40 &&
+        pt.y > 60 &&
+        pt.y < scene.h - (scene.bottomOcc || 0) - 20
+      ) {
         place(star, pt)
         star.style.visibility = ''
       } else star.style.visibility = 'hidden'
@@ -267,7 +274,10 @@ export function mountPuzzles(scene, root) {
   // --- "how big?" lesson ---
   function openScale() {
     open = { kind: 'scale' }
-    frame('scale', `<p>${COPY.scale.body}</p><div class="row"><button type="button" class="go">${COPY.scale.cta}</button></div>`)
+    frame(
+      'scale',
+      `<p>${COPY.scale.body}</p><div class="row"><button type="button" class="go">${COPY.scale.cta}</button></div>`,
+    )
     card.querySelector('.go').addEventListener('click', () => {
       markSolved('scale')
       close()
@@ -300,7 +310,16 @@ export function mountPuzzles(scene, root) {
     const t = scene.renderer.terrain
     const raw = t.samples.raw
     const goal = flattenGoal(raw, 3)
-    open = { kind: 'flatten', id: scene.terrainId, raw, goal, top: t.samples.top || 1, bits: 8, rot: 0, version: 1 }
+    open = {
+      kind: 'flatten',
+      id: scene.terrainId,
+      raw,
+      goal,
+      top: t.samples.top || 1,
+      bits: 8,
+      rot: 0,
+      version: 1,
+    }
     const body = COPY.flatten.body.replace('{bits}', goal.bits).replace('{target}', fmtPct(goal.target))
     frame(
       'flatten',

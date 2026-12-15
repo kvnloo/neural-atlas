@@ -10,8 +10,14 @@ test('hadamard is orthonormal and self-inverse', () => {
   assert.equal(hadamardBlock(384), 64)
   const y = hadamard(x)
   const back = hadamard(y)
-  let e = 0, nx = 0, ny = 0
-  for (let i = 0; i < x.length; i++) { e += (back[i] - x[i]) ** 2; nx += x[i] ** 2; ny += y[i] ** 2 }
+  let e = 0,
+    nx = 0,
+    ny = 0
+  for (let i = 0; i < x.length; i++) {
+    e += (back[i] - x[i]) ** 2
+    nx += x[i] ** 2
+    ny += y[i] ** 2
+  }
   assert.ok(e < 1e-6)
   assert.ok(Math.abs(nx - ny) / nx < 1e-5)
 })
@@ -36,7 +42,10 @@ test('planets: log radius, ordered, closed giants stamped, layout fits', () => {
     { id: 'a', name: 'A', tag: '1.99B', colA: '#fff', colB: '#000' },
     { id: 'b', name: 'B', tag: '706K', colA: '#fff', colB: '#000' },
   ])
-  assert.deepEqual(list.slice(0, 2).map(p => p.id), ['b', 'a'])
+  assert.deepEqual(
+    list.slice(0, 2).map(p => p.id),
+    ['b', 'a'],
+  )
   assert.equal(list.filter(p => !p.open).length, 3)
   assert.match(CLOSED_STAMP, /^ESTIMATED · CLOSED-WEIGHT REFERENCE$/)
   const box = { x: 14, y: 132, w: 362, h: 500 }

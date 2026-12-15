@@ -335,8 +335,7 @@ const glideSheet = createGlideSheet({
 // real extracted checkpoint crop say so; everything else is labelled synthetic.
 const terrainProvCache = new Map()
 scene.terrainProvenance = id => {
-  const lNum =
-    state.activeModel === 'voltron' ? clamp(state.voltronStage || 3, 1, 24) : state.sel.layer || 1
+  const lNum = state.activeModel === 'voltron' ? clamp(state.voltronStage || 3, 1, 24) : state.sel.layer || 1
   const key = `${state.activeModel}|${lNum}|${id}`
   if (!terrainProvCache.has(key)) {
     let comp = null
@@ -354,7 +353,10 @@ scene.terrainProvenance = id => {
     } catch {
       comp = null
     }
-    terrainProvCache.set(key, comp?.realWeights && comp?.crop ? 'Real BF16 crop' : 'Spectral crop (synthetic)')
+    terrainProvCache.set(
+      key,
+      comp?.realWeights && comp?.crop ? 'Real BF16 crop' : 'Spectral crop (synthetic)',
+    )
   }
   return terrainProvCache.get(key)
 }
