@@ -539,6 +539,23 @@ function liveBlockHtml(live) {
 // =========================================================================
 // 1. Voltron-1.3-mini Bottom Deck (Tabs: Layer | GCP Trace | Try & Live)
 // =========================================================================
+// Voltron-scoped breakthrough metrics (shown under the community list when a Voltron lens is active)
+function voltronBtMetricsHtml(slug) {
+  const bt = slug ? breakthroughBySlug(slug) : null
+  if (!bt || bt.modelId !== 'voltron' || !bt.metrics?.length) return ''
+  const prov = PROVENANCE_META[bt.provenance] || PROVENANCE_META['self-reported']
+  return `<div class="deck-card">
+        <div class="ins-line"><span class="eyebrow">${esc(bt.creator)} · ${esc(bt.title)}</span><span class="note">${esc(prov.label)}</span></div>
+        <p class="trace-beat-body">${esc(bt.harness)}</p>
+        <div class="exp-metric-list">${bt.metrics
+          .map(
+            m =>
+              `<div class="exp-metric"><div class="exp-metric-top"><span>${esc(m.k)}</span><b>${esc(m.v)}</b></div><div class="atlas-ladder-track"><div class="atlas-ladder-fill" style="width:${m.pct}%"></div></div><span class="exp-metric-sub">${esc(m.sub || '')}</span></div>`,
+          )
+          .join('')}</div>
+      </div>`
+}
+
 export function voltronInspector({
   fleetData,
   weights,
@@ -578,7 +595,7 @@ export function voltronInspector({
         <div class="ins-line"><span class="eyebrow">Live local network (:8749)</span><span class="note">${live.mode.toUpperCase()}</span></div>
         ${liveBlockHtml(live)}
       </div>
-      ${communityListCardHtml('voltron', { activeBreakthrough, btTier, stamps })}`
+      ${communityListCardHtml('voltron', { activeBreakthrough, btTier, stamps })}${voltronBtMetricsHtml(activeBreakthrough)}`
   }
 
   if (tab === 'trace') {

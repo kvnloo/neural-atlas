@@ -837,9 +837,14 @@ function mountActiveGraph({ keepLayer = false, preserveView = false } = {}) {
   }
 
   if (state.activeModel === 'voltron') {
+    const btSlug =
+      state.activeBreakthrough && breakthroughBySlug(state.activeBreakthrough)?.modelId === 'voltron'
+        ? state.activeBreakthrough
+        : null
     const g = makeVoltronModelGraph(fleetData, voltronWeights, {
       cartridge: state.cartridge,
       showAudio: state.showAudio,
+      breakthrough: btSlug,
     })
     scene.setGraph(g, {
       detailFactory: l => makeVoltronLayerGraph(fleetData, voltronWeights, l),
@@ -883,7 +888,9 @@ function mountActiveGraph({ keepLayer = false, preserveView = false } = {}) {
             ? '3.20× H200'
             : btSlug === 'inkling-gsq-rco'
               ? '3.50 bpw'
-              : 'pass ×3'
+              : btSlug === 'inkling-nibbling-r3-jax'
+                ? '−24.9% tok'
+                : 'pass ×3'
     scene.labels.token(null, 'prompt', orbOut)
     if (keepLayer && state.view === 'layer') {
       const l = clamp(state.sel.layer || 1, 1, unrolled ? 48 : 24)
@@ -915,7 +922,12 @@ function mountActiveGraph({ keepLayer = false, preserveView = false } = {}) {
       instant,
       preserveView,
     })
-    const orbOut = btSlug === 'muse-glimmer-halo-bf16' ? '2.03× B200' : cat.orbs?.[1]
+    const orbOut =
+      btSlug === 'muse-glimmer-halo-bf16'
+        ? '2.03× B200'
+        : btSlug === 'zaya-1.5-diffusion-vnext'
+          ? 'TiDAR b16'
+          : cat.orbs?.[1]
     if (cat.orbs) scene.labels.token(null, cat.orbs[0], orbOut)
     if (keepLayer && state.view === 'layer') {
       const l = clamp(state.sel.layer || 1, 1, cat.archSpec.layers)
@@ -1405,6 +1417,9 @@ function activateBreakthrough(slug, { toggle = true, openSheet = true, btTier = 
     if (bt.fx?.mode === 'voltron-lora') {
       state.cartridge = bt.fx.cartridge ?? 1
       state.showAudio = !!bt.fx.showAudio
+    } else if (bt.modelId === 'voltron') {
+      state.cartridge = -1
+      state.showAudio = false
     }
     switchModel(bt.modelId, {
       targetView: 'model',
@@ -1418,6 +1433,9 @@ function activateBreakthrough(slug, { toggle = true, openSheet = true, btTier = 
   if (bt.fx?.mode === 'voltron-lora') {
     state.cartridge = bt.fx.cartridge ?? 1
     state.showAudio = !!bt.fx.showAudio
+  } else if (bt.modelId === 'voltron') {
+    state.cartridge = -1
+    state.showAudio = false
   }
   updateTitleChrome()
   mountActiveGraph({ keepLayer: state.view === 'layer', preserveView: true })

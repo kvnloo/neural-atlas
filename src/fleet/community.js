@@ -5,7 +5,7 @@
 //   - Never compare across incompatible task classes (Reasoning vs Embedder vs GUI).
 //   - Every metric names its baseline, eval harness, hardware, and provenance tag.
 
-export const RETRIEVED_DATE = '2026-12-14'
+export const RETRIEVED_DATE = '2026-12-17'
 
 export const SUBMIT_BREAKTHROUGH_URL =
   'https://github.com/kvnloo/neural-atlas/issues/new?title=Community+breakthrough+submission&body=Model+family%3A+%0ACreator+handle+%26+links+(HF%2FX%2FGitHub)%3A+%0AExact+technique+(%E2%89%A49+words)%3A+%0ABenchmark+%26+harness+(with+baseline)%3A+%0ARun+command%3A+'
@@ -757,6 +757,68 @@ export const COMMUNITY_BREAKTHROUGHS = Object.freeze([
       bitNote: 'Dynamic bit allocation across sensitive attention & norm layers',
     },
   },
+  {
+    slug: 'inkling-nibbling-r3-jax',
+    modelId: 'inkling',
+    taskClass: 'reasoning',
+    kind: 'lora',
+    creator: '@baselabs',
+    creatorName: 'Base Labs (Baseten) Nibbling recipe · kvnloo Inkling-2-Mini port',
+    title: 'Nibbling p75 Length-Penalized GRPO + Exact R3 Replay',
+    trick: 'p75 length-penalized GRPO + R3 exact MoE routing replay + peft_attn',
+    deltaPill: '+8.3 pp live math · −24.9% pass tokens · 38,000× smoother grad norm ($5.96)',
+    minGb: null,
+    diskGb: null,
+    primaryMetric: {
+      name: 'Live Held-Out Math (Arm 4A)',
+      value: 33.3,
+      unit: '%',
+      baseline: '25.0% Inkling-2-Mini base, same 12-item live math split (n=12: 3/12 → 4/12)',
+    },
+    metrics: [
+      {
+        k: 'Live Held-Out Math (Arm 4A)',
+        v: '25.0% → 33.3% (+8.3 pp)',
+        sub: 'n=12 live split (3/12 → 4/12) · 0 regressions · KL 0.0078 · 13.37M trainable (51 MiB PEFT) · $5.96 on 4× A100',
+        pct: 33,
+      },
+      {
+        k: 'Pass-Token Compression',
+        v: '−24.9% paired passes',
+        sub: '−16.0% non-saturated (Arm 4A peft_attn) · Arm 4B core_loop_plus −25.1%, finish rate 33% → 50%',
+        pct: 75,
+      },
+      {
+        k: 'R3 Routing Replay Stability',
+        v: 'grad_norm 0.025 vs 949.9',
+        sub: 'Median grad norm ~38,000× smoother than legacy routing · zero-drop tiled EP MoE (_ep_tiled_body) · 3.27× less temp VRAM',
+        pct: 92,
+      },
+      {
+        k: 'TPU ↔ GPU Resume',
+        v: 'Gate-0 KL 5.11e-5',
+        sub: 'TPU v6e-4 ↔ 4× A100 resume · 664.5 tok/s peak on 4× A100',
+        pct: 88,
+      },
+    ],
+    provenance: 'kvnloo-reproduced',
+    harness:
+      'kvnloo port of Base Labs’ Nibbling recipe (built for Inkling-2-Small) to Inkling-2-Mini 26.4B: 6 procedural envs (Causal Structure Lab, Graph Navigation, Exact Math, Parametric CAD, Structured Authoring, Visual Block Counting), debate-audited SWE (1,568/13,698 = 11.4% kept), multi-teacher on-policy distillation (MOPD); 12-item live held-out math split on 4× A100 ($5.96)',
+    retrieved: RETRIEVED_DATE,
+    links: [
+      { label: 'HF', url: 'https://huggingface.co/baselabs/nibbling' },
+      { label: 'Envs', url: 'https://huggingface.co/datasets/baselabs/nibbling-environments' },
+      { label: 'Article', url: 'https://labs.baseten.co/articles/nibbling-open-source-post-training' },
+    ],
+    tryCmd: 'huggingface-cli download baselabs/nibbling',
+    fx: {
+      mode: 'nibbling-r3',
+      label: 'Nibbling p75 GRPO · R3 Routing Replay · peft_attn',
+      badge: '+8.3 pp math · −24.9% tok',
+      bitNote:
+        'peft_attn LoRA (13.37M trainable) while R3 replays rollout-time top-8 MoE routing exactly inside the GRPO update',
+    },
+  },
 
   // ── VOLTRON-1.3-MINI / LIQUID LFM3 ──
   {
@@ -821,6 +883,252 @@ export const COMMUNITY_BREAKTHROUGHS = Object.freeze([
       label: 'LFM3-1.7B Edge Lineage (~1 GB 4-bit)',
       badge: '~1.0 GB MLX · 1.7B',
       bitNote: 'Same ShortConv + Sliding/Full GQA lineage powering Voltron-1.3-mini',
+    },
+  },
+  {
+    slug: 'voltron-1.4-transmute-m85',
+    modelId: 'voltron',
+    taskClass: 'reasoning',
+    kind: 'finetune',
+    creator: '@RoliumGens',
+    creatorName: 'Akahsizrr (Voltron-1.4-mini) · kvnloo forensic diff & 2×2×2 ablation',
+    title: 'Voltron-1.4 Mini + TransmuteLM M8.5 (2×2×2 Ablation)',
+    trick: 'L10–L22 1-ULP polish (49/287 tensors) + 4096×r16 Topos morphisms + 6-view N-gram',
+    deltaPill: '24K+Calm-Close +28.25 items (p=6.2e-25) · v1.3 @24K+CC 80.7% beats v1.4',
+    minGb: null,
+    diskGb: null,
+    primaryMetric: {
+      name: '24K vs 16K Budget (2×2×2)',
+      value: 28.25,
+      unit: 'items',
+      baseline: '16K-token budget, same 1,583-item dev 6-bench (83W/0L, p=6.2e-25)',
+    },
+    metrics: [
+      {
+        k: 'Author 24K + M8.5 (self-reported)',
+        v: '61.7% AIME26 · 47.7% LCB',
+        sub: 'Author card: AIME 2026 80.0% @4 · LCB test6 p@5 61.7% · HumanEval 97.0% · GPQA 63.6% · IFEval 93.8% strict',
+        pct: 62,
+      },
+      {
+        k: 'Forensic Weight Diff (1.4 vs 1.3)',
+        v: '49/287 tensors moved',
+        sub: '238 bit-identical (L0–L9, L11, L23, all conv/sliding/embed/lm_head) · rel L2 5.47e-4 · 59–66% are 1 BF16 ULP · m8_morphisms.npz is 4,096×r16 (README says 2,048×r8)',
+        pct: 17,
+      },
+      {
+        k: 'Budget 24K vs 16K',
+        v: '+28.25 items · KEEP',
+        sub: '83W/0L, p=6.2e-25 on n=1,583 dev · Calm-Close @16K +14..+26 (4/4 KEEP)',
+        pct: 90,
+      },
+      {
+        k: 'Model v1.4 vs v1.3',
+        v: '−15.25 items · DISCARD',
+        sub: 'v1.3 @24K+CC 1,278/1,583 = 80.7% beats v1.4 1,254–1,262 · M8.5 +2.75 INCONCLUSIVE (3× slower)',
+        pct: 81,
+      },
+    ],
+    provenance: 'kvnloo-reproduced',
+    harness:
+      'kvnloo preregistered 16-cell 2×2×2 + Calm-Close ablation on n=1,583 dev 6-bench (A100 Spot, <$3, ledger-verified); live telemetry audit caught zone_router_think16.pt misrouting 560/560 math items to gpqa (s=0.0) and an un-fingerprinted 6-gram hash collision inversion (83.3% occupied)',
+    retrieved: RETRIEVED_DATE,
+    links: [
+      { label: 'HF', url: 'https://huggingface.co/Akahsizrr/voltron-1.4-mini' },
+      { label: 'GGUF', url: 'https://huggingface.co/Akahsizrr/voltron-1.4-mini-GGUF' },
+      { label: 'X', url: 'https://x.com/RoliumGens' },
+    ],
+    tryCmd: 'huggingface-cli download Akahsizrr/voltron-1.4-mini-GGUF',
+    fx: {
+      mode: 'voltron-transmute',
+      label: 'L10–L22 1-ULP Polish · 49/287 Tensors Moved',
+      badge: '+28.25 items @24K · v1.3 80.7%',
+      bitNote:
+        'Only L10 and L12–L22 tensors moved (1-ULP polish); conv, sliding, embed & lm_head stay bit-identical',
+    },
+  },
+  {
+    slug: 'cyber-prime-p2-gated-ple',
+    modelId: 'voltron',
+    taskClass: 'reasoning',
+    kind: 'finetune',
+    creator: '@RoliumGens',
+    creatorName: 'Akahsizrr (Cyber-Prime-1.2, LFM2-2.6B base) · kvnloo P2 gate',
+    title: 'Cyber-Prime-1.2 P2 Learned Context-Gated Per-Layer Embeddings',
+    trick: 'Learned scalar context gate over frozen base (zero router, 300 steps on 1× L4)',
+    deltaPill: '+4.33 pp APTNER · +1.60 pp MCQ-500 · 0.00 pp protected regressions',
+    minGb: null,
+    diskGb: null,
+    primaryMetric: {
+      name: 'APTNER NER',
+      value: 50.72,
+      unit: '%',
+      baseline: '46.39% frozen Cyber-Prime-1.2 base, same APTNER split',
+    },
+    metrics: [
+      {
+        k: 'Macro-7 (val)',
+        v: '68.69% → 69.28% (+0.59 pp)',
+        sub: '95% CI [+0.14, +1.03], p=0.0051 · ungated per-layer embedding −2.34 pp · P2 vs B3-frozen +2.93 pp (p=0.0001) · KL-SFT B2-v2-kl −1.67 pp',
+        pct: 69,
+      },
+      {
+        k: 'APTNER NER',
+        v: '46.39% → 50.72% (+4.33 pp)',
+        sub: 'Learned scalar gate over frozen base · zero router',
+        pct: 51,
+      },
+      {
+        k: 'Held-out MCQ-500',
+        v: '81.80% → 83.40% (+1.60 pp)',
+        sub: 'Held-out cyber multiple-choice set',
+        pct: 83,
+      },
+      {
+        k: 'Off-Domain Tax',
+        v: '0.00 pp protected',
+        sub: 'cynews / cyquiz / secmmlu exact 0.00 pp · http +0.02 pp (FP 75 vs 206) · gate 0.590 on aptner vs 0.264 on http',
+        pct: 100,
+      },
+    ],
+    provenance: 'kvnloo-reproduced',
+    harness:
+      '1× L4, 300 steps, learned scalar context gate over a frozen base, zero router; Cyber-Prime-1.2 is an LFM2-2.6B finetune, drawn on the shared Liquid hybrid schematic',
+    retrieved: RETRIEVED_DATE,
+    links: [
+      { label: 'HF', url: 'https://huggingface.co/Akahsizrr/Cyber-Prime-1.2' },
+      { label: 'X', url: 'https://x.com/RoliumGens' },
+    ],
+    tryCmd: 'huggingface-cli download Akahsizrr/Cyber-Prime-1.2',
+    fx: {
+      mode: 'cyber-gate',
+      label: 'Learned Context Gate over Frozen Base',
+      badge: '+4.33 pp APTNER · 0.00 pp tax',
+      bitNote:
+        'One learned scalar gate blends the per-layer embedding path into a frozen base (0.590 aptner vs 0.264 http)',
+    },
+  },
+  {
+    slug: 'voltron-a1-qat-sidecars',
+    modelId: 'voltron',
+    taskClass: 'edge',
+    kind: 'lora',
+    creator: '@kvnloo',
+    creatorName: 'Kevin Rajan (kvnloo)',
+    title: 'VOLTRON-A1 Q4 STE QAT + Unmerged FP16 Sidecars',
+    trick: 'r=32 LoRA on 24 w2 layers + MLX Q4 g64 STE QAT · unmerged FP16 sidecars (0% merge loss)',
+    deltaPill: '0% → 98.97% Q4 coverage ($1.48) · 0% merge erasure vs 99.9998% naive merge',
+    minGb: null,
+    diskGb: null,
+    primaryMetric: {
+      name: 'Q4 Accepted Coverage',
+      value: 98.97,
+      unit: '%',
+      baseline: '0.00% Q4 without QAT · blind 1,024-world eval · MLX Q4 g64 · Apple M5 Max',
+    },
+    metrics: [
+      {
+        k: 'Blind 1,024-World Coverage',
+        v: '0.00% → 98.97%',
+        sub: '0/1,024 unsafe worlds · Q4 vs BF16 gap −0.34 pp (vs −24.61 pp without QAT) · $1.48',
+        pct: 99,
+      },
+      {
+        k: 'MLX Q4 Decode (M5 Max)',
+        v: '291 tok/s B=1',
+        sub: '25.65 ms p50 · general 96-item sanity (MATH-500/IFEval/HumanEval) 68/96 → 74/96',
+        pct: 80,
+      },
+      {
+        k: 'Unmerged FP16 Sidecars',
+        v: '143/143 bit-exact',
+        sub: 'r=16, ~32 MB · FP32 KL 1.27e-10 · 0% merge erasure vs 99.9998% erased on naive Q4 merge',
+        pct: 100,
+      },
+      {
+        k: 'Octave-Field Wave 3 (sealed)',
+        v: '−44.4% per-layer embed RAM',
+        sub: '1.71 GB → 948 MB (vo_cayley + recon_kl16 + Q2 per-layer embeddings) · Q4 KL −46.3% (UB 0.000156 < 0.001)',
+        pct: 56,
+      },
+    ],
+    provenance: 'kvnloo-reproduced',
+    harness:
+      'Blind 1,024-world eval on MLX Q4 g64 (Apple M5 Max) · r=32 LoRA on 24 w2 layers with STE QAT ($1.48) · 96-item MATH-500/IFEval/HumanEval sanity 68/96 → 74/96',
+    retrieved: RETRIEVED_DATE,
+    links: [
+      { label: 'HF', url: 'https://huggingface.co/Akahsizrr/voltron-1.3-mini' },
+      { label: 'GitHub', url: 'https://github.com/kvnloo/lfm3-mlx' },
+    ],
+    tryCmd: 'git clone https://github.com/kvnloo/lfm3-mlx',
+    fx: {
+      mode: 'voltron-qat',
+      label: 'MLX Q4 g64 STE QAT + Unmerged FP16 Sidecars',
+      badge: '98.97% Q4 coverage · 291 tok/s M5',
+      bitNote:
+        'FP16 r=16 sidecars stay unmerged beside the Q4 g64 backbone, so quantization never erases the adapter',
+    },
+  },
+  {
+    slug: 'voltron-tpu-v6e-ttc-swarm',
+    modelId: 'voltron',
+    taskClass: 'reasoning',
+    kind: 'finetune',
+    creator: '@kvnloo',
+    creatorName: 'Kevin Rajan (kvnloo)',
+    title: 'Voltron-1.3 Exact-BF16 Test-Time Scaling + 216K tok/s TPU Swarm',
+    trick: 'State-preserving Calm-Close + K=64 diverse vote + LCB diff/stress ranker + JAX TPU v6e-4',
+    deltaPill: 'AIME26 80.0% (24/30) · LCB 56.0% (Oracle 65.7%) · 216,014 tok/s v6e-4 ($0.0024/M)',
+    minGb: 3.98,
+    diskGb: 3.98,
+    primaryMetric: {
+      name: 'Sealed AIME 2026',
+      value: 80.0,
+      unit: '%',
+      baseline: '14/30 Voltron-1.3-mini exact BF16 before K=8..64 diverse vote',
+    },
+    metrics: [
+      {
+        k: 'Sealed AIME 2026',
+        v: '14 → 24/30 (80.0%)',
+        sub: 'W10/L0, p=0.00195 · K=8..64 diverse weighted vote · Oracle@64 25/30',
+        pct: 80,
+      },
+      {
+        k: 'Sealed LCB test6',
+        v: '47 → 89/175 (50.9%)',
+        sub: 'W42/L0, p=4.55e-13 · W8 locked 98/175 (56.0%) · Oracle@64 115/175 (65.7%) · public + diff + stress selection',
+        pct: 56,
+      },
+      {
+        k: 'MATH-500',
+        v: '205 → 446/500 vote@16',
+        sub: '420/500 at K=1 via state-preserving </think> closure (W215/L0) · vote@16 W243/L2, p=1.07e-69',
+        pct: 89,
+      },
+      {
+        k: 'Pure-JAX TPU v6e (exact BF16)',
+        v: '216,014 tok/s v6e-4',
+        sub: '95.9% scaling · 56,322 tok/s/chip v6e-1 (418.9M tok/$) · 256/256 greedy parity · KL ≤ 0.000375',
+        pct: 96,
+      },
+    ],
+    provenance: 'kvnloo-reproduced',
+    harness:
+      'Sealed AIME 2026 (30) / LCB test6 (175) / MATH-500 (500) on exact-BF16 Voltron-1.3-mini; pure-JAX Cloud TPU v6e + Bend-2 shared-prefix 30,883 tok/s/chip (B=128@4K) + M5 Max MLX 318 tok/s B=1 / 6,146 B=64',
+    retrieved: RETRIEVED_DATE,
+    links: [
+      { label: 'GitHub', url: 'https://github.com/kvnloo/lfm3-mlx' },
+      { label: 'Atlas', url: 'https://github.com/kvnloo/neural-atlas' },
+      { label: 'HF', url: 'https://huggingface.co/Akahsizrr/voltron-1.3-mini' },
+    ],
+    tryCmd: 'git clone https://github.com/kvnloo/lfm3-mlx',
+    fx: {
+      mode: 'voltron-ttc-swarm',
+      label: 'K=64 Diverse Vote · TPU v6e-4 Swarm',
+      badge: '24/30 AIME26 · 216,014 tok/s v6e-4',
+      bitNote:
+        'Same exact-BF16 weights; accuracy comes from test-time compute (Calm-Close + K=64 vote) sharded over 4 TPU v6e chips',
     },
   },
 
@@ -948,6 +1256,66 @@ export const COMMUNITY_BREAKTHROUGHS = Object.freeze([
       label: 'CCA Latent Space · 760M Active / 8.3B',
       badge: '760M act · 89.1% AIME26',
       bitNote: 'Compressed Convolutional Attention slashes KV cache across 40 layers',
+    },
+  },
+  {
+    slug: 'zaya-1.5-diffusion-vnext',
+    modelId: 'zaya',
+    taskClass: 'reasoning',
+    kind: 'finetune',
+    creator: '@ZyphraAI',
+    creatorName: 'Zyphra (ZAYA1.5-8B-Diffusion) · kvnloo ZAYA-vNext harness',
+    title: 'ZAYA1.5-8B-Diffusion + TiDAR & ZAYA-vNext Harness',
+    trick: '40L CCA + 16E top-1 MoE (1.3B active) · TiDAR b16 · Calm-Close + #-monologue breaker',
+    deltaPill: '79.2% AIME26 · 88.3% finished LCB · +16.8 pp code / +18.3 pp dev AIME (0 weight drift)',
+    minGb: 17.6,
+    diskGb: 19.0,
+    primaryMetric: {
+      name: 'AIME 2026 (avg@4)',
+      value: 79.17,
+      unit: '%',
+      baseline: 'Zyphra/ZAYA1.5-8B-Diffusion BF16 base at a sealed 32K budget (83.3% @4) · A100-40GB',
+    },
+    metrics: [
+      {
+        k: 'Sealed 32K Base (BF16)',
+        v: '79.17% AIME26 · 97.56% HE',
+        sub: 'GPQA-D 66.67% (71.4% finished) · ~17.6 GB BF16 weights · 40 KiB/tok KV · 131K ctx',
+        pct: 79,
+      },
+      {
+        k: 'LiveCodeBench test6',
+        v: '57.71%',
+        sub: '88.3% on finished-only · 302/370 fails are 32K truncations',
+        pct: 58,
+      },
+      {
+        k: 'ZAYA-vNext Harness (0 weights)',
+        v: '+18.33 pp dev AIME · +16.82 pp code',
+        sub: 'dev_aime(60) 65.0% → 83.33% 11W/0L · dev_392_code(107) 50.47% → 67.29% 19W/1L p=4.0e-5 · dev_lcb(120) 76.67% → 80.83% · IFEval(541) 93.16% → 95.75% 14W/0L p=0.00012 · $8.23',
+        pct: 83,
+      },
+      {
+        k: 'TiDAR b16 Throughput',
+        v: '269 tok/s B=1 (1.49× AR)',
+        sub: '181 tok/s AR baseline · 2,097 tok/s at B=32 (3.65–3.95 tok/pass) · dspark_markov r256 · A100-40GB BF16',
+        pct: 70,
+      },
+    ],
+    provenance: 'kvnloo-reproduced',
+    harness:
+      'Base metrics at a sealed 32K budget (A100-40GB BF16); ZAYA-vNext harness deltas measured on dev splits only. Negative result: naive KL-SFT/DPO/D1/D2 regressed −2.2 to −5.0 pp via length drift + un-replayed top-1 MoE routing',
+    retrieved: RETRIEVED_DATE,
+    links: [
+      { label: 'HF', url: 'https://huggingface.co/Zyphra/ZAYA1.5-8B-Diffusion' },
+      { label: 'X', url: 'https://x.com/ZyphraAI' },
+    ],
+    tryCmd: 'huggingface-cli download Zyphra/ZAYA1.5-8B-Diffusion',
+    fx: {
+      mode: 'zaya-tidar',
+      label: 'ZAYA1.5 TiDAR b16 · Calm-Close Harness',
+      badge: '79.2% AIME26 · 269 tok/s TiDAR',
+      bitNote: 'Calm-Close + live #-comment monologue breaker + IFEval numeric guard · zero weight drift',
     },
   },
 
@@ -1195,6 +1563,19 @@ export const LEADERBOARD_ROWS = Object.freeze({
       harness: 'Zyphra harness (8.3B total / 760M active; retrieved 2026-12-14)',
     },
     {
+      id: 'zaya15-diffusion-vnext',
+      modelId: 'zaya',
+      breakthroughSlug: 'zaya-1.5-diffusion-vnext',
+      name: 'ZAYA1.5-8B-Diffusion (1.3B active · BF16)',
+      creator: '@ZyphraAI',
+      ramGb: 17.6,
+      scoreNum: 79.17,
+      scoreLabel: "79.2% AIME'26 avg@4 · 66.7% GPQA-D · ~17.6 GB BF16",
+      provenance: 'kvnloo-reproduced',
+      harness:
+        'Sealed 32K budget on A100-40GB BF16 (8.8B core weights; 19.0 GB checkpoint incl. 0.67B draft heads)',
+    },
+    {
       id: 'voltron-math',
       modelId: 'voltron',
       breakthroughSlug: 'voltron-shared-lora-c2c',
@@ -1205,6 +1586,18 @@ export const LEADERBOARD_ROWS = Object.freeze({
       scoreLabel: '83.4% MATH-500 · 1.50 GB Q4+Q3w2',
       provenance: 'kvnloo-reproduced',
       harness: '10,209-item Spot TPU v6e-4 eval ($2.76; 39.8% raw → 83.4% after closure)',
+    },
+    {
+      id: 'voltron-ttc-aime',
+      modelId: 'voltron',
+      breakthroughSlug: 'voltron-tpu-v6e-ttc-swarm',
+      name: 'Voltron-1.3-mini (Exact BF16 · K=64 Vote)',
+      creator: '@kvnloo',
+      ramGb: 3.98,
+      scoreNum: 80.0,
+      scoreLabel: "80.0% AIME'26 (24/30) · 3.98 GB BF16",
+      provenance: 'kvnloo-reproduced',
+      harness: 'Sealed AIME 2026 (30 items) · K=8..64 diverse weighted vote · exact BF16',
     },
     {
       id: 'qwen35-4b',
