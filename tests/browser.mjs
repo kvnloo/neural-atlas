@@ -11,13 +11,15 @@ const browser = isWebkit
   : await chromium.launch({ args: [fallback ? '--disable-webgl' : '--enable-unsafe-swiftshader'] })
 const errors = [],
   requests = []
-const filename = pathToFileURL('index.html').href
+const filename = pathToFileURL('index.html').href + '#qwen4?snap=half'
 await mkdir('artifacts', { recursive: true })
 const context = await browser.newContext({
   viewport: { width: 1366, height: 768 },
   reducedMotion: 'reduce',
-  offline: true,
+  offline: !isWebkit,
 })
+// WebKit's offline emulation blocks even file: navigation. Deny HTTP(S) instead.
+if (isWebkit) await context.route(/^https?:/, route => route.abort())
 const page = await context.newPage()
 page.setDefaultTimeout(5500)
 page.on('pageerror', err => errors.push(err.message))
@@ -33,6 +35,8 @@ const text = async s => (await find(s).innerText()).trim()
 const action = name => click('[data-action="' + name + '"]:visible')
 const dismiss = () => click('#modal [data-do=close]')
 const popup = async (selector, value) => {
+  if (await find(selector).evaluate(el => el.closest('#player')?.hidden))
+    await click('[data-sheet-tab=trace]')
   await click(selector)
   await click('#popover button[data-val="' + value + '"]')
 }
@@ -59,7 +63,13 @@ async function checkLayout(label) {
       const el = document.querySelector(s)
       if (!el?.clientWidth) continue
       if (el.scrollWidth > el.clientWidth + 2) overflow.push([s, 'width', el.clientWidth, el.scrollWidth])
-      if (s === '#inspector' && el.scrollHeight > el.clientHeight + 3)
+      const scrollParent = el.closest('#sheet-body')
+      const scrollable =
+        scrollParent &&
+        /auto|scroll/.test(getComputedStyle(scrollParent).overflowY) &&
+        getComputedStyle(el).overflowY === 'visible' &&
+        scrollParent.scrollHeight >= el.scrollHeight
+      if (s === '#inspector' && !scrollable && el.scrollHeight > el.clientHeight + 3)
         overflow.push([s, 'height', el.clientHeight, el.scrollHeight])
     }
     return overflow
@@ -78,6 +88,7 @@ try {
   console.log('Renderer', backend)
   if (!isWebkit) assert.equal(backend, fallback ? 'canvas2d' : 'webgl2')
   await checkLayout('initial')
+  await click('[data-sheet-tab=trace]')
   await action('grid')
   const miniGrid = () => find('.wave canvas').evaluate(c => c.toDataURL())
   const gridBefore = await miniGrid()
@@ -114,15 +125,17 @@ try {
   assert.equal(await find('[data-action="format"]').getAttribute('aria-pressed'), 'false')
   await popup('#unit', 'token')
   await action('back')
-  await popup('#speed', '8')
+  await popup('#speed', '16')
   await action('play')
   await page.waitForFunction(() => document.querySelector('.focus-token')?.innerText === 'scattering', null, {
     timeout: 16000,
   })
-  await page.waitForFunction(() => document.querySelector('.play')?.getAttribute('aria-label') !== 'Pause')
+  await page.waitForFunction(
+    () => document.querySelector('.play[data-action=play]')?.getAttribute('aria-label') !== 'Pause',
+  )
   assert.equal(await page.locator('#sentence .gen').count(), 4)
   assert.equal(await text('#announce'), 'The sky is blue because of Rayleigh scattering')
-  assert.equal(await find('.play').getAttribute('aria-label'), 'Replay')
+  assert.equal(await find('.play[data-action=play]').getAttribute('aria-label'), 'Replay')
   await action('format')
   assert.equal(await text('#sentence'), 'The sky is blue because of Rayleigh scattering')
   await action('format')
@@ -241,7 +254,10 @@ try {
   assert.match(await text('#layer-name'), /32 · Sparse/)
   await click('[data-view=model]')
   await action('panel')
-  assert.ok(!(await find('#inspector').isVisible()))
+  await page.locator('#sheet[data-snap=peek]').waitFor()
+  await page.waitForFunction(
+    () => document.querySelector('#inspector').getBoundingClientRect().top >= innerHeight,
+  )
   await action('panel')
   await action('guide')
   await click('[data-tab="2"]')
@@ -270,7 +286,13 @@ try {
   await action('resetView')
   const rect = await find('#network').boundingBox()
   const cx = rect.x + rect.width * 0.5,
-    cy = rect.y + rect.height * 0.5
+    cy = await page.evaluate(() => {
+      const v = document.querySelector('#viewport').getBoundingClientRect()
+      const safe = Math.max(84, document.querySelector('#explorer .stage-top').offsetHeight + 4)
+      return (
+        (v.top + safe + Math.min(v.bottom, document.querySelector('#sheet').getBoundingClientRect().top)) / 2
+      )
+    })
   await page.mouse.move(cx, cy)
   await page.mouse.down()
   await page.mouse.move(cx + 83, cy + 30, { steps: 6 })
@@ -278,6 +300,7 @@ try {
   await action('resetView')
   await page.waitForTimeout(180)
   await page.mouse.click(cx, cy)
+  await find('#layer-title').waitFor()
   assert.ok(await find('#layer-title').isVisible())
   await click('[data-view=model]')
   for (const [width, height] of [

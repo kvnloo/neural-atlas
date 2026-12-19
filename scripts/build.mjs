@@ -76,9 +76,9 @@ export async function bundle() {
         licenses.join('\n\n') +
         '\n</script>',
     )
-  // Fail-closed sanitization gate (strict zero-PLE & zero local filesystem path leakage)
-  if (/\bPLE\b/.test(content))
-    throw new Error('Sanitization gate failed: uppercase PLE token found in bundle')
+  // Preserve upstream lowercase tensor names, but reject restricted catalog identifiers.
+  if (/\b\x50LE\b|[-_]\x70le\b/.test(content))
+    throw new Error('Sanitization gate failed: restricted catalog token in bundle')
   if (/\/Users\/[a-zA-Z0-9._-]+/.test(content))
     throw new Error('Sanitization gate failed: local /Users/ path found in bundle')
   await writeFile('index.html', content)

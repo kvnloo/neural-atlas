@@ -1064,6 +1064,11 @@ details p {
   font-weight: 500;
   text-align: left;
 }
+.switches button span {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .switches small {
   display: block;
   font-size: 12px;

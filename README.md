@@ -2,9 +2,17 @@
 
 Explore [Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) one token at a time. Rotate a Three.js model of all 40 decoder layers, open a layer and trace its matrix operations, then watch a selected word become the next input.
 
-**Open [index.html](index.html) in a current browser.** This single file includes the visualizer, fonts, shaders, four recordings, weight samples and licenses. It runs offline from disk. You can share just that file. The optional Python recorder needs a separate local checkpoint.
+**Open [index.html](index.html) in a current browser.** This single file includes the visualizer, fonts, shaders, four Qwen recordings, two Voltron passes, weight samples and licenses. It runs offline from disk. You can share just that file. The optional Python recorder needs a separate local checkpoint.
 
 ![The token fox passes through a turquoise input, forty blue and violet decoder sheets and a gold output head. The leading prediction is jumps.](docs/preview.png)
+
+## Replay Voltron or connect locally
+
+Open `index.html` offline, select **Voltron-1.3-mini → Try & Live**, and choose **The quick brown fox** or **A neural network is**. Pause, scrub or change speed. Select a layer to inspect its response. Both recordings include prompt positions; the six predictions start at the last prompt token. Timing comes from capture, not the speed of the browser. The four Qwen examples are separate.
+
+For optional live use, run `npm run rt` and open `http://127.0.0.1:4175/`. Click **Offline · :8749** to connect to the local bridge. The bridge reads aggregate router status on port 8749. Streaming requires the configured local model snapshot, MLX environment, lfm3-mlx checkout and memory guard in `scripts/voltron_rt.py`. Set `VOLTRON_PYTHON` to select the interpreter. No model or router is installed by this command. Use public prompts only: the stream uses a loopback query URL. Disconnect with the status button.
+
+After `npm ci` and installing Playwright Chromium, run `node tests/voltron-browser.mjs` for disconnected playback or add `--live` on an admitted host running the bridge.
 
 ## Open a layer in place
 

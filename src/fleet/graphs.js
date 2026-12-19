@@ -282,10 +282,9 @@ export function makeVoltronModelGraph(
   const v = fleetData.meta.voltron
   const N = 24
   const isTransmute = breakthrough === 'voltron-1.4-transmute-m85'
-  const isCyberGate = breakthrough === 'cyber-prime-p2-gated-ple'
   const isA1Qat = breakthrough === 'voltron-a1-qat-sidecars'
   const isTtcSwarm = breakthrough === 'voltron-tpu-v6e-ttc-swarm'
-  const lensOn = isTransmute || isCyberGate || isA1Qat || isTtcSwarm
+  const lensOn = isTransmute || isA1Qat || isTtcSwarm
 
   const start = b.token('token', -11.3, mint, -0.05)
   start.explain = {
@@ -351,11 +350,9 @@ export function makeVoltronModelGraph(
       ? i >= 10 && i <= 22 && i !== 11
         ? '#ff9c59'
         : '#2d3f5a'
-      : isCyberGate
-        ? blend(voltronLayerColor(kind, i), '#1d2a3a', 0.55)
-        : isA1Qat
-          ? blend(voltronLayerColor(kind, i), '#46f5de', 0.35)
-          : voltronLayerColor(kind, i)
+      : isA1Qat
+        ? blend(voltronLayerColor(kind, i), '#46f5de', 0.35)
+        : voltronLayerColor(kind, i)
     const layerParams = st.subs.reduce((s, x) => s + x.params, 0)
     const face = b.plate(
       'layer-' + (i + 1),
@@ -534,38 +531,6 @@ export function makeVoltronModelGraph(
       })
   }
 
-  // Cyber-Prime P2 lens: one learned scalar context gate blending into a frozen base
-  if (isCyberGate) {
-    const gate = b.plate('ctx-gate', 0, 4.3, 0, 1.9, 2.1, '#ffd166', {
-      w: 0.05,
-      cols: 20,
-      rows: 20,
-      opacity: 0.95,
-      t: 0.5,
-      overlay: true,
-      weights: weights?.layerSub(11, 1),
-      explain: {
-        eyebrow: '@RoliumGens · Cyber-Prime-1.2 · kvnloo P2',
-        meta: '300 steps · 1× L4',
-        title: 'Learned Scalar Context Gate (Zero Router)',
-        body: 'A single learned context gate blends the per-layer embedding path into a frozen base (0.590 on aptner vs 0.264 on http). Cyber-Prime-1.2 is an LFM2-2.6B finetune; it is drawn on this shared Liquid hybrid schematic, not on Voltron weights.',
-        stat: 'APTNER 46.39% → 50.72% · 0.00 pp protected tax',
-      },
-    })
-    for (let i = 0; i < N; i += 4) {
-      b.verticalBundle(gate, layers[i], 14, {
-        alpha: 0.3,
-        from: '#ffd166',
-        to: layers[i].color,
-        t0: 0.5,
-        t1: layers[i].t,
-        overlay: true,
-        arcZ: 0.35,
-      })
-    }
-    b.label(gate, 'P2 Context Gate', '+4.33 pp APTNER', 1, { color: '#ffd166', length: 30, x: 0 })
-  }
-
   // VOLTRON-A1 lens: unmerged FP16 sidecars riding above the Q4 g64 backbone
   if (isA1Qat) {
     let anchor = null
@@ -649,34 +614,22 @@ export function makeVoltronModelGraph(
     layers[11],
     isTransmute
       ? 'Voltron-1.4 · 238/287 bit-identical'
-      : isCyberGate
-        ? 'Learned Context Gate'
-        : isA1Qat
-          ? 'Unmerged FP16 Sidecars'
-          : isTtcSwarm
-            ? 'K=64 Diverse Vote'
-            : 'Decoder',
+      : isA1Qat
+        ? 'Unmerged FP16 Sidecars'
+        : isTtcSwarm
+          ? 'K=64 Diverse Vote'
+          : 'Decoder',
     isTransmute
       ? 'v1.3 @24K+CC 80.7% > v1.4'
-      : isCyberGate
-        ? '0.590 aptner · 0.264 http'
-        : isA1Qat
-          ? '143/143 bit-exact · 0% erasure'
-          : isTtcSwarm
-            ? '24/30 AIME26 · Oracle 25'
-            : '× 24',
+      : isA1Qat
+        ? '143/143 bit-exact · 0% erasure'
+        : isTtcSwarm
+          ? '24/30 AIME26 · Oracle 25'
+          : '× 24',
     1,
     {
       length: lensOn ? 56 : 44,
-      color: isTransmute
-        ? '#ff9c59'
-        : isCyberGate
-          ? '#ffd166'
-          : isA1Qat
-            ? '#46f5de'
-            : isTtcSwarm
-              ? gold
-              : '#a999ff',
+      color: isTransmute ? '#ff9c59' : isA1Qat ? '#46f5de' : isTtcSwarm ? gold : '#a999ff',
       id: 'stack',
       x: 0,
     },

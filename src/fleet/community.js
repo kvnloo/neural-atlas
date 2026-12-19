@@ -948,67 +948,6 @@ export const COMMUNITY_BREAKTHROUGHS = Object.freeze([
     },
   },
   {
-    slug: 'cyber-prime-p2-gated-ple',
-    modelId: 'voltron',
-    taskClass: 'reasoning',
-    kind: 'finetune',
-    creator: '@RoliumGens',
-    creatorName: 'Akahsizrr (Cyber-Prime-1.2, LFM2-2.6B base) · kvnloo P2 gate',
-    title: 'Cyber-Prime-1.2 P2 Learned Context-Gated Per-Layer Embeddings',
-    trick: 'Learned scalar context gate over frozen base (zero router, 300 steps on 1× L4)',
-    deltaPill: '+4.33 pp APTNER · +1.60 pp MCQ-500 · 0.00 pp protected regressions',
-    minGb: null,
-    diskGb: null,
-    primaryMetric: {
-      name: 'APTNER NER',
-      value: 50.72,
-      unit: '%',
-      baseline: '46.39% frozen Cyber-Prime-1.2 base, same APTNER split',
-    },
-    metrics: [
-      {
-        k: 'Macro-7 (val)',
-        v: '68.69% → 69.28% (+0.59 pp)',
-        sub: '95% CI [+0.14, +1.03], p=0.0051 · ungated per-layer embedding −2.34 pp · P2 vs B3-frozen +2.93 pp (p=0.0001) · KL-SFT B2-v2-kl −1.67 pp',
-        pct: 69,
-      },
-      {
-        k: 'APTNER NER',
-        v: '46.39% → 50.72% (+4.33 pp)',
-        sub: 'Learned scalar gate over frozen base · zero router',
-        pct: 51,
-      },
-      {
-        k: 'Held-out MCQ-500',
-        v: '81.80% → 83.40% (+1.60 pp)',
-        sub: 'Held-out cyber multiple-choice set',
-        pct: 83,
-      },
-      {
-        k: 'Off-Domain Tax',
-        v: '0.00 pp protected',
-        sub: 'cynews / cyquiz / secmmlu exact 0.00 pp · http +0.02 pp (FP 75 vs 206) · gate 0.590 on aptner vs 0.264 on http',
-        pct: 100,
-      },
-    ],
-    provenance: 'kvnloo-reproduced',
-    harness:
-      '1× L4, 300 steps, learned scalar context gate over a frozen base, zero router; Cyber-Prime-1.2 is an LFM2-2.6B finetune, drawn on the shared Liquid hybrid schematic',
-    retrieved: RETRIEVED_DATE,
-    links: [
-      { label: 'HF', url: 'https://huggingface.co/Akahsizrr/Cyber-Prime-1.2' },
-      { label: 'X', url: 'https://x.com/RoliumGens' },
-    ],
-    tryCmd: 'huggingface-cli download Akahsizrr/Cyber-Prime-1.2',
-    fx: {
-      mode: 'cyber-gate',
-      label: 'Learned Context Gate over Frozen Base',
-      badge: '+4.33 pp APTNER · 0.00 pp tax',
-      bitNote:
-        'One learned scalar gate blends the per-layer embedding path into a frozen base (0.590 aptner vs 0.264 http)',
-    },
-  },
-  {
     slug: 'voltron-a1-qat-sidecars',
     modelId: 'voltron',
     taskClass: 'edge',

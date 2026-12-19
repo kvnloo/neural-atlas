@@ -146,6 +146,39 @@
   color: var(--teal);
   gap: 4px;
 }
+.rt button,
+.rt input,
+.rt summary,
+.atlas-prompt-form button,
+.atlas-prompt-form input {
+  min-height: 44px;
+  min-width: 44px;
+}
+.rt {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.rt input[type='range'] {
+  flex: 1;
+  accent-color: #65dacf;
+  max-width: 60%;
+}
+.rt summary {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  color: #7ee5de;
+}
+.rt [data-replay] {
+  margin-top: 5px;
+  justify-content: start;
+  width: 100%;
+}
+.rt .atlas-prompt-form input {
+  width: 0;
+  flex: 1;
+}
 .atlas-prompt-form {
   display: flex;
   gap: 6px;
