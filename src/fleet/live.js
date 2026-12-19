@@ -11,11 +11,56 @@ export function createLiveBridge(onUpdate) {
     streaming: false,
     frames: [],
     activeFrame: -1,
+    recording: -1,
+    playing: false,
+    speed: 1,
     error: '',
   }
 
   let statusSource = null
   let streamSource = null
+  let timer,
+    connection = 0
+
+  // Playback uses measured compute intervals, not invented arrival timestamps.
+  function advance() {
+    clearTimeout(timer)
+    if (!state.playing) return
+    const next = state.frames[state.activeFrame + 1]
+    if (!next) {
+      state.playing = state.streaming
+      return
+    }
+    timer = setTimeout(() => {
+      state.activeFrame++
+      advance()
+      emit()
+    }, next.ms / state.speed)
+  }
+  function toggle() {
+    if (!state.frames.length) return
+    state.playing = !state.playing
+    if (state.playing && !state.streaming && state.activeFrame === state.frames.length - 1)
+      state.activeFrame = 0
+    advance()
+    emit()
+  }
+  function speed(value) {
+    if (!Number.isFinite(value) || value < 0.1 || value > 1) return
+    state.speed = value
+    advance()
+    emit()
+  }
+  function replay(index, frames) {
+    disconnect()
+    state.recording = index
+    state.speed = 0.1
+    state.frames = frames
+    state.activeFrame = 0
+    state.playing = true
+    advance()
+    emit()
+  }
 
   function emit() {
     onUpdate({ ...state })
@@ -49,7 +94,7 @@ export function createLiveBridge(onUpdate) {
     if (!data.connected) {
       state.mode = 'offline'
       state.error = 'SLM router (:8749) unreachable via local bridge.'
-    } else if (state.mlxAdmitted === false) {
+    } else if (!state.mlxAdmitted || !state.streaming) {
       state.mode = 'telemetry'
       state.error = ''
     } else {
@@ -60,7 +105,8 @@ export function createLiveBridge(onUpdate) {
   }
 
   async function connect() {
-    closeStreams()
+    disconnect()
+    const current = connection
     state.mode = 'connecting'
     state.error = ''
     state.baseUrl = resolveBase()
@@ -70,24 +116,25 @@ export function createLiveBridge(onUpdate) {
       const res = await fetch(`${state.baseUrl}/api/slm/status`, { cache: 'no-store' })
       if (!res.ok) throw new Error(`Bridge returned HTTP ${res.status}`)
       const data = await res.json()
+      if (current !== connection) return
       applyStatus(data)
 
       statusSource = new EventSource(`${state.baseUrl}/api/slm/events`)
       statusSource.onmessage = ev => {
+        if (current !== connection) return
         try {
           applyStatus(JSON.parse(ev.data))
         } catch {}
       }
       statusSource.onerror = () => {
-        if (state.mode !== 'offline') {
-          state.mode = 'offline'
-          state.streaming = false
+        if (current === connection) {
+          disconnect()
           state.error = 'Local bridge disconnected.'
-          closeStreams()
           emit()
         }
       }
     } catch {
+      if (current !== connection) return
       state.mode = 'offline'
       state.telemetry = null
       state.mlxAdmitted = null
@@ -97,6 +144,11 @@ export function createLiveBridge(onUpdate) {
   }
 
   function disconnect() {
+    connection++
+    clearTimeout(timer)
+    state.playing = false
+    state.recording = -1
+    state.speed = 1
     closeStreams()
     state.mode = 'offline'
     state.streaming = false
@@ -117,6 +169,8 @@ export function createLiveBridge(onUpdate) {
     }
     const clean = String(prompt || '').trim()
     if (!clean) return
+    clearTimeout(timer)
+    state.playing = true
     state.streaming = true
     state.frames = []
     state.activeFrame = -1
@@ -124,11 +178,14 @@ export function createLiveBridge(onUpdate) {
     emit()
 
     const url = `${state.baseUrl}/api/voltron/stream?prompt=${encodeURIComponent(clean)}&max_tokens=${encodeURIComponent(String(maxTokens))}`
-    streamSource = new EventSource(url)
+    const source = (streamSource = new EventSource(url))
     streamSource.onmessage = ev => {
+      if (source !== streamSource) return
       try {
         const msg = JSON.parse(ev.data)
         if (msg.error) {
+          clearTimeout(timer)
+          state.playing = false
           state.streaming = false
           state.frames = []
           state.activeFrame = -1
@@ -145,6 +202,7 @@ export function createLiveBridge(onUpdate) {
         }
         if (msg.done) {
           state.streaming = false
+          if (state.activeFrame === state.frames.length - 1) state.playing = false
           streamSource.close()
           streamSource = null
           emit()
@@ -153,11 +211,17 @@ export function createLiveBridge(onUpdate) {
         state.mode = 'live'
         state.mlxAdmitted = true
         state.frames.push(msg)
-        state.activeFrame = state.frames.length - 1
+        if (state.playing && (state.speed === 1 || state.activeFrame < 0)) {
+          clearTimeout(timer)
+          state.activeFrame = state.frames.length - 1
+        } else if (state.playing && state.activeFrame === state.frames.length - 2) advance()
         emit()
       } catch {}
     }
     streamSource.onerror = () => {
+      if (source !== streamSource) return
+      clearTimeout(timer)
+      state.playing = false
       state.streaming = false
       if (streamSource) {
         streamSource.close()
@@ -171,10 +235,12 @@ export function createLiveBridge(onUpdate) {
   }
 
   function selectFrame(idx) {
-    if (idx < 0 || idx >= state.frames.length) return
+    if (!Number.isInteger(idx) || idx < 0 || idx >= state.frames.length) return
+    clearTimeout(timer)
+    state.playing = false
     state.activeFrame = idx
     emit()
   }
 
-  return { state, connect, disconnect, runPrompt, selectFrame }
+  return { state, connect, disconnect, runPrompt, selectFrame, replay, toggle, speed }
 }

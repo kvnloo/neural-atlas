@@ -102,7 +102,9 @@ try {
   assert.equal((await page.locator('#speed span').innerText()).trim(), '0.125×')
   const tStartMain = parseFloat((await page.locator('#now-text').innerText()).trim())
   await page.locator('.play:not(#trace-play)').click()
-  await page.waitForTimeout(550)
+  await page.waitForFunction(t => parseFloat(document.querySelector('#now-text').innerText) > t, tStartMain, {
+    timeout: 4000,
+  })
   const tAfterMain = parseFloat((await page.locator('#now-text').innerText()).trim())
   assert.ok(
     tAfterMain > tStartMain && tAfterMain < tStartMain + 2.0,
@@ -181,7 +183,7 @@ try {
     await page.locator('[data-sheet-tab="layer"]').click()
     await page.waitForTimeout(200)
     await page.locator('[data-atlas-unfold]').click()
-    await page.waitForTimeout(950)
+    await page.locator('#viewport[data-state="layer"]').waitFor({ timeout: 8000 })
     assert.equal(
       await page.locator('#viewport').getAttribute('data-state'),
       'layer',
@@ -255,12 +257,12 @@ try {
   assert.equal(await page.locator('.bt-card.is-active').count(), 1)
   await page.screenshot({ path: `${outDir}/04h-clasher11102-muse-glimmer-1440.png` })
 
-  // Test the 6 verified Dec 14–17 finetune deep links (#c/<slug>) + their 3D lenses & metric cards!
+  // Check the built catalog, not just the visible subset of cards.
+  assert.doesNotMatch(await page.content(), /-gated-\x70le\b|ctx-gate/i)
   for (const [slug, modelName, creator, metric] of [
     ['inkling-nibbling-r3-jax', 'Inkling-2-Mini', '@baselabs', '33.3%'],
     ['zaya-1.5-diffusion-vnext', 'ZAYA1.5-8B-Diffusion', '@ZyphraAI', '79.17%'],
     ['voltron-1.4-transmute-m85', 'Voltron-1.3-mini', '@RoliumGens', '49/287'],
-    ['cyber-prime-p2-gated-ple', 'Voltron-1.3-mini', '@RoliumGens', '50.72%'],
     ['voltron-a1-qat-sidecars', 'Voltron-1.3-mini', '@kvnloo', '98.97%'],
     ['voltron-tpu-v6e-ttc-swarm', 'Voltron-1.3-mini', '@kvnloo', '216,014'],
   ]) {

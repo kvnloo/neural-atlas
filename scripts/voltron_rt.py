@@ -78,7 +78,9 @@ def status():
                     free=sum(m['endpoint_kind'] == 'sr_free' for m in models),
                     abstain=sum(n for k, n in t['by_shadow_status'].items() if k.startswith('abstain_')),
                     mlx_admitted=mlx_ok,
-                    **{k: nodes.get(k, {}).get('ok') for k in ('local', 'mbp_live', 'mbp_shadow')})
+                    local=nodes.get('local', {}).get('ok'),
+                    peer=nodes.get('mbp_live', {}).get('ok'),
+                    backup=nodes.get('mbp_shadow', {}).get('ok'))
         if all(type(v) in (int, float, bool, type(None)) for v in data.values()):
             if not mlx_ok:
                 data['mlx_reason'] = 'llm_gate refused MLX load'
@@ -232,6 +234,9 @@ class Handler(BaseHTTPRequestHandler):
         if url.path in ('/', '/index.html'):
             self.begin('text/html; charset=utf-8')
             return self.wfile.write((ROOT / 'index.html').read_bytes())
+        if url.path in ('/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'):
+            self.begin('image/png' if url.path.endswith('.png') else 'application/manifest+json')
+            return self.wfile.write((ROOT / url.path[1:]).read_bytes())
         if url.path == '/api/slm/status':
             self.begin('application/json')
             return self.wfile.write(encode(status()))

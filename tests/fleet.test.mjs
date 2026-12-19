@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import {
@@ -755,7 +756,7 @@ test('community breakthroughs, creator deep links (#c/...), Pareto Crowns, and F
       {
         id: 'bad1',
         score: 50,
-        title: '/Users/secret/private t_12345678',
+        title: '<private:local-path>/private t_12345678',
         url: 'http://127.0.0.1:11530/internal',
       },
     ],
@@ -765,7 +766,7 @@ test('community breakthroughs, creator deep links (#c/...), Pareto Crowns, and F
   assert.equal(radarOut.newCandidates[0].url, 'https://huggingface.co/kozhash/inkling2-dynamic-loop-router')
   assert.equal(radarOut.newCandidates[0].lane, undefined)
   assert.equal(normalizePublicUrl('http://127.0.0.1:8080/x'), null)
-  assert.equal(cleanPublicTitle('/Users/kvn/secret'), null)
+  assert.equal(cleanPublicTitle('<private:local-path>/secret'), null)
 
   // Edge crown NEVER compares HF download counts against measured tok/s
   assert.equal(crowns1g.edge.id, 'inkling-lamq-all')
@@ -779,12 +780,17 @@ test('community breakthroughs, creator deep links (#c/...), Pareto Crowns, and F
   const cmdAll = commandForBreakthrough(lamq, 'all')
   assert.ok(cmdAll.includes('--memory-preset all'))
 
-  // 6 verified Dec 14–17 finetunes & methods (ZAYA1.5, Voltron-1.4, Nibbling, Cyber-Prime, A1 QAT, TPU TTC)
+  // Public catalog only. Keep the removed identifier out of fixtures too.
+  for (const { slug } of breakthroughsForModel('voltron')) {
+    assert.notEqual(
+      createHash('sha256').update(slug).digest('hex'),
+      '2f85dfdcbd9eb74fe19f0b415bddaef5a8b89f6daba4b00accb8444a38988095',
+    )
+  }
   for (const [slug, modelId, taskClass] of [
     ['inkling-nibbling-r3-jax', 'inkling', 'reasoning'],
     ['zaya-1.5-diffusion-vnext', 'zaya', 'reasoning'],
     ['voltron-1.4-transmute-m85', 'voltron', 'reasoning'],
-    ['cyber-prime-p2-gated-ple', 'voltron', 'reasoning'],
     ['voltron-a1-qat-sidecars', 'voltron', 'edge'],
     ['voltron-tpu-v6e-ttc-swarm', 'voltron', 'reasoning'],
   ]) {
@@ -821,7 +827,6 @@ test('community breakthroughs, creator deep links (#c/...), Pareto Crowns, and F
   assert.equal(gVBase.fitScale, null)
   for (const [slug, prefix, count, stackTitle] of [
     ['voltron-1.4-transmute-m85', 'ulp-', 12, 'Voltron-1.4 · 238/287 bit-identical'],
-    ['cyber-prime-p2-gated-ple', 'ctx-gate', 1, 'Learned Context Gate'],
     ['voltron-a1-qat-sidecars', 'sidecar-', 12, 'Unmerged FP16 Sidecars'],
     ['voltron-tpu-v6e-ttc-swarm', 'tpu-chip-', 4, 'K=64 Diverse Vote'],
   ]) {

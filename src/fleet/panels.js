@@ -514,20 +514,62 @@ function communityListCardHtml(modelId, { activeBreakthrough = null, btTier = '0
     </div>`
 }
 
+import recordings from '../../recordings/voltron.json' with { type: 'json' }
+export { recordings }
+
+function playback(live, layer, kind) {
+  const f = live.frames[live.activeFrame],
+    op = f?.layers[layer - 1]
+  const bars = values =>
+    `<span style="display:flex;align-items:end;height:24px;gap:3px">${values.map(v => `<i title="${v.toFixed(4)}" style="flex:1;background:#65dacf;height:${100 * v}%"></i>`).join('')}</span>`
+  const mode = live.recording >= 0 ? 'Recorded' : 'Live MLX'
+  return `<div class="deck-card rt" data-position="${f?.position ?? ''}">
+ <div class="ins-line"><b class="eyebrow">${f ? mode : 'Offline replay'}</b><span class="note">${f ? `${f.ms.toFixed(1)} ms · ${f.tps.toFixed(1)} tok/s` : 'Two public prompts'}</span></div>
+ ${
+   !f
+     ? '<p class="trace-beat-body">Play a recorded pass through all 24 layers. Select a layer above to inspect it.</p>'
+     : `<div class="trace-beat-title">${esc(
+         live.frames
+           .slice(0, live.activeFrame + 1)
+           .map(x => x.token)
+           .join(''),
+       )} → <span style="color:#efc984">${esc(f.top[0].token)} · ${(100 * f.top[0].probability).toFixed(1)}%</span></div>
+ <div class="ins-line"><button class="inline-button" data-play>${live.playing ? 'Pause' : 'Play'}</button><input aria-label="Token position" type="range" data-seek min="0" max="${live.frames.length - 1}" value="${live.activeFrame}"><span>${live.activeFrame + 1}/${live.frames.length}</span></div>
+ <div class="ins-line"><span>Speed</span><input aria-label="Playback speed" data-rate type="range" min="0.1" step="0.1" max="1" value="${live.speed}"><span>${live.speed}×</span></div>
+ <div class="note" data-operator>Layer ${layer} · ${kind === 'conv' ? 'ShortConv' : kind === 'full_attention' ? 'Full attention' : 'Sliding attention'} · norm ${op.norm.toFixed(4)}<br>${op.taps ? `7 taps · b ${op.b.toFixed(2)} · c ${op.c.toFixed(2)}${bars(op.taps.map(v => v / Math.max(...op.taps, 1e-9)))}` : `16 head gates${bars(op.gates)}`}</div>
+ <details><summary>Top 10 · logits and probability${op.weights ? ' / attention map' : ''}</summary>${
+   op.weights
+     ? `Mean attention across heads${live.frames
+         .slice(0, live.activeFrame + 1)
+         .map(frame => {
+           const rows = frame.layers[layer - 1].weights
+           return `<div style="display:flex;height:6px">${rows[0].map((_, i) => `<i style="width:${100 / (live.activeFrame + 1)}%;background:rgba(101,218,207,${rows.reduce((a, r) => a + r[i], 0) / rows.length})"></i>`).join('')}</div>`
+         })
+         .join('')}`
+     : ''
+ }${f.top.map(t => `<div class="ins-line">${esc(t.token)}<span>${t.logit.toFixed(2)} · ${(t.probability * 100).toFixed(2)}%</span></div>`).join('')}</details>`
+ }
+ ${recordings.map(({ prompt }, i) => `<button class="inline-button" data-replay="${i}">▶ ${esc(prompt)}</button>`).join(' ')}
+ </div>`
+}
 function liveBlockHtml(live) {
-  const bs = live.status
+  const bs = live.telemetry
   if (live.mode === 'offline') {
-    return `<div class="ins-bottom" style="margin-top:8px">${icon('Activity', 14)}<span>Offline with real BF16 checkpoint crops. Run <code>npm run rt</code> and click <b>Offline · :8749</b> above for live local telemetry & MLX activations.</span></div>`
+    return `<p class="trace-beat-body">${esc(live.error || 'Run npm run rt locally, then select Offline · :8749 above. Only aggregate network status is read.')}</p>`
   }
-  return `<dl class="atlas-kv">
+  if (!bs) return '<p>Connecting…</p>'
+  return `${live.error ? `<p role="alert">${esc(live.error)}</p>` : ''}<dl class="atlas-kv">
       <dt>functional-sr :8749</dt><dd>${bs?.connected ? (bs.healthy ? 'OK' : 'Degraded') : 'Unreachable'}</dd>
-      <dt>Voltron Shield MLX</dt><dd>${bs?.loaded ? 'Loaded' : 'Idle'}</dd>
+      <dt>Voltron Shield MLX</dt><dd>${bs.shadow ? 'Shadow · ' : ''}${bs?.loaded ? 'Loaded' : 'Idle'}</dd>
+      <dt>Backup / Free pool</dt><dd>${bs.backup ? 'UP' : 'DOWN'} / ${bs.free ?? '—'}</dd>
+      <dt>Under 80 ms</dt><dd>${bs.under_80ms_rate == null ? '—' : (100 * bs.under_80ms_rate).toFixed(1) + '%'}</dd>
+      <dt>Would resolve / Abstain</dt><dd>${bs.shadow_would_resolve ?? '—'} / ${bs.abstain ?? '—'}</dd>
       <dt>Local SLM / Peer Live</dt><dd>${bs?.local ? 'UP' : 'DOWN'} / ${bs?.peer ? 'UP' : 'DOWN'}</dd>
       <dt>Shield p50 / p99</dt><dd>${bs?.lat_p50_ms != null ? `${bs.lat_p50_ms.toFixed(1)}ms / ${bs.lat_p99_ms.toFixed(1)}ms` : '—'}</dd>
       <dt>MLX stream gate</dt><dd>${bs?.mlx_admitted ? 'Admitted' : esc(bs?.mlx_reason || 'Refused')}</dd>
     </dl>
     ${
-      bs?.mlx_admitted
+      live.mlxAdmitted
         ? `<form class="atlas-prompt-form" id="voltron-rt-form">
             <input type="text" id="voltron-rt-prompt" value="The quick brown fox" maxlength="128" aria-label="Live Voltron prompt" />
             <button type="submit" class="inline-button">${live.streaming ? 'Streaming…' : 'Stream MLX'}</button>
@@ -585,15 +627,14 @@ export function voltronInspector({
   const spec = catalogById('voltron')
 
   if (tab === 'try') {
-    return `<div class="deck-card">
+    return `${playback(live, lNum, kind)}<div class="deck-card rt">
+        <div class="ins-line"><span class="eyebrow">Local network (:8749)</span><span class="note">${live.mode.toUpperCase()}</span></div>
+        ${liveBlockHtml(live)}
+      </div><div class="deck-card">
         <div class="ins-line"><span class="eyebrow">Run Voltron locally</span><span class="deck-prov">1.50 GB Q4+Q3w2</span></div>
         <div class="trace-beat-title">${esc(spec.headline)}</div>
         <p class="trace-beat-body">${esc(spec.whySpecial)}</p>
         <div style="margin-top:10px">${repoButtonsHtml(spec.repos, spec.tryCmd)}</div>
-      </div>
-      <div class="deck-card">
-        <div class="ins-line"><span class="eyebrow">Live local network (:8749)</span><span class="note">${live.mode.toUpperCase()}</span></div>
-        ${liveBlockHtml(live)}
       </div>
       ${communityListCardHtml('voltron', { activeBreakthrough, btTier, stamps })}${voltronBtMetricsHtml(activeBreakthrough)}`
   }
@@ -670,7 +711,7 @@ export function voltronInspector({
     detailSub = `lm_head.weight [128,000 × 2,048] · RMS ${v.headStats.rms}`
   } else if (liveLayer?.sample) {
     waveArr = Float32Array.from(liveLayer.sample)
-    detailSub = `Live MLX norm ${Number(liveLayer.norm || 0).toFixed(2)} · "${esc(liveFrame.token)}"`
+    detailSub = `${live.recording >= 0 ? 'Recorded' : 'Live'} MLX norm ${Number(liveLayer.norm || 0).toFixed(2)} · "${esc(liveFrame.token)}"`
   }
 
   const whatItDoes = isConv
@@ -876,7 +917,7 @@ export function voltronInspector({
     <div class="deck-card">
       <div class="ins-line"><span class="eyebrow">Weight Profile & Shared LoRA</span><span class="note">1.50 GB base</span></div>
       <div class="vector-preview" style="margin-top:6px">
-        <span class="ins-line"><span class="ins-title">${liveLayer ? 'Live MLX activation' : 'Real BF16 crop'}</span><span class="mini-link">2,048 dims</span></span>
+        <span class="ins-line"><span class="ins-title">${liveLayer ? (live.recording >= 0 ? 'Recorded' : 'Live') + ' MLX activation' : 'Real BF16 crop'}</span><span class="mini-link">2,048 dims</span></span>
         <span class="wave" style="height:54px;margin-top:6px">${wave(waveArr, 92)}</span>
       </div>
       <span class="note" style="display:block;margin-top:4px">${detailSub}</span>

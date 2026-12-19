@@ -405,19 +405,71 @@ function handleShareAction(kind) {
   }
 }
 
+import { recordings } from './fleet/panels.js'
+const originalPlates = new WeakMap()
+let lastRequests,
+  promptDraft = recordings[0].prompt
 const bridge = createLiveBridge(bs => {
   updateLiveChip(bs)
-  if (state.activeModel === 'voltron' && bs.activeFrame >= 0 && bs.frames[bs.activeFrame]) {
-    applyLiveFrameToVoltron(bs.frames[bs.activeFrame])
+  const total = bs.telemetry?.total_requests
+  if (
+    total > lastRequests &&
+    state.activeModel === 'voltron' &&
+    !matchMedia('(prefers-reduced-motion: reduce)').matches
+  )
+    $('#network').animate([{ filter: 'brightness(0.97) saturate(1.6)' }, { filter: 'brightness(0.97)' }], 420)
+  lastRequests = total
+  if (
+    state.view === 'scale' ||
+    state.view === 'concept' ||
+    !['voltron', 'network'].includes(state.activeModel)
+  )
+    return
+  applyLiveFrameToVoltron(bs.frames[bs.activeFrame])
+  const body = $('#sheet-body'),
+    scroll = body.scrollTop,
+    focused = document.activeElement
+  const details = inspector.querySelector('.rt details')?.open
+  if (focused.id === 'voltron-rt-prompt' && bs.mlxAdmitted) return
+  renderCustomInspector()
+  if (details && $('.rt details')) $('.rt details').open = true
+  body.scrollTop = scroll
+  for (const key of ['seek', 'rate', 'play'])
+    if (focused.hasAttribute('data-' + key)) $('[data-' + key + ']')?.focus({ preventScroll: true })
+})
+inspector.addEventListener('click', e => {
+  const button = e.target.closest('button')
+  if (!button) return
+  if (button.hasAttribute('data-play')) bridge.toggle()
+  if (button.hasAttribute('data-replay')) {
+    const index = Number(button.dataset.replay)
+    bridge.replay(index, recordings[index].frames)
+    $('#sheet-body').scrollTop = 0
   }
-  if (state.activeModel !== 'qwen4' && state.view !== 'scale') renderCustomInspector()
+})
+inspector.addEventListener('change', e => {
+  if (e.target.matches('[data-seek]')) bridge.selectFrame(+e.target.value)
+  if (e.target.matches('[data-rate]')) bridge.speed(+e.target.value)
 })
 
 function applyLiveFrameToVoltron(lf) {
   if (!scene.model?.hasCustomWeights || state.activeModel !== 'voltron') return
+  if (!lf) {
+    const changed = scene.model.plates.filter(p => originalPlates.has(p))
+    if (!changed.length) return
+    for (const p of changed) {
+      p.weights = originalPlates.get(p)
+      originalPlates.delete(p)
+    }
+    scene.refreshWeights()
+    const ctx = activeTraceContext(fleetData, state.traceFrontier, state.traceSampleIndex)
+    scene.labels.token(null, ...ctx.orbs)
+    return
+  }
   if (lf.layers) {
     for (const p of scene.model.plates) {
       if (p.layer && lf.layers[p.layer - 1]?.sample) {
+        if (!originalPlates.has(p)) originalPlates.set(p, p.weights)
         p.weights = Float32Array.from(lf.layers[p.layer - 1].sample)
       }
     }
@@ -436,7 +488,7 @@ function updateLiveChip(bs) {
   else if (bs.mode === 'connecting') txt.textContent = 'Connecting…'
   else if (bs.mode === 'live') txt.textContent = 'Live · Voltron RT'
   else if (bs.mode === 'telemetry') {
-    txt.textContent = bs.status?.mlx_admitted ? 'Telemetry · MLX ready' : 'Telemetry · MLX shed'
+    txt.textContent = bs.mlxAdmitted ? 'Telemetry · MLX ready' : 'Telemetry · MLX shed'
   }
 }
 
@@ -855,6 +907,7 @@ function mountActiveGraph({ keepLayer = false, preserveView = false } = {}) {
     const lf = bridge.state.activeFrame >= 0 ? bridge.state.frames[bridge.state.activeFrame] : null
     const ctx = activeTraceContext(fleetData, state.traceFrontier, state.traceSampleIndex)
     scene.labels.token(null, lf?.token || ctx.orbs[0], lf?.top?.[0]?.token || ctx.orbs[1])
+    if (lf) applyLiveFrameToVoltron(lf)
     if (keepLayer && state.view === 'layer') {
       const l = clamp(state.voltronStage || 3, 1, 24)
       scene.set('layer', pass, l, false, false, trace())
@@ -1161,10 +1214,19 @@ function renderCustomInspector() {
 function bindInspectorEvents() {
   const form = inspector.querySelector('#voltron-rt-form')
   if (form) {
+    const input = form.querySelector('input')
+    input.value = promptDraft
+    input.oninput = () => {
+      promptDraft = input.value
+    }
     form.addEventListener('submit', e => {
       e.preventDefault()
       const val = inspector.querySelector('#voltron-rt-prompt')?.value?.trim()
-      if (val) bridge.streamPrompt(val, 12)
+      if (val) {
+        input.blur()
+        bridge.runPrompt(val, 12)
+        $('#sheet-body').scrollTop = 0
+      }
     })
   }
   const heat = inspector.querySelector('#comp-heat')
@@ -1326,7 +1388,8 @@ function selectLayer(layerNum, { unfold = false, openSheet = true, flyFrom3D = f
 
   state.sheetTab = 'layer'
   scene.current = n
-  scene.layer = n
+  // Qwen Scene.set compares its previous layer to detect a neighboring-sheet transfer.
+  if (state.activeModel !== 'qwen4') scene.layer = n
 
   if (unfold && canUnfoldModel(state.activeModel)) {
     if (hasMountedOnce && !suppressHashSync) completeHint('unfold', { celebrate: false })
