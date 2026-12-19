@@ -2080,10 +2080,21 @@ function syncSoundToggle(on = getSoundFeel()) {
 onSoundChange(syncSoundToggle)
 syncSoundToggle()
 document.addEventListener('fullscreenchange', fullscreenState)
+// iPadOS Safari (also when it reports a desktop "MacIntel" UA) dismisses the real
+// Fullscreen API on any downward swipe, which also hits menus and the bottom sheet.
+// No web API disables that system gesture, so touch WebKit uses the CSS focus-mode.
+const isTouchWebKit = () =>
+  /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+// Home Screen web app: already chrome-less with no swipe exit, so the button is a no-op.
+const isInstalledApp = () =>
+  navigator.standalone === true || !!window.matchMedia?.('(display-mode: standalone)').matches
 async function fullscreen() {
+  if (isInstalledApp()) return
   try {
     if (document.fullscreenElement) await document.exitFullscreen()
     else if (document.body.classList.contains('focus-mode')) document.body.classList.remove('focus-mode')
+    else if (isTouchWebKit()) document.body.classList.add('focus-mode')
     else await document.documentElement.requestFullscreen()
   } catch {
     document.body.classList.toggle('focus-mode')
@@ -3367,7 +3378,9 @@ bindMagneticScrub($('#trace-scrub'), val => {
 })
 
 document.addEventListener('keydown', e => {
-  if (dialog.isOpen() || !$('#popover').hidden || e.metaKey || e.altKey || e.ctrlKey) return
+  // defaultPrevented: a menu already consumed this Esc (closing it must not also leave full screen)
+  if (dialog.isOpen() || !$('#popover').hidden || e.defaultPrevented || e.metaKey || e.altKey || e.ctrlKey)
+    return
   if (e.target.matches('select,textarea,input:not(#scrub),[contenteditable]')) return
   if (state.timelineOpen) {
     const k = e.key.toLowerCase()

@@ -267,6 +267,11 @@
     max-width: 106px;
   }
 }
+@media (display-mode: standalone) {
+  [data-action='fullscreen'] {
+    display: none;
+  }
+}
 body.focus-mode #app:not(.scale-view) {
   --header: 0px;
   --gap: 8px;
