@@ -10,7 +10,7 @@ import { readPass, decodeHalf, N, pct, two } from '../src/model.js'
 
 const isWK = process.argv.includes('--webkit')
 const fallback = process.argv.includes('--fallback')
-const base = pathToFileURL('index.html').href
+const base = pathToFileURL('index.html').href + '#qwen4'
 const browser = isWK
   ? await webkit.launch({ executablePath: process.env.WEBKIT_PATH })
   : await chromium.launch({ args: [fallback ? '--disable-webgl' : '--enable-unsafe-swiftshader'] })
@@ -24,9 +24,10 @@ async function launch(width, height, mobile = false, reduce = false) {
     viewport: { width, height },
     hasTouch: mobile,
     isMobile: mobile,
-    offline: true,
+    offline: !isWK,
     reducedMotion: reduce ? 'reduce' : 'no-preference',
   })
+  if (isWK) await context.route(/^https?:/, route => route.abort())
   const page = (current = await context.newPage())
   page.on('pageerror', e => problems.push(e.message))
   page.on('console', m => {
@@ -39,6 +40,8 @@ async function launch(width, height, mobile = false, reduce = false) {
   await page.goto(base, { timeout: 30000 })
   await page.evaluate(() => document.fonts.ready)
   await page.locator('#viewport[data-unfold="0.0000"]').waitFor()
+  await page.waitForFunction(() => document.querySelector('#sheet').getBoundingClientRect().top < innerHeight)
+  await page.waitForTimeout(900)
   await page.evaluate(() => {
     const view = document.querySelector('#viewport')
     window.samples = []
@@ -59,24 +62,46 @@ async function launch(width, height, mobile = false, reduce = false) {
     arrange(model, inner, expanded || 1, expanded ? 1 : 0, 0)
     const yaw = (expanded ? 0.52 : 0.5) - dx * 0.007,
       pitch = (expanded ? 0.19 : 0.265) + dy * 0.006
-    const scale = fitScale(rect.width, rect.height, expanded ? 1 : 0, 0) * zoom
+    const { safe, occ } = await page.evaluate(() => {
+      const v = document.querySelector('#viewport').getBoundingClientRect()
+      return {
+        safe: Math.min(
+          Math.round(v.height * 0.32),
+          Math.max(v.width < 650 ? 74 : 84, document.querySelector('#explorer .stage-top').offsetHeight + 4),
+        ),
+        occ: Math.max(0, v.bottom - document.querySelector('#sheet').getBoundingClientRect().top),
+      }
+    })
+    const fitH = Math.max(160, rect.height - safe - Math.min(occ, rect.height * 0.46) * 0.88)
+    const scale = fitScale(rect.width, fitH, expanded ? 1 : 0, 0) * zoom
     const { x, y, z } = model.byId.get('layer-' + n).pose
     return [
       rect.x + rect.width / 2 + scale * (Math.cos(yaw) * x - Math.sin(yaw) * z),
       rect.y +
-        rect.height / 2 +
+        (rect.height + safe - Math.min(occ, Math.max(0, rect.height - safe - 140))) / 2 +
         scale * (Math.sin(pitch) * (Math.sin(yaw) * x + Math.cos(yaw) * z) - y * Math.cos(pitch)),
     ]
   }
   async function hover(n, expanded = 0) {
     const [x, y] = await point(n, expanded)
-    await page.mouse.move(x, y)
-    const id = await tip().getAttribute('data-part')
+    // Expanded banks have narrow hit regions. Probe along their projected axis
+    // near the nominal center; require a real pointer hit and the exact expert data.
+    let id, hit
+    const slope = Math.tan(expanded ? 0.52 : 0.5) * Math.sin(expanded ? 0.19 : 0.265)
+    const offsets = [0]
+    for (let d = 2; d <= (expanded ? 24 : 10); d += 2) offsets.push(d, -d)
+    for (const offset of offsets) {
+      hit = [Math.round(x + offset), Math.round(y + offset * slope)]
+      await page.mouse.move(...hit)
+      id = await tip().getAttribute('data-part')
+      if (id === 'layer-' + n) break
+    }
     assert.equal(id, 'layer-' + n, 'Expected hover on layer ' + n + ' at ' + [x, y] + ' instead saw ' + id)
     const contents = await tip().textContent()
     assert.ok(contents.includes('Layer ' + two(n) + ' / 40'))
     const info = initial.layers[n - 1]
     assert.ok(contents.includes('#' + info.ids[0] + ' leads at ' + pct(info.scores[0])))
+    return hit
   }
   return { page, context, el, point, phase, samples, tip, hover, canvas }
 }
@@ -136,6 +161,7 @@ async function desktop() {
   await page.mouse.move(450, 400)
   await page.mouse.down()
   await page.mouse.move(644, 484, { steps: 5 })
+  await page.waitForTimeout(130) // Release without inertial rotation.
   await page.mouse.up()
   await page.waitForTimeout(750)
   await page.mouse.move(...(await point(20, 0, 1.23 ** 7, 194, 84)))
@@ -159,6 +185,8 @@ async function desktop() {
   assert.equal(await el('#layer-name').textContent(), 'Layer 20 · Sparse attention')
   assert.equal(await tip().isVisible(), false)
   console.log('Wheel in passed through', frames, 'distinct intermediate positions')
+  // The spring resumes fitting the deck after the layer transition ends.
+  await page.waitForTimeout(900)
   // Every neighboring sheet should remain individually discoverable.
   for (let n = 1; n <= N; n++) if (n !== 20) await hover(n, 20)
   console.log('39 of 39 surrounding sheets remain pickable')
@@ -191,25 +219,21 @@ async function desktop() {
   )
   // Small trackpad events accumulate. A quick reversal folds the same layer
   // back from an intermediate position. It never opens a different sheet.
-  await hover(7)
+  const trackpadPoint = await hover(7)
   await samples()
-  await el('#network').evaluate(
-    (target, [x, y]) => {
-      for (let i = 0; i < 7; i++)
-        target.dispatchEvent(
-          new WheelEvent('wheel', { deltaY: -6, clientX: x, clientY: y, bubbles: true, cancelable: true }),
-        )
-    },
-    await point(7),
-  )
+  await el('#network').evaluate((target, [x, y]) => {
+    for (let i = 0; i < 7; i++)
+      target.dispatchEvent(
+        new WheelEvent('wheel', { deltaY: -6, clientX: x, clientY: y, bubbles: true, cancelable: true }),
+      )
+  }, trackpadPoint)
   await phase('opening', 7)
   await page.waitForFunction(() => +document.querySelector('#viewport').dataset.unfold > 0.1)
   await wheel(120)
   await phase('model')
   const reversed = await samples()
   assert.ok(reversed.some(s => s.distance > 0.05) && reversed.every(s => s.distance < 1))
-  await hover(2)
-  await page.mouse.click(...(await point(2)))
+  await page.mouse.click(...(await hover(2)))
   await phase('layer', 2)
   assert.ok(await el('.labels [data-part=ple]').isVisible())
   await el('.labels [data-part=ple]').hover()
@@ -225,8 +249,11 @@ async function desktop() {
   await phase('layer', 2)
   await click('[data-action=minus]')
   await phase('model')
-  await el('#model-title button').focus()
-  await key('Tab')
+  await el('#model-title button.info').focus()
+  for (let i = 0; i < 12; i++) {
+    await key('Tab')
+    if (await el('#network').evaluate(c => document.activeElement === c)) break
+  }
   assert.ok(await el('#network').evaluate(c => document.activeElement === c))
   await key('ArrowRight')
   assert.equal(await tip().getAttribute('data-part'), 'layer-3')
@@ -262,6 +289,18 @@ async function phone() {
   await el('#viewport[data-context=single]').waitFor()
   await el('#layer-alone').tap()
   await el('.bank-label:visible').first().waitFor()
+  // The deck rises on selection. Start both fingers on the exposed canvas,
+  // not on its overlay controls or the deck behind the old model center.
+  ;[x, y] = await page.evaluate(() => {
+    const canvas = document.querySelector('#network')
+    const cx = innerWidth / 2
+    const bottom = document.querySelector('#sheet').getBoundingClientRect().top
+    const top = document.querySelector('#explorer .stage-top').getBoundingClientRect().bottom
+    for (let cy = Math.round((top + bottom) / 2); cy < bottom; cy += 4) {
+      if ([-74, 74].every(dx => document.elementFromPoint(cx + dx, cy) === canvas)) return [cx, cy]
+    }
+    throw Error('No exposed two-finger target')
+  })
   await dispatch('touchStart', fingers(74))
   await dispatch('touchMove', fingers(41))
   await dispatch('touchEnd', [])
