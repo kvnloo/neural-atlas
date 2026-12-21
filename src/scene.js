@@ -1,11 +1,13 @@
 import { OrthographicCamera, Vector3 } from 'three'
-import { Renderer } from './gl.js'
+import { Renderer, terrainGeom, terrainToWorld } from './gl.js'
 import { CanvasRenderer } from './canvas.js'
 import { makeNetwork } from './network.js'
 import { arrange, detailSize, ease, fitScale, mix, pickSheet, prepare } from './unfold.js'
 import { Labels, HoverLabel } from './spatial-labels.js'
 import { clamp, N } from './model.js'
+import { CLOSED_STAMP, layoutPlanets, planetList } from './fleet/planets.js'
 import { haptic, pressRing, ARM_DELAY_MS, HOLD_MS, TOUCH_SLOP_PX, FORCE_DELTA } from './fleet/haptics.js'
+import { terrainReadHtml } from './fleet/terrain-read.js'
 
 const home = { yaw: 0.5, pitch: 0.265, magnification: 1, x: 0, y: 0 }
 const layerHome = { ...home, pitch: 0.19, yaw: 0.52 }
@@ -131,6 +133,7 @@ export class SceneView {
     this.spotlightStrong = false
     this.focusAfterMotion = null
     this.clearHover()
+    this.setPlanetSource(modelGraph.planetSource || null)
     this.model = prepare(modelGraph)
     this.homePose = homePose ? { ...home, ...homePose } : { ...home }
     this.renderer.load(this.model)
@@ -164,8 +167,16 @@ export class SceneView {
     this.vel.yaw = this.vel.pitch = this.vel.x = this.vel.y = 0
     if (faceOn) {
       // Exact closed-form orthographic framing onto an expanded Level-3 component plate!
-      const targetYaw = 0.28
-      const targetPitch = 0.12
+      // Detail plates extrude into Bars & Sinks at this depth: a 3/4 view shows
+      // the sheet face and the signed relief along its normal at once.
+      const relief = !!this.detail?.byId?.get(id)?.rows
+      // Portrait turns the long tensor axis into depth so the terrain fills
+      // the tall stage instead of a thin strip across it.
+      const portrait = this.w < this.h * 0.8
+      const targetYaw = relief ? (portrait ? 0.84 + Math.PI / 2 : 0.84) : 0.28
+      // Low 3/4 over the landed zero-plane: high enough to read the grid,
+      // low enough that bars read as a skyline and sinks hang visibly below.
+      const targetPitch = relief ? (portrait ? 0.3 : 0.3) : 0.12
       const targetMag = clamp(zoom ?? 1.66, 1.15, 2.5)
       const topSafe = this.topSafe || (this.w < 650 ? 96 : 90)
       const fitH = Math.max(160, this.h - topSafe - this.insetFit * 0.88)
@@ -188,6 +199,7 @@ export class SceneView {
       this.aim.magnification = targetMag
       this.aim.x = clamp(-sxWorld * targetScale, -this.w * 0.92, this.w * 0.92)
       this.aim.y = clamp(syWorld * targetScale, -this.h * 0.72, this.h * 0.72)
+      if (relief) this.frameRelief(p, topSafe)
       if (this.reduce) Object.assign(this.view, this.aim)
       this.cameraDirty = this.dirty = true
       return
@@ -205,12 +217,402 @@ export class SceneView {
     if (zoom != null) this.aim.magnification = clamp(Math.max(this.aim.magnification, zoom), 0.7, 2.2)
     this.cameraDirty = this.dirty = true
   }
+  // Solve the deep-zoom framing numerically from the real camera: size the
+  // plate plus its full relief to ~60% of the visible stage, then center it.
+  // The occlusion offset in updateCamera() keeps this centered as the sheet moves.
+  frameRelief(p, topSafe) {
+    const saved = { ...this.view }
+    const savedInset = this.insetFit
+    this.insetFit = Math.min(this.bottomOcc, (this.h || 900) * 0.46)
+    this.reliefPending = { id: this.selectedId, topSafe }
+    // Frame the landed (horizontal) terrain: zero-plane footprint plus the
+    // tallest bar and deepest sink it can reach at full blend.
+    const g = terrainGeom(p, 1, this.terrainDepth(), this.terrainLift())
+    const corners = []
+    for (const lx of [-g.height, g.height])
+      for (const ly of [-0.5, 0.5])
+        for (const lz of [-0.5, 0.5]) {
+          const w = terrainToWorld(g, lx, ly * g.rowSpan, lz * g.colSpan)
+          corners.push([w.x, w.y, w.z])
+        }
+    const measure = () => {
+      this.updateCamera()
+      let x0 = Infinity,
+        x1 = -Infinity,
+        y0 = Infinity,
+        y1 = -Infinity
+      for (const c of corners) {
+        const s = this.screen(...c)
+        x0 = Math.min(x0, s.x)
+        x1 = Math.max(x1, s.x)
+        y0 = Math.min(y0, s.y)
+        y1 = Math.max(y1, s.y)
+      }
+      return { x0, x1, y0, y1, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 }
+    }
+    Object.assign(this.view, this.aim, { magnification: 1 })
+    const one = measure()
+    const occ = clamp(this.bottomOcc, 0, Math.max(0, this.h - topSafe - 140))
+    // Reserve the provenance chip's band so it never sits on the relief.
+    const band = this.w < 650 ? 34 : 0
+    topSafe += band
+    const visH = Math.max(120, this.h - topSafe - occ)
+    const fit = Math.min(
+      (visH * 0.9) / Math.max(1, one.y1 - one.y0),
+      (this.w * (this.w < 650 ? 0.96 : 0.62)) / Math.max(1, one.x1 - one.x0),
+    )
+    // Stay under the wheel ceiling (4.8) so the first scroll never snaps.
+    const mag = clamp(fit, 1.45, 4.6)
+    // Scale about the screen center, then null the residual offset.
+    this.aim.magnification = mag
+    this.aim.x *= mag
+    this.aim.y *= mag
+    for (let i = 0; i < 2; i++) {
+      Object.assign(this.view, this.aim)
+      const m = measure()
+      this.aim.x += this.w / 2 - m.cx
+      this.aim.y += topSafe + visH / 2 - m.cy
+    }
+    this.terrainMag = mag
+    Object.assign(this.view, saved)
+    this.insetFit = savedInset
+    this.updateCamera()
+  }
   setBottomOcclusion(px, settle = false) {
     const next = Math.max(0, Number.isFinite(px) ? px : 0)
     if (Math.abs(next - this.bottomOcc) < 0.25 && !settle) return
     this.bottomOcc = next
     if (settle && this.reduce) this.insetFit = Math.min(next, (this.h || 900) * 0.34)
     this.cameraDirty = this.dirty = true
+    this.reframeRelief()
+  }
+  // The sheet opening changes scale and occlusion after focusPart() ran, so a
+  // pending relief framing is re-solved against the final inset until the user
+  // takes the camera (pointerdown / wheel clears it).
+  reframeRelief() {
+    const r = this.reliefPending
+    if (!r || this.selectedId !== r.id || this.mode !== 'layer') return
+    const part = this.detail?.byId?.get(r.id)
+    if (!part) return
+    this.frameRelief(part.pose || part, r.topSafe)
+    if (this.reduce) Object.assign(this.view, this.aim)
+    this.cameraDirty = this.dirty = true
+  }
+  // Onion layer 1 lens: on the SLM Network a quiet "Scale" pill turns every
+  // stack into a planet sized by log(params), lined up smallest -> largest with
+  // three estimated closed-weight giants at the end. Same canvas, no new page.
+  setPlanetSource(src) {
+    this.planetSource = src && src.length ? src : null
+    this.planets = this.planetSource ? planetList(this.planetSource) : null
+    this.lensKey = ''
+    if (!this.planets) {
+      this.lensOn = false
+      this.lensBlend = 0
+    }
+    this.lensUi()
+  }
+  lensUi() {
+    if (!this._lens) {
+      const pill = document.createElement('button')
+      pill.type = 'button'
+      pill.className = 'scale-lens'
+      pill.setAttribute('aria-pressed', 'false')
+      pill.innerHTML = '<i aria-hidden="true"></i><span>Scale</span>'
+      pill.title = 'Compare model sizes as planets'
+      pill.addEventListener('click', e => {
+        e.stopPropagation()
+        this.toggleLens()
+      })
+      const labels = document.createElement('div')
+      labels.className = 'planet-labels'
+      labels.hidden = true
+      const read = document.createElement('div')
+      read.className = 'planet-read'
+      read.hidden = true
+      this.el.append(pill, labels, read)
+      this._lens = { pill, labels, read, nodes: new Map() }
+    }
+    this._lens.pill.hidden = !this.planets
+    return this._lens
+  }
+  toggleLens(on = !this.lensOn) {
+    if (!this.planets) return
+    this.lensOn = !!on
+    const ui = this.lensUi()
+    ui.pill.setAttribute('aria-pressed', String(this.lensOn))
+    ui.pill.classList.toggle('on', this.lensOn)
+    this.el.classList.toggle('lens-on', this.lensOn)
+    document.body.classList.toggle('lens-on', this.lensOn)
+    if (!this.lensOn) this.setPlanetHover(null)
+    this.dirty = true
+    haptic('micro')
+  }
+  updateLens(dt) {
+    const target = this.lensOn && this.planets ? 1 : 0
+    const cur = this.lensBlend || 0
+    if (cur !== target) {
+      const next = this.reduce
+        ? target
+        : cur + Math.sign(target - cur) * Math.min(Math.abs(target - cur), dt * 1.6)
+      this.lensBlend = Math.abs(next - target) < 0.002 ? target : next
+      this.dirty = true
+    }
+    if (this.lensBlend > 0) this.dirty = true
+  }
+  lensLayout() {
+    const phone = this.w < 650
+    const top = phone ? 132 : Math.max((this.topSafe || 90) + 80, 170)
+    // Leave the stage-foot band (hint toast + camera buttons) clear.
+    const bottom = this.h - clamp(this.bottomOcc || 0, 0, this.h * 0.6) - (phone ? 66 : 150)
+    const key = `${this.w}x${this.h}:${top}:${Math.round(bottom)}`
+    if (key !== this.lensKey) {
+      this.lensKey = key
+      const pad = this.w < 650 ? 14 : 36
+      this.lensPos = layoutPlanets(
+        this.planets,
+        { x: pad, y: top, w: this.w - 2 * pad, h: Math.max(160, bottom - top) },
+        { labelH: phone ? 46 : 50, gapK: phone ? 0.3 : 0.5, minSlot: phone ? 86 : 112 },
+      )
+      this.placePlanetLabels()
+    }
+    return this.lensPos
+  }
+  placePlanetLabels() {
+    const ui = this.lensUi()
+    for (const p of this.planets) {
+      let node = ui.nodes.get(p.id)
+      if (!node) {
+        node = document.createElement('div')
+        node.className = 'planet-label' + (p.open ? '' : ' closed')
+        node.innerHTML = `<b>${p.name}</b><span>${p.tag}</span>` + (p.open ? '' : `<em>${CLOSED_STAMP}</em>`)
+        ui.labels.append(node)
+        ui.nodes.set(p.id, node)
+      }
+      const pos = this.lensPos.get(p.id)
+      node.style.left = pos.x + 'px'
+      node.style.top = pos.labelY + 'px'
+      node.style.setProperty('--slot', Math.max(54, pos.slot - 4) + 'px')
+    }
+  }
+  lensState() {
+    if (!this.planets || !(this.lensBlend > 0)) {
+      const ui = this.lensUi()
+      if (!ui.labels.hidden) ui.labels.hidden = true
+      return null
+    }
+    const pos = this.lensLayout()
+    const ui = this.lensUi()
+    ui.labels.hidden = this.lensBlend < 0.6
+    ui.labels.style.opacity = clamp((this.lensBlend - 0.6) / 0.4, 0, 1)
+    return {
+      blend: this.lensBlend,
+      w: this.w,
+      h: this.h,
+      items: this.planets.map(p => {
+        const q = pos.get(p.id)
+        return {
+          id: p.id,
+          x: q.x,
+          y: q.y,
+          r: q.r,
+          kind: p.kind,
+          colA: p.colA,
+          colB: p.colB,
+          seed: p.seed,
+          ring: p.kind === 3 || (p.open && p.params >= 3e10),
+          hover: this.planetHover === p.id,
+        }
+      }),
+    }
+  }
+  planetAt(x, y) {
+    if (!this.planets || (this.lensBlend || 0) < 0.9 || !this.lensPos) return null
+    let best = null
+    for (const p of this.planets) {
+      const q = this.lensPos.get(p.id)
+      const d = Math.hypot(x - q.x, y - q.y)
+      if (d <= Math.max(q.r, 12) + 4 && (!best || d < best.d)) best = { p, q, d }
+    }
+    return best
+  }
+  setPlanetHover(hit) {
+    const ui = this.lensUi()
+    const id = hit?.p.id || null
+    if (id === this.planetHover) return
+    this.planetHover = id
+    this.dirty = true
+    if (!hit) {
+      ui.read.hidden = true
+      return
+    }
+    const { p, q } = hit
+    ui.read.innerHTML = p.open
+      ? `<b>${p.name}</b><span>${p.tag} parameters · open weights</span><i>Tap to dive into its 3D stack</i>`
+      : `<b>${p.name}</b><span>${p.org} · ${p.tag} parameters</span><em>${CLOSED_STAMP}</em>` +
+        `<i>Size is an order-of-magnitude public estimate. No weights or internals are shown.</i>`
+    ui.read.classList.toggle('closed', !p.open)
+    const right = q.x > this.w * 0.62
+    ui.read.style.left = clamp(right ? q.x - q.r - 250 : q.x + q.r + 14, 8, this.w - 250) + 'px'
+    ui.read.style.top = clamp(q.y - 30, 8, this.h - 120) + 'px'
+    ui.read.hidden = false
+  }
+  // Onion layer 5: an expanded detail plate extrudes in place into Bars & Sinks
+  // once the camera is past the X-ray depth. Zooming back out flattens it.
+  updateTerrain(dt) {
+    const id = this.selectedId
+    const part = this.mode === 'layer' && id ? this.detail?.byId?.get(id) : null
+    const ready = part?.rows && this.open > 0.98 && !this.motion && this.renderer.syncTerrain
+    // Extrusion window sits just below the solved deep-zoom depth, so the first
+    // scroll-out flattens the terrain back to X-ray before the plate collapses.
+    const tm = Math.max(1.45, this.terrainMag || 1.66)
+    const goal = ready ? clamp((this.view.magnification - tm * 0.8) / (tm * 0.17), 0, 1) : 0
+    const target = goal * goal * (3 - 2 * goal)
+    if (ready) this.terrainId = id
+    if (ready && !this._reliefReady) this.reframeRelief()
+    this._reliefReady = !!ready
+    const cur = this.terrainBlend || 0
+    if (Math.abs(cur - target) > 0.002) {
+      this.terrainBlend = this.reduce ? target : mix(cur, target, 1 - Math.exp(-dt * 7))
+      this.dirty = true
+    } else if (cur !== target) {
+      this.terrainBlend = target
+      this.dirty = true
+    }
+    if (this.terrainBlend < 0.5 && this.terrainHover) this.setTerrainHover(null)
+    if (!this.terrainBlend) this.terrainId = ready ? id : null
+  }
+  terrainChipEl() {
+    if (!this._terrainChip) {
+      const chip = document.createElement('div')
+      chip.className = 'terrain-chip'
+      chip.hidden = true
+      chip.setAttribute('aria-live', 'polite')
+      const read = document.createElement('div')
+      read.className = 'terrain-read'
+      read.hidden = true
+      this.el.append(chip, read)
+      this._terrainChip = chip
+      this._terrainRead = read
+    }
+    return this._terrainChip
+  }
+  // Landed terrain depth (columns axis) as a share of its width: a wide
+  // skyline on landscape screens, a squarer field on portrait phones.
+  // Portrait stages are width-bound, so the relief grows taller instead:
+  // bars fill the height and read as a skyline, not a checkerboard.
+  terrainLift() {
+    return this.w < this.h * 0.8 ? 1.6 : 1
+  }
+  terrainDepth() {
+    return this.w && this.w < this.h * 0.8 ? 0.85 : 0.32
+  }
+  positionTerrainChip() {
+    const chip = this.terrainChipEl()
+    const on = (this.terrainBlend || 0) > 0.5 && this.terrainId
+    if (!on) {
+      if (!chip.hidden) chip.hidden = true
+      if (!this._terrainRead.hidden) this._terrainRead.hidden = true
+      return
+    }
+    const part = this.detail?.byId?.get(this.terrainId)
+    const prov = this.terrainProvenance?.(this.terrainId) || 'Spectral crop (synthetic)'
+    const key = this.terrainId + '|' + prov
+    if (chip.dataset.key !== key) {
+      chip.dataset.key = key
+      chip.style.setProperty('--tone', part?.color || '#8ff')
+      chip.innerHTML =
+        `<b>Bars &amp; Sinks</b><span>${part?.rows ?? ''}×${part?.cols ?? ''} cells · ` +
+        `<i class="up">+w rise</i> <i class="dn">−w sink</i></span><em>${prov}</em>`
+    }
+    chip.style.top = (this.topSafe || 90) + 6 + 'px'
+    chip.hidden = false
+  }
+  setTerrainHover(info, at = null, sticky = false) {
+    this.terrainChipEl()
+    const read = this._terrainRead
+    const prev = this.terrainHover?.index ?? -1
+    this.terrainHover = info || null
+    if ((info?.index ?? -1) !== prev) this.dirty = true
+    if (!info) {
+      read.hidden = true
+      return
+    }
+    this.fillTerrainRead(info, at, '')
+    read.dataset.sticky = sticky ? '1' : ''
+  }
+  fillTerrainRead(info, at, peak) {
+    const read = this._terrainRead
+    const key = `${info.plateId}|${info.index}|${info.raw}|${peak}`
+    if (read.dataset.key !== key) {
+      read.dataset.key = key
+      read.innerHTML = terrainReadHtml(info, peak, this.terrainRms?.(info.plateId) ?? null)
+      read.dataset.kind = info.raw >= 0 ? 'bar' : 'sink'
+    }
+    read.dataset.peak = peak
+    if (at) {
+      read.style.left = clamp(at.x + 14, 8, this.w - 190) + 'px'
+      read.style.top = clamp(at.y - 40, 8, this.h - 60) + 'px'
+    }
+    read.hidden = false
+  }
+  // Screen box of the live terrain (zero-plane footprint plus the reach of
+  // its bars and sinks at the current blend), so overlays can sit in clear air.
+  terrainBox() {
+    const t = this.renderer.terrain
+    if (!t?.geom || !t.mesh.visible) return null
+    const g = t.geom,
+      H = t.height * t.blend
+    let x0 = Infinity,
+      x1 = -Infinity,
+      y0 = Infinity,
+      y1 = -Infinity
+    for (const lx of [-H, H])
+      for (const ly of [-0.5, 0.5])
+        for (const lz of [-0.5, 0.5]) {
+          const w = terrainToWorld(g, lx, ly * g.rowSpan, lz * g.colSpan)
+          const s = this.screen(w.x, w.y, w.z)
+          x0 = Math.min(x0, s.x)
+          x1 = Math.max(x1, s.x)
+          y0 = Math.min(y0, s.y)
+          y1 = Math.max(y1, s.y)
+        }
+    return { x0, x1, y0, y1 }
+  }
+  // Idle callout: with no hover, name the tallest bar or deepest sink so the
+  // first frame of the terrain already answers "what am I looking at?". It is
+  // pinned in the clear air above the field with a leader down to the peak tip.
+  positionTerrainPeak() {
+    const read = this._terrainRead
+    if (this.terrainHover || this.terrainOverride) {
+      if (read.dataset.peak && !this.terrainHover) read.hidden = true
+      return
+    }
+    const peak = this.renderer.terrainPeak?.()
+    const at = peak && this.screen(peak.tip.x, peak.tip.y, peak.tip.z)
+    const visH = this.visH || this.h
+    const box = this.terrainBox()
+    const top = (this.topSafe || 64) + (this.w < 650 ? 40 : 4)
+    if (!peak || !at || !box || at.depth > 1 || at.y > visH - 24 || at.y < top) {
+      if (read.dataset.peak) read.hidden = true
+      return
+    }
+    this.fillTerrainRead(peak, null, '1')
+    read.dataset.sticky = ''
+    const rw = read.offsetWidth || 190,
+      rh = read.offsetHeight || 26
+    // Callout bottom sits ~30px above the tallest visible point of the field.
+    const y = Math.max(top, Math.min(box.y0, at.y) - 30 - rh)
+    const x = clamp(at.x - rw / 2, 8, this.w - rw - 8)
+    read.style.left = Math.round(x) + 'px'
+    read.style.top = Math.round(y) + 'px'
+    const stem = at.y - (y + rh)
+    read.style.setProperty('--stem', Math.max(0, stem - 3).toFixed(0) + 'px')
+    read.style.setProperty('--lx', (at.x - x).toFixed(0) + 'px')
+    if (stem < 8) read.hidden = true
+  }
+  terrainAt(x, y) {
+    if (!this.renderer.terrainPick || (this.terrainBlend || 0) < 0.5) return null
+    return this.renderer.terrainPick((2 * x) / this.w - 1, 1 - (2 * y) / this.h, this.camera)
   }
   setSelected(id) {
     if (this.selectedId === id) return
@@ -506,6 +908,8 @@ export class SceneView {
   tick(dt, now, playing, speed) {
     if (!this.mode || !this.w || !this.h) return
     this.move(dt)
+    this.updateTerrain(dt)
+    this.updateLens(dt)
     if (this.layoutDirty) {
       this.plan = arrange(this.model, this.detail, this.focus, this.open, this.solo)
       this.el.dataset.unfold = this.open.toFixed(4)
@@ -517,6 +921,7 @@ export class SceneView {
     if (!this.reduce) this.time += dt * (playing ? speed : 0.34)
     if (!this.dirty && (this.reduce || now - this.lastDraw < (this.lowPower ? 66 : playing ? 15 : 32))) return
     if (this.cameraDirty) this.updateCamera()
+    this.positionTerrainChip()
     const effOcc = clamp(this.bottomOcc, 0, Math.max(0, this.h - 150))
     this.renderer.draw(this.camera, {
       time: this.time,
@@ -533,7 +938,15 @@ export class SceneView {
       spotlightT: this.spotlightT,
       spotlightStrong: this.spotlightStrong,
       focusY: clamp(0.5 + effOcc / (2 * this.h), 0.5, 0.85),
+      terrainId: this.terrainId,
+      terrainBlend: this.terrainBlend,
+      terrainDepth: this.terrainDepth(),
+      terrainLift: this.terrainLift(),
+      terrainHover: this.terrainHover?.index ?? -1,
+      lens: this.lensState(),
+      terrainOverride: this.terrainOverride || null,
     })
+    if ((this.terrainBlend || 0) > 0.5 && this.terrainId) this.positionTerrainPeak()
     this.lastDraw = now
     this.cameraDirty = this.dirty = false
   }
@@ -656,6 +1069,7 @@ export class SceneView {
       'wheel',
       e => {
         e.preventDefault()
+        this.reliefPending = null
         const { x, y } = this.local({ x: e.clientX, y: e.clientY })
         const delta = e.deltaY * (e.deltaMode === 1 ? 18 : e.deltaMode === 2 ? this.h : 1)
         if (delta === 0) return
@@ -739,6 +1153,7 @@ export class SceneView {
       if (hitId) this.showHover(hitId, true)
     }
     canvas.addEventListener('pointerdown', e => {
+      this.reliefPending = null
       const isTouchLike = e.pointerType === 'touch' || e.pointerType === 'pen'
       if (isTouchLike) setCanvasTouch(true)
       clearHoldTimers()
@@ -862,6 +1277,18 @@ export class SceneView {
       } else if (e.pointerType !== 'touch' && !this.motion && now - this.lastHoverAt >= 28) {
         this.lastHoverAt = now
         const p = this.local({ x: e.clientX, y: e.clientY })
+        if (this.lensOn) {
+          const hit = this.planetAt(p.x, p.y)
+          this.setPlanetHover(hit)
+          this.canvas.style.cursor = hit ? (hit.p.open ? 'pointer' : 'help') : ''
+          return
+        }
+        const cell = this.terrainAt(p.x, p.y)
+        if (cell || this.terrainHover) this.setTerrainHover(cell, p)
+        if (cell) {
+          this.canvas.style.cursor = 'crosshair'
+          return
+        }
         this.showHover(this.pick(p.x, p.y))
       }
     })
@@ -882,6 +1309,34 @@ export class SceneView {
         !this.start.pan &&
         !this.motion &&
         !wasLoupe
+      // Scale lens: tap an open planet to dive into its stack; closed giants only explain.
+      if (isTap && this.lensOn) {
+        const hit = this.planetAt(p.x, p.y)
+        this.points.delete(e.pointerId)
+        if (!this.points.size) {
+          this.pinch = null
+          setCanvasTouch(false)
+        }
+        if (hit?.p.open && !hit.p.ghost) {
+          this.toggleLens(false)
+          this.onPlanetDive?.(hit.p.id)
+        } else {
+          this.setPlanetHover(hit)
+        }
+        return
+      }
+      // A tap on the extruded terrain reads that cell instead of re-selecting the plate.
+      const cell = isTap ? this.terrainAt(p.x, p.y) : null
+      if (cell) {
+        this.points.delete(e.pointerId)
+        if (!this.points.size) {
+          this.pinch = null
+          setCanvasTouch(false)
+        }
+        haptic('micro')
+        this.setTerrainHover(cell, p, true)
+        return
+      }
       const id = isTap ? this.pick(p.x, p.y, e.pointerType === 'touch') : null
       // Stop residual fling if pointer lingered before lifting (>90ms pause)
       const lastPt = this.points.get(e.pointerId)
@@ -896,7 +1351,8 @@ export class SceneView {
       if (!this.sticky) this.clearHover()
       if (id) {
         haptic('touch')
-        this.inspect(id)
+        // An open in-canvas puzzle may answer the tap in place instead of navigating.
+        if (!this.onPlateTap?.(id)) this.inspect(id)
       } else if (isTap) {
         // Double-tap empty canvas -> smooth camera home glide (Sound Atlas gesture)
         if (this.lastTapPos && now - this.lastTapAt < 340 && distance(p, this.lastTapPos) < 34) {

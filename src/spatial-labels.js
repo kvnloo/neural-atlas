@@ -97,6 +97,29 @@ export class Labels {
       el.classList.toggle('obscured', !!blocked && !el.matches(':hover,:focus-visible'))
     }
   }
+  // Canvas chrome (zoom / center / full-screen cluster) is a fixed obstacle:
+  // a leader label that would land under it hides instead of colliding.
+  // Measured once per viewport/sheet geometry so the frame loop stays read-free.
+  chrome(view, w, h) {
+    const key = `${w}x${h}:${Math.round(view.visH || 0)}`
+    if (this._chromeKey === key) return this._chrome
+    this._chromeKey = key
+    this._chrome = []
+    const host = view.el?.getBoundingClientRect?.()
+    // .camera is a sibling overlay of the viewport, not a child of it.
+    const cam = (view.el?.closest?.('section') || document).querySelector('.camera')
+    if (host && cam && cam.offsetParent) {
+      const r = cam.getBoundingClientRect()
+      if (r.width && r.height)
+        this._chrome.push({
+          left: r.left - host.left,
+          right: r.right - host.left,
+          top: r.top - host.top,
+          bottom: r.bottom - host.top,
+        })
+    }
+    return this._chrome
+  }
   position() {
     const view = this.view
     if (!view.showLabels || !view.plan) return
@@ -106,9 +129,13 @@ export class Labels {
     const narrow = w < 650,
       micro = w < 490
     const boxes = (this.boxes = [])
+    const fixed = this.chrome(view, w, h)
+    // Bars & Sinks owns the stage at full depth: neighbors are culled, so the
+    // stack/bank leaders fade out with the extrusion instead of sitting on it.
+    const clear = 1 - clamp((view.terrainBlend || 0) * 1.6, 0, 1)
     const helpers = [
-      [this.model, 1 - windowed(open, 0.018, 0.25)],
-      [this.detail, windowed(open, 0.53, 0.94)],
+      [this.model, (1 - windowed(open, 0.018, 0.25)) * clear],
+      [this.detail, windowed(open, 0.53, 0.94) * clear],
     ]
     const place = (el, point, side, width, size, length, opacity, bank = false) => {
       const { x, y } = point
@@ -116,14 +143,9 @@ export class Labels {
       const px = clamp(x, width / 2 + 2, w - width / 2 - 2)
       const left = px - width / 2,
         right = px + width / 2
-      const hits = py =>
-        boxes.some(
-          b =>
-            left < b.right + 4 &&
-            right > b.left - 4 &&
-            py - size / 2 < b.bottom + 5 &&
-            py + size / 2 > b.top - 5,
-        )
+      const hit = py => b =>
+        left < b.right + 4 && right > b.left - 4 && py - size / 2 < b.bottom + 5 && py + size / 2 > b.top - 5
+      const hits = py => boxes.some(hit(py)) || fixed.some(hit(py))
       let py = clamp(y - side * length, topMin + size / 2 + 4, visH - size / 2 - 8)
       if (bank && hits(py)) {
         // Tiny banks can sit directly beneath QKV or N-grams on a phone.
@@ -168,7 +190,7 @@ export class Labels {
         place(el, point, side, width, size, length, opacity)
       }
     }
-    const show = windowed(open, 0.6, 1) * (1 - windowed(solo, 0, 0.57))
+    const show = windowed(open, 0.6, 1) * (1 - windowed(solo, 0, 0.57)) * clear
     const total = this.model?.layerCount || N
     for (const { element: el, side } of this.banks) {
       const start = side < 0 ? 1 : focus + 1,
