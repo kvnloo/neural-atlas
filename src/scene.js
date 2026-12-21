@@ -170,10 +170,13 @@ export class SceneView {
       // Detail plates extrude into Bars & Sinks at this depth: a 3/4 view shows
       // the sheet face and the signed relief along its normal at once.
       const relief = !!this.detail?.byId?.get(id)?.rows
-      const targetYaw = relief ? 0.84 : 0.28
+      // Portrait turns the long tensor axis into depth so the terrain fills
+      // the tall stage instead of a thin strip across it.
+      const portrait = this.w < this.h * 0.8
+      const targetYaw = relief ? (portrait ? 0.84 + Math.PI / 2 : 0.84) : 0.28
       // Low 3/4 over the landed zero-plane: high enough to read the grid,
       // low enough that bars read as a skyline and sinks hang visibly below.
-      const targetPitch = relief ? (this.w < this.h * 0.8 ? 0.62 : 0.36) : 0.12
+      const targetPitch = relief ? (portrait ? 0.3 : 0.3) : 0.12
       const targetMag = clamp(zoom ?? 1.66, 1.15, 2.5)
       const topSafe = this.topSafe || (this.w < 650 ? 96 : 90)
       const fitH = Math.max(160, this.h - topSafe - this.insetFit * 0.88)
@@ -224,7 +227,7 @@ export class SceneView {
     this.reliefPending = { id: this.selectedId, topSafe }
     // Frame the landed (horizontal) terrain: zero-plane footprint plus the
     // tallest bar and deepest sink it can reach at full blend.
-    const g = terrainGeom(p, 1, this.terrainDepth())
+    const g = terrainGeom(p, 1, this.terrainDepth(), this.terrainLift())
     const corners = []
     for (const lx of [-g.height, g.height])
       for (const ly of [-0.5, 0.5])
@@ -256,7 +259,7 @@ export class SceneView {
     const visH = Math.max(120, this.h - topSafe - occ)
     const fit = Math.min(
       (visH * 0.9) / Math.max(1, one.y1 - one.y0),
-      (this.w * (this.w < 650 ? 0.9 : 0.62)) / Math.max(1, one.x1 - one.x0),
+      (this.w * (this.w < 650 ? 0.96 : 0.62)) / Math.max(1, one.x1 - one.x0),
     )
     // Stay under the wheel ceiling (4.8) so the first scroll never snaps.
     const mag = clamp(fit, 1.45, 4.6)
@@ -495,6 +498,11 @@ export class SceneView {
   }
   // Landed terrain depth (columns axis) as a share of its width: a wide
   // skyline on landscape screens, a squarer field on portrait phones.
+  // Portrait stages are width-bound, so the relief grows taller instead:
+  // bars fill the height and read as a skyline, not a checkerboard.
+  terrainLift() {
+    return this.w < this.h * 0.8 ? 1.6 : 1
+  }
   terrainDepth() {
     return this.w && this.w < this.h * 0.8 ? 0.85 : 0.32
   }
@@ -547,24 +555,60 @@ export class SceneView {
     }
     read.hidden = false
   }
+  // Screen box of the live terrain (zero-plane footprint plus the reach of
+  // its bars and sinks at the current blend), so overlays can sit in clear air.
+  terrainBox() {
+    const t = this.renderer.terrain
+    if (!t?.geom || !t.mesh.visible) return null
+    const g = t.geom,
+      H = t.height * t.blend
+    let x0 = Infinity,
+      x1 = -Infinity,
+      y0 = Infinity,
+      y1 = -Infinity
+    for (const lx of [-H, H])
+      for (const ly of [-0.5, 0.5])
+        for (const lz of [-0.5, 0.5]) {
+          const w = terrainToWorld(g, lx, ly * g.rowSpan, lz * g.colSpan)
+          const s = this.screen(w.x, w.y, w.z)
+          x0 = Math.min(x0, s.x)
+          x1 = Math.max(x1, s.x)
+          y0 = Math.min(y0, s.y)
+          y1 = Math.max(y1, s.y)
+        }
+    return { x0, x1, y0, y1 }
+  }
   // Idle callout: with no hover, name the tallest bar or deepest sink so the
-  // first frame of the terrain already answers "what am I looking at?".
+  // first frame of the terrain already answers "what am I looking at?". It is
+  // pinned in the clear air above the field with a leader down to the peak tip.
   positionTerrainPeak() {
     const read = this._terrainRead
-    // Phones have no free sky above the terrain; tap still reads any cell.
-    if (this.terrainHover || this.terrainOverride || this.w < 650) {
+    if (this.terrainHover || this.terrainOverride) {
       if (read.dataset.peak && !this.terrainHover) read.hidden = true
       return
     }
     const peak = this.renderer.terrainPeak?.()
     const at = peak && this.screen(peak.tip.x, peak.tip.y, peak.tip.z)
     const visH = this.visH || this.h
-    if (!peak || !at || at.depth > 1 || at.y > visH - 24 || at.y < (this.topSafe || 64)) {
+    const box = this.terrainBox()
+    const top = (this.topSafe || 64) + (this.w < 650 ? 40 : 4)
+    if (!peak || !at || !box || at.depth > 1 || at.y > visH - 24 || at.y < top) {
       if (read.dataset.peak) read.hidden = true
       return
     }
-    this.fillTerrainRead(peak, at, '1')
+    this.fillTerrainRead(peak, null, '1')
     read.dataset.sticky = ''
+    const rw = read.offsetWidth || 190,
+      rh = read.offsetHeight || 26
+    // Callout bottom sits ~30px above the tallest visible point of the field.
+    const y = Math.max(top, Math.min(box.y0, at.y) - 30 - rh)
+    const x = clamp(at.x - rw / 2, 8, this.w - rw - 8)
+    read.style.left = Math.round(x) + 'px'
+    read.style.top = Math.round(y) + 'px'
+    const stem = at.y - (y + rh)
+    read.style.setProperty('--stem', Math.max(0, stem - 3).toFixed(0) + 'px')
+    read.style.setProperty('--lx', (at.x - x).toFixed(0) + 'px')
+    if (stem < 8) read.hidden = true
   }
   terrainAt(x, y) {
     if (!this.renderer.terrainPick || (this.terrainBlend || 0) < 0.5) return null
@@ -897,6 +941,7 @@ export class SceneView {
       terrainId: this.terrainId,
       terrainBlend: this.terrainBlend,
       terrainDepth: this.terrainDepth(),
+      terrainLift: this.terrainLift(),
       terrainHover: this.terrainHover?.index ?? -1,
       lens: this.lensState(),
       terrainOverride: this.terrainOverride || null,

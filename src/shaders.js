@@ -161,11 +161,12 @@ export const terrainVertex = /* glsl */ `
   attribute vec2 aCell;
   attribute float aValue, aHot, aIndex;
   uniform vec2 uSpan, uCellSize;
-  uniform float uHeight, uHoverIndex;
+  uniform float uHeight, uHoverIndex, uPeakIndex;
   varying vec3 vNormal;
-  varying float vValue, vHot, vTip, vHover, vAlong;
+  varying float vValue, vHot, vTip, vHover, vAlong, vPeak;
   void main() {
-    float lift = aValue * uHeight * uBlend;
+    // Height contrast (matches gl.js shapeLift): peaks tower, the field calms.
+    float lift = sign(aValue) * pow(abs(aValue), 1.5) * uHeight * uBlend;
     float along = position.x + .5;
     vec3 q = vec3(
       along * (abs(lift) < .0004 ? sign(aValue + 1e-5) * .0004 : lift),
@@ -180,13 +181,14 @@ export const terrainVertex = /* glsl */ `
     vTip = step(.5, abs(normal.x)) * step(0., position.x);
     vAlong = along;
     vHover = 1. - step(.5, abs(aIndex - uHoverIndex));
+    vPeak = 1. - step(.5, abs(aIndex - uPeakIndex));
     gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.);
   }
 `
 export const terrainFragment = /* glsl */ `
   uniform float uBlend, uIntensity;
   varying vec3 vNormal;
-  varying float vValue, vHot, vTip, vHover, vAlong;
+  varying float vValue, vHot, vTip, vHover, vAlong, vPeak;
   void main() {
     float m = abs(vValue);
     vec3 mint = vec3(.30, .86, .70), cyan = vec3(.26, .70, .92);
@@ -206,7 +208,11 @@ export const terrainFragment = /* glsl */ `
     float crown = smoothstep(.55, 1., vAlong) * m * m;
     c += base * crown * (.55 + .45 * vHot) * uBlend;
     c += vHover * vec3(.20, .18, .14);
-    gl_FragColor = vec4(min(c, vec3(.86)) * uIntensity, 1.);
+    // Focal point: the named peak burns hot amber-white toward its crown so the
+    // eye lands where the callout's leader points (bloom carries the halo).
+    vec3 hot = mix(vec3(.98, .70, .34), vec3(1., .93, .80), vAlong);
+    c = mix(c, hot * (.55 + .4 * vAlong), vPeak * uBlend);
+    gl_FragColor = vec4(min(c, vec3(.9)) * uIntensity, 1.);
   }
 `
 // The luminous hairline zero-plane under the terrain: a cell grid plus a
@@ -225,15 +231,28 @@ export const zeroPlaneFragment = /* glsl */ `
   uniform vec2 uCells;
   uniform float uBlend, uIntensity;
   varying vec2 vUV;
+  // The quad is 1.4x the footprint (gl.js PlaneGeometry), so a soft horizon glow can spill
+  // past the hairline rim. f = footprint uv (0..1 inside the tensor).
   void main() {
-    vec2 g = vUV * uCells;
+    vec2 f = (vUV - .5) * 1.4 + .5;
+    vec2 inside2 = step(vec2(0.), f) * step(f, vec2(1.));
+    float inside = inside2.x * inside2.y;
+    vec2 g = f * uCells;
     vec2 fg = fract(g);
     vec2 px = min(fg, 1. - fg) / max(fwidth(g), vec2(1e-5));
-    float line = 1. - smoothstep(0., 1.1, min(px.x, px.y));
-    vec2 e = min(vUV, 1. - vUV) / max(fwidth(vUV), vec2(1e-5));
-    float rim = 1. - smoothstep(0., 1.6, min(e.x, e.y));
-    float halo = exp(-min(e.x, e.y) * .08) * .35;
-    vec3 c = vec3(.30, .78, .95) * (.035 + .16 * line + .55 * rim + .12 * halo);
+    float line = (1. - smoothstep(0., 1.1, min(px.x, px.y))) * inside;
+    // Signed distance (in footprint uv) to the rim: <0 inside, >0 outside.
+    vec2 q = abs(f - .5) - .5;
+    float sd = length(max(q, 0.)) + min(max(q.x, q.y), 0.);
+    float rimPx = abs(sd) / max(fwidth(sd), 1e-5);
+    float rim = 1. - smoothstep(0., 1.4, rimPx);
+    // Horizon sheet: cyan->violet across the diagonal, brightest mid-field.
+    vec2 d = f - .5;
+    vec3 cyan = vec3(.28, .80, .98), violet = vec3(.56, .40, .98);
+    vec3 tint = mix(cyan, violet, smoothstep(-.55, .55, d.y - d.x));
+    float sheet = inside * (.07 + .09 * (1. - smoothstep(0., .75, length(d))));
+    float glow = exp(-max(sd, 0.) * 26.) * (1. - inside) * .32 + exp(sd * 22.) * inside * .16;
+    vec3 c = tint * (sheet + .13 * line + glow) + vec3(.62, .92, 1.) * rim * .9;
     gl_FragColor = vec4(c * uIntensity * smoothstep(.35, .95, uBlend), 1.);
   }
 `
@@ -306,10 +325,16 @@ export const planetFragment = /* glsl */ `
       atmo = .45;
     } else {
       // Solar: self-lit granulation with limb darkening (no terminator).
+      // Granules (fine cells) over supergranulation, a few dark spot groups
+      // and bright faculae near the limb, so the star has a surface to read.
       float g = fbm(P * 5.5);
-      vec3 sun = mix(colB, colA, .45 + .55 * g);
-      float limb = .55 + .45 * pow(max(n.z, 0.), .45);
-      vec3 c = sun * limb * .74 + colA * rim * .16;
+      float cells = fbm(P * 16. + g * 1.5);
+      float spot = smoothstep(.70, .78, vnoise(P * 2.6 + vec3(9.))) * smoothstep(.55, .2, abs(lat));
+      vec3 sun = mix(colB * .82, colA, .30 + .48 * g + .34 * (cells - .5));
+      sun = mix(sun, colB * .38, spot * .75);
+      float limb = .45 + .55 * pow(max(n.z, 0.), .5);
+      float fac = smoothstep(.62, .8, cells) * (1. - limb) * .5;
+      vec3 c = sun * limb * .78 + colA * (rim * .16 + fac * .3);
       c += hover * .06;
       gl_FragColor = vec4(min(c, vec3(.84)), alpha);
       return;

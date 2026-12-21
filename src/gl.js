@@ -262,6 +262,18 @@ export function textureBytes(p, pass, layer, target) {
 
 // Signed per-cell samples for the Bars & Sinks terrain, in the same cell order
 // the plate texture uses (row-major, row 0 at the bottom of the sheet).
+// Signed height curve shared with terrainVertex: |v|^1.5 keeps peaks tall
+// and calms the mid field so outliers read as the skyline.
+const peakIndex = s0 => {
+  if (s0._peak == null) {
+    let j = 0
+    for (let i = 1; i < s0.values.length; i++) if (Math.abs(s0.values[i]) > Math.abs(s0.values[j])) j = i
+    s0._peak = j
+  }
+  return s0._peak
+}
+export const shapeLift = v => Math.sign(v) * Math.abs(v) ** 1.5
+
 export function terrainSamples(p, textureData = null) {
   const n = p.rows * p.cols
   const raw = new Float32Array(n)
@@ -296,14 +308,14 @@ export function terrainSamples(p, textureData = null) {
 // the relief camera (yaw 0.84) with a slight 3/4 skew. Flat proportions are
 // a wide, shallow landscape independent of the upright plate's aspect.
 export const TERRAIN_YAW = 0.7
-export function terrainGeom(pose, blend, depth = 0.32) {
+export function terrainGeom(pose, blend, depth = 0.32, lift = 1) {
   const { x, y, z, h, d } = pose
   // The landed terrain unfolds well past the plate's footprint (neighbors are
   // culled at this depth) so the deep-zoom solve stays under the wheel limit.
   const W = Math.max(h, d) * 2.7
   const rowSpan = h + (W - h) * blend,
     colSpan = d + (W * depth - d) * blend
-  const height = 0.36 * Math.max(h, d) * (1 - blend) + W * 0.11 * blend
+  const height = 0.36 * Math.max(h, d) * (1 - blend) + W * 0.11 * lift * blend
   return { cx: x, cy: y, cz: z, rowSpan, colSpan, height, a: (Math.PI / 2) * blend, b: TERRAIN_YAW * blend }
 }
 // Plate-local (lift, rowOffset, colOffset) -> world, matching terrainRot() in GLSL.
@@ -358,6 +370,7 @@ function makeTerrain(entry) {
     uYaw: uniform(TERRAIN_YAW),
     uIntensity: uniform(1),
     uHoverIndex: uniform(-1),
+    uPeakIndex: uniform(-1),
   }
   const material = makeShader(shaders.terrainVertex, shaders.terrainFragment, uniforms, {
     side: THREE.DoubleSide,
@@ -377,7 +390,7 @@ function makeTerrain(entry) {
     uCells: uniform(new THREE.Vector2(p.rows, p.cols)),
   }
   const plane = new THREE.Mesh(
-    new THREE.PlaneGeometry(1, 1),
+    new THREE.PlaneGeometry(1.4, 1.4),
     makeShader(shaders.zeroPlaneVertex, shaders.zeroPlaneFragment, planeUniforms, {
       ...shared,
       side: THREE.DoubleSide,
@@ -596,7 +609,7 @@ export class Renderer {
       t.overrideVersion = ver
     }
     const p = entry.p
-    const g = terrainGeom(p.pose, blend, state.terrainDepth ?? 0.32)
+    const g = terrainGeom(p.pose, blend, state.terrainDepth ?? 0.32, state.terrainLift ?? 1)
     t.geom = g
     // uHeight is the height at this blend; the shader also scales lift by uBlend.
     t.height = g.height
@@ -610,6 +623,8 @@ export class Renderer {
     t.uniforms.uIntensity.value = 0.35 + 0.65 * blend
     t.planeUniforms.uIntensity.value = blend
     t.uniforms.uHoverIndex.value = state.terrainHover ?? -1
+    // The idle peak glows only while it is the named focal point.
+    t.uniforms.uPeakIndex.value = want || (state.terrainHover ?? -1) >= 0 ? -1 : peakIndex(t.samples)
     t.blend = blend
     t.mesh.visible = true
     return t
@@ -647,7 +662,7 @@ export class Renderer {
       const row = Math.floor(u * p.rows),
         col = Math.floor(v * p.cols)
       const j = row * p.cols + col
-      const lift = t.samples.values[j] * H
+      const lift = shapeLift(t.samples.values[j]) * H
       const off = px
       if ((lift >= 0 && off >= -0.002 && off <= lift) || (lift < 0 && off <= 0.002 && off >= lift)) {
         const s0 = t.samples
@@ -697,7 +712,7 @@ export class Renderer {
       cols: p.cols,
       tip: terrainToWorld(
         g,
-        s0.values[j] * t.height * t.blend,
+        shapeLift(s0.values[j]) * t.height * t.blend,
         ((row + 0.5) / p.rows - 0.5) * g.rowSpan,
         (0.5 - (col + 0.5) / p.cols) * g.colSpan,
       ),
@@ -791,7 +806,8 @@ export class Renderer {
     for (const group of this.groups) {
       const { graph, plates, wires, lights } = group
       const outer = graph.mode === 'model'
-      if (group.extras) for (const ex of group.extras) ex.visible = graph.visible && !ex.userData.hidden
+      if (group.extras)
+        for (const ex of group.extras) ex.visible = graph.visible && !ex.userData.hidden && lensBlend < 0.9
       wires.visible = lights.visible = graph.visible
       if (graph.visible && graph.revision !== group.revision) {
         updateCurves(group, spotIds, spotLevel, strongWireSpot)
@@ -843,7 +859,8 @@ export class Renderer {
           opacity *
           dim *
           water *
-          (1 - 0.96 * lensBlend)
+          // Full Scale lens: the network culls so no plate ghosts streak behind the planets.
+          Math.max(0, 1 - 1.12 * lensBlend)
         uniforms.highlight.value =
           (hover
             ? 1
