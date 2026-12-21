@@ -14,7 +14,7 @@ ARMY_VIEWPORT=390 npm run test:army   # one viewport
 
 ## Sweeps (each at 1440 × 900, 768 × 1024, 390 × 844)
 
-1. **timeline** — `#timeline/transformer-2017` first view, all 29 milestones via Next, drag, wheel, keys, tap, filters, lineage chips, Explore CTA (verifying exact specimen destination); head / rail / year / title Y and overlay height sampled during motion; scrollHeight; tick-label overlap; target size.
+1. **timeline** — `#timeline/transformer-2017` first view, all 32 milestones via Next, drag, wheel, keys, tap, filters, lineage chips, Explore CTA (verifying exact specimen destination); head / rail / year / title Y and overlay height sampled during motion; scrollHeight; tick-label overlap; target size.
 2. **hover** — real pointer sweeps over all 11 models (Voltron, Inkling 24 and 48, HobbyLM-Embed, HobbyLM-1B, CUA-S1, ZAYA, Qwen2.5-0.5B, Qwen3.5-4B, Qwen3.8-27B, Muse-Glimmer-30B) in model and layer views. Tips and deck must vary and must not echo global identity.
 3. **controls** — every visible button, tab or summary across model, layer, GCP trace, community (`#c/*`), solo concept (`#concept/*`), leaderboard and experiment routes (deduplicated per route; camera-only pixel fallback restricted strictly to camera controls).
 4. **picker** — all five sorts (strictly asserting reorder + order diversity).

@@ -779,6 +779,135 @@ test('community breakthroughs, creator deep links (#c/...), Pareto Crowns, and F
   const cmdAll = commandForBreakthrough(lamq, 'all')
   assert.ok(cmdAll.includes('--memory-preset all'))
 
+  // 6 verified Dec 14–17 finetunes & methods (ZAYA1.5, Voltron-1.4, Nibbling, Cyber-Prime, A1 QAT, TPU TTC)
+  for (const [slug, modelId, taskClass] of [
+    ['inkling-nibbling-r3-jax', 'inkling', 'reasoning'],
+    ['zaya-1.5-diffusion-vnext', 'zaya', 'reasoning'],
+    ['voltron-1.4-transmute-m85', 'voltron', 'reasoning'],
+    ['cyber-prime-p2-gated-ple', 'voltron', 'reasoning'],
+    ['voltron-a1-qat-sidecars', 'voltron', 'edge'],
+    ['voltron-tpu-v6e-ttc-swarm', 'voltron', 'reasoning'],
+  ]) {
+    const bt = breakthroughBySlug(slug)
+    assert.ok(bt && bt.slug === slug, `Missing breakthrough ${slug}`)
+    assert.equal(bt.modelId, modelId)
+    assert.equal(bt.taskClass, taskClass)
+    assert.equal(bt.provenance, 'kvnloo-reproduced')
+    assert.equal(bt.retrieved, '2026-12-17')
+    assert.ok(['quant', 'finetune', 'lora'].includes(bt.kind), `Invalid kind on ${slug}`)
+    assert.equal(bt.metrics.length, 4, `${slug} must carry 4 named metrics`)
+    for (const m of bt.metrics) {
+      assert.ok(m.k && m.v && m.sub, `Metric on ${slug} missing k/v/sub`)
+      assert.ok(m.pct >= 0 && m.pct <= 100)
+    }
+    assert.ok(bt.primaryMetric.baseline, `${slug} must name its baseline`)
+    assert.ok(bt.fx?.mode && bt.fx.label && bt.fx.badge, `${slug} must define a 3D lens`)
+    assert.ok(bt.tryCmd && bt.links.length >= 1)
+    for (const l of bt.links)
+      assert.match(l.url, /^https:\/\/(huggingface\.co|x\.com|github\.com|labs\.baseten\.co)\//)
+    const r = parseRoute(`#c/${slug}`, { meta })
+    assert.equal(r.model, modelId)
+    assert.equal(r.breakthrough, slug)
+  }
+  assert.equal(breakthroughBySlug('baselabs')?.slug, 'inkling-nibbling-r3-jax')
+  assert.ok(
+    breakthroughBySlug('voltron-1.4-transmute-m85').metrics[0].k.includes('self-reported'),
+    'Author-only Voltron-1.4 numbers must stay labelled self-reported',
+  )
+
+  // Voltron lenses render distinct overlay plates & stack labels (honest per-lens schematics)
+  const vStub = { meta }
+  const gVBase = makeVoltronModelGraph(vStub, null, {})
+  assert.equal(gVBase.fitScale, null)
+  for (const [slug, prefix, count, stackTitle] of [
+    ['voltron-1.4-transmute-m85', 'ulp-', 12, 'Voltron-1.4 · 238/287 bit-identical'],
+    ['cyber-prime-p2-gated-ple', 'ctx-gate', 1, 'Learned Context Gate'],
+    ['voltron-a1-qat-sidecars', 'sidecar-', 12, 'Unmerged FP16 Sidecars'],
+    ['voltron-tpu-v6e-ttc-swarm', 'tpu-chip-', 4, 'K=64 Diverse Vote'],
+  ]) {
+    const g = makeVoltronModelGraph(vStub, null, { breakthrough: slug })
+    assert.equal(
+      g.plates.filter(pl => String(pl.id).startsWith(prefix)).length,
+      count,
+      `${slug} overlay count`,
+    )
+    assert.equal(g.labels.find(l => l.id === 'stack')?.title, stackTitle)
+    assert.ok(g.cables.length > gVBase.cables.length, `${slug} lens must add overlay fibers`)
+    assert.ok(typeof g.fitScale === 'function')
+  }
+  // Transmute lens only lights the 12 layers whose tensors actually moved (L10, L12–L22; 0-indexed)
+  const gTr = makeVoltronModelGraph(vStub, null, { breakthrough: 'voltron-1.4-transmute-m85' })
+  assert.deepEqual(
+    gTr.plates
+      .filter(pl => String(pl.id).startsWith('ulp-'))
+      .map(pl => Number(pl.id.slice(4)))
+      .sort((x, y) => x - y),
+    [10, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22],
+  )
+
+  // Nibbling lens on Inkling + ZAYA1.5 TiDAR lens on the family graph
+  const gNib = makeInklingModelGraph({ meta }, null, {
+    unrolled: false,
+    breakthrough: 'inkling-nibbling-r3-jax',
+  })
+  assert.ok(gNib.labels.some(l => l.title === 'Nibbling R3 GRPO · p75'))
+  assert.ok(gNib.labels.some(l => l.title === 'R3 Routing Replay'))
+  assert.equal(
+    makeInklingModelGraph({ meta }, null, { unrolled: true, breakthrough: 'inkling-nibbling-r3-jax' }).plates
+      .length,
+    50,
+  )
+  const gZ = makeFamilyModelGraph(catalogById('zaya'), null, { breakthrough: 'zaya-1.5-diffusion-vnext' })
+  assert.ok(gZ.labels.some(l => l.id === 'stack' && l.title.includes('ZAYA1.5 TiDAR')))
+  assert.ok(gZ.labels.some(l => l.title === 'TiDAR b16'))
+  const gZBase = makeFamilyModelGraph(catalogById('zaya'), null, {})
+  assert.ok(!gZBase.labels.some(l => l.title.includes('TiDAR')), 'ZAYA lens must stay off without ?bt=')
+  // ZAYA lens never leaks onto other family models
+  const gMuse = makeFamilyModelGraph(catalogById('muse-glimmer-30b'), null, {
+    breakthrough: 'zaya-1.5-diffusion-vnext',
+  })
+  assert.ok(!gMuse.labels.some(l => l.title.includes('TiDAR')))
+
+  // Catalog keeps the `zaya` id while reflecting the ZAYA1.5-8B-Diffusion lineage
+  const zayaCat = catalogById('zaya')
+  assert.equal(zayaCat.name, 'ZAYA1.5-8B-Diffusion')
+  assert.equal(zayaCat.paramsB, 8.8)
+  assert.ok(zayaCat.experiments.metrics.some(m => m.sub.includes('8.3B / 760M active → 8.8B / 1.3B active')))
+  assert.ok(zayaCat.repos.some(r => r.url === 'https://huggingface.co/Zyphra/ZAYA1.5-8B-Diffusion'))
+
+  // New Pareto rows stay in the reasoning class and do not displace existing crowns
+  for (const [id, slug] of [
+    ['zaya15-diffusion-vnext', 'zaya-1.5-diffusion-vnext'],
+    ['voltron-ttc-aime', 'voltron-tpu-v6e-ttc-swarm'],
+  ]) {
+    const row = LEADERBOARD_ROWS.reasoning.find(r => r.id === id)
+    assert.ok(row, `Missing Pareto row ${id}`)
+    assert.equal(row.breakthroughSlug, slug)
+    assert.equal(row.provenance, 'kvnloo-reproduced')
+    assert.ok(row.harness && row.scoreLabel)
+    for (const cls of Object.keys(LEADERBOARD_ROWS)) {
+      if (cls !== 'reasoning')
+        assert.ok(!LEADERBOARD_ROWS[cls].some(r => r.id === id), `${id} leaked into ${cls}`)
+    }
+  }
+  assert.equal(paretoCrownsForTier(4.0).edge.id, 'voltron-m5')
+
+  // Dec 2026 milestones exist, link to their lenses, and keep strictly increasing pos
+  let prevPos = timelineNodeById('inkling-frontier-2026').pos
+  for (const [id, slug] of [
+    ['nibbling-r3-2026', 'inkling-nibbling-r3-jax'],
+    ['zaya15-tidar-2026', 'zaya-1.5-diffusion-vnext'],
+    ['voltron14-ablation-2026', 'voltron-1.4-transmute-m85'],
+  ]) {
+    const n = timelineNodeById(id)
+    assert.ok(n, `Missing timeline node ${id}`)
+    assert.equal(n.yearLabel, 'Dec 2026')
+    assert.ok(n.pos > prevPos && n.pos < 1, `${id} pos must be strictly increasing`)
+    assert.equal(n.secondaryHash, `#c/${slug}`)
+    assert.ok(breakthroughBySlug(slug))
+    prevPos = n.pos
+  }
+
   // Cross-model ?bt= mismatch is rejected cleanly
   const rMismatch = parseRoute('#voltron?bt=inkling-lookatmyquant', { meta })
   assert.equal(rMismatch.model, 'voltron')
@@ -1179,7 +1308,7 @@ test('mobile timeline display space is evenly spaced and round-trips authored po
     prev = d
   }
   // tape gap >= 50px on 1200px
-  // 1680px tape spacing across all 29 milestones stays >= 50px (60px per tick)
+  // 1680px tape spacing across all 32 milestones stays >= 50px (60px per tick)
   assert.ok(1680 / (n - 1) >= 50)
   const snap = stickyTimelineSnapDisplay(authoredToDisplay(sorted[10].pos), filterTimelineNodes('all'))
   assert.equal(snap.activeNode.id, sorted[10].id)

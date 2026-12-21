@@ -158,7 +158,7 @@ try {
   for (const [id, expectedName, expectedBench, shot] of [
     ['hobbylm-embed', 'HobbyLM-Embed-140M', '62.33', '04a-hobbylm-embed-1440.png'],
     ['cua-s1', 'CUA-S1 (Nano & 4B)', '706K', '04b-cua-s1-1440.png'],
-    ['zaya', 'ZAYA1-8B', '760M', '04c-zaya1-8b-1440.png'],
+    ['zaya', 'ZAYA1.5-8B-Diffusion', '1.3B', '04c-zaya15-8b-1440.png'],
     ['inkling', 'Inkling-2-Mini', '47.5 tok/s', '04-inkling-unfold-1440.png'],
   ]) {
     await page.locator('#model-picker').click()
@@ -255,6 +255,32 @@ try {
   assert.equal(await page.locator('.bt-card.is-active').count(), 1)
   await page.screenshot({ path: `${outDir}/04h-clasher11102-muse-glimmer-1440.png` })
 
+  // Test the 6 verified Dec 14–17 finetune deep links (#c/<slug>) + their 3D lenses & metric cards!
+  for (const [slug, modelName, creator, metric] of [
+    ['inkling-nibbling-r3-jax', 'Inkling-2-Mini', '@baselabs', '33.3%'],
+    ['zaya-1.5-diffusion-vnext', 'ZAYA1.5-8B-Diffusion', '@ZyphraAI', '79.17%'],
+    ['voltron-1.4-transmute-m85', 'Voltron-1.3-mini', '@RoliumGens', '49/287'],
+    ['cyber-prime-p2-gated-ple', 'Voltron-1.3-mini', '@RoliumGens', '50.72%'],
+    ['voltron-a1-qat-sidecars', 'Voltron-1.3-mini', '@kvnloo', '98.97%'],
+    ['voltron-tpu-v6e-ttc-swarm', 'Voltron-1.3-mini', '@kvnloo', '216,014'],
+  ]) {
+    const before = errors.length
+    await page.evaluate(h => {
+      location.hash = h
+    }, `#c/${slug}`)
+    await page.waitForTimeout(700)
+    assert.equal((await page.locator('#active-model-name').innerText()).trim(), modelName, `${slug} model`)
+    assert.ok((await page.locator('#inspector').innerText()).includes(creator), `${slug} creator credit`)
+    assert.ok((await page.locator('#inspector').innerText()).includes(metric), `${slug} metric ${metric}`)
+    assert.equal(await page.locator('.bt-card.is-active').count(), 1, `${slug} active card`)
+    assert.equal(
+      errors.length,
+      before,
+      `${slug} raised page/console errors: ${errors.slice(before).join(' | ')}`,
+    )
+    await page.screenshot({ path: `${outDir}/04i-${slug}-1440.png` })
+  }
+
   // Test Leaderboard + <= 1 GB Pareto Crown!
   await page.evaluate(() => {
     location.hash = '#leaderboard/1gb'
@@ -329,7 +355,7 @@ try {
   assert.equal(await page.locator('#popover-backdrop').isHidden(), true)
   assert.equal(await page.evaluate(() => document.querySelector('#app').inert), false)
   assert.equal(await page.locator('#timeline-overlay').isVisible(), true)
-  assert.equal(await page.locator('.tl-tick').count(), 29)
+  assert.equal(await page.locator('.tl-tick').count(), 32)
   // Click 2017 Transformer major landmark & verify SVG parent/child arcs + hard stick state
   await page.locator('.tl-tick[data-tl-tick="transformer-2017"]').click()
   await page.waitForTimeout(220)

@@ -15,6 +15,7 @@
     "test:browser": "node tests/browser.mjs",
     "test:zoom": "node tests/zoom.mjs",
     "test:fallback": "node tests/browser.mjs --fallback",
+    "test:fullscreen": "node tests/fullscreen.mjs",
     "test:webkit": "node tests/browser.mjs --webkit",
     "test:live": "node tests/live.mjs",
     "test:dev": "node tests/dev.mjs",

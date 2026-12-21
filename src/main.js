@@ -883,9 +883,14 @@ function mountActiveGraph({ keepLayer = false, preserveView = false } = {}) {
   }
 
   if (state.activeModel === 'voltron') {
+    const btSlug =
+      state.activeBreakthrough && breakthroughBySlug(state.activeBreakthrough)?.modelId === 'voltron'
+        ? state.activeBreakthrough
+        : null
     const g = makeVoltronModelGraph(fleetData, voltronWeights, {
       cartridge: state.cartridge,
       showAudio: state.showAudio,
+      breakthrough: btSlug,
     })
     scene.setGraph(g, {
       detailFactory: l => makeVoltronLayerGraph(fleetData, voltronWeights, l),
@@ -929,7 +934,9 @@ function mountActiveGraph({ keepLayer = false, preserveView = false } = {}) {
             ? '3.20× H200'
             : btSlug === 'inkling-gsq-rco'
               ? '3.50 bpw'
-              : 'pass ×3'
+              : btSlug === 'inkling-nibbling-r3-jax'
+                ? '−24.9% tok'
+                : 'pass ×3'
     scene.labels.token(null, 'prompt', orbOut)
     if (keepLayer && state.view === 'layer') {
       const l = clamp(state.sel.layer || 1, 1, unrolled ? 48 : 24)
@@ -961,7 +968,12 @@ function mountActiveGraph({ keepLayer = false, preserveView = false } = {}) {
       instant,
       preserveView,
     })
-    const orbOut = btSlug === 'muse-glimmer-halo-bf16' ? '2.03× B200' : cat.orbs?.[1]
+    const orbOut =
+      btSlug === 'muse-glimmer-halo-bf16'
+        ? '2.03× B200'
+        : btSlug === 'zaya-1.5-diffusion-vnext'
+          ? 'TiDAR b16'
+          : cat.orbs?.[1]
     if (cat.orbs) scene.labels.token(null, cat.orbs[0], orbOut)
     if (keepLayer && state.view === 'layer') {
       const l = clamp(state.sel.layer || 1, 1, cat.archSpec.layers)
@@ -1455,6 +1467,9 @@ function activateBreakthrough(slug, { toggle = true, openSheet = true, btTier = 
     if (bt.fx?.mode === 'voltron-lora') {
       state.cartridge = bt.fx.cartridge ?? 1
       state.showAudio = !!bt.fx.showAudio
+    } else if (bt.modelId === 'voltron') {
+      state.cartridge = -1
+      state.showAudio = false
     }
     switchModel(bt.modelId, {
       targetView: 'model',
@@ -1468,6 +1483,9 @@ function activateBreakthrough(slug, { toggle = true, openSheet = true, btTier = 
   if (bt.fx?.mode === 'voltron-lora') {
     state.cartridge = bt.fx.cartridge ?? 1
     state.showAudio = !!bt.fx.showAudio
+  } else if (bt.modelId === 'voltron') {
+    state.cartridge = -1
+    state.showAudio = false
   }
   updateTitleChrome()
   mountActiveGraph({ keepLayer: state.view === 'layer', preserveView: true })
@@ -2112,10 +2130,21 @@ function syncSoundToggle(on = getSoundFeel()) {
 onSoundChange(syncSoundToggle)
 syncSoundToggle()
 document.addEventListener('fullscreenchange', fullscreenState)
+// iPadOS Safari (also when it reports a desktop "MacIntel" UA) dismisses the real
+// Fullscreen API on any downward swipe, which also hits menus and the bottom sheet.
+// No web API disables that system gesture, so touch WebKit uses the CSS focus-mode.
+const isTouchWebKit = () =>
+  /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+// Home Screen web app: already chrome-less with no swipe exit, so the button is a no-op.
+const isInstalledApp = () =>
+  navigator.standalone === true || !!window.matchMedia?.('(display-mode: standalone)').matches
 async function fullscreen() {
+  if (isInstalledApp()) return
   try {
     if (document.fullscreenElement) await document.exitFullscreen()
     else if (document.body.classList.contains('focus-mode')) document.body.classList.remove('focus-mode')
+    else if (isTouchWebKit()) document.body.classList.add('focus-mode')
     else await document.documentElement.requestFullscreen()
   } catch {
     document.body.classList.toggle('focus-mode')
@@ -3399,7 +3428,9 @@ bindMagneticScrub($('#trace-scrub'), val => {
 })
 
 document.addEventListener('keydown', e => {
-  if (dialog.isOpen() || !$('#popover').hidden || e.metaKey || e.altKey || e.ctrlKey) return
+  // defaultPrevented: a menu already consumed this Esc (closing it must not also leave full screen)
+  if (dialog.isOpen() || !$('#popover').hidden || e.defaultPrevented || e.metaKey || e.altKey || e.ctrlKey)
+    return
   if (e.target.matches('select,textarea,input:not(#scrub),[contenteditable]')) return
   if (state.timelineOpen) {
     const k = e.key.toLowerCase()
