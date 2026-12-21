@@ -200,10 +200,22 @@ export function mountPuzzles(scene, root, opts = {}) {
 
   function anchor(kind) {
     if (kind === 'flatten' || kind === 'cliff') {
-      const e = plateEntry(x => x.p.id === scene.terrainId)
-      if (!e) return null
-      const { x, y, z, h, d } = e.p.pose
-      return scene.screen(x, y + h / 2, z + d / 2)
+      // Clear air just above the field's left shoulder, never on the bars.
+      // (the star is centered on its point, so offset by half its width).
+      const half = (star.offsetWidth || 110) / 2
+      if (scene.w < 650) {
+        // Phones: ride beside the Bars & Sinks chip, the one band that is always clear.
+        const chip = root.querySelector('.terrain-chip')
+        if (!chip || chip.hidden) return null
+        const r = chip.getBoundingClientRect(),
+          o = root.getBoundingClientRect()
+        const x = r.right - o.left + 10 + half
+        return x + half < scene.w - 6 ? { x, y: r.top - o.top + r.height / 2 } : null
+      }
+      const b = scene.terrainBox?.()
+      if (!b) return null
+      const top = (scene.topSafe || 64) + 8
+      return { x: Math.max(12 + half, b.x0 + half), y: Math.max(top, b.y0 - 26) }
     }
     if (kind === 'kv') {
       const e = plateEntry(x => x.p.kind === 'full_attention')

@@ -306,6 +306,17 @@
   pointer-events: none;
   opacity: 0.88;
 }
+#viewport .terrain-read[data-peak='1']::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: var(--lx, 50%);
+  width: 1px;
+  height: var(--stem, 0px);
+  margin-top: 3px;
+  background: linear-gradient(rgb(231 166 90 / 0.75), rgb(231 166 90 / 0.15));
+  pointer-events: none;
+}
 #viewport .terrain-read i {
   font-style: normal;
   color: #e7a65a;
@@ -399,11 +410,16 @@
   white-space: nowrap;
 }
 #viewport .planet-label em {
-  font: 600 8.5px/1.2 var(--mono, ui-monospace, monospace);
+  font: 600 10px/1.25 var(--mono, ui-monospace, monospace);
   font-style: normal;
-  letter-spacing: 0.08em;
-  color: #e3b073;
-  max-width: 150px;
+  letter-spacing: 0.06em;
+  color: #f0bf84;
+  max-width: 190px;
+  margin-top: 2px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgb(6 9 14 / 0.55);
+  border: 1px solid rgb(240 191 132 / 0.28);
 }
 #viewport .planet-read {
   position: absolute;

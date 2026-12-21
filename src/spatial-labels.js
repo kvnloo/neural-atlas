@@ -130,9 +130,12 @@ export class Labels {
       micro = w < 490
     const boxes = (this.boxes = [])
     const fixed = this.chrome(view, w, h)
+    // Bars & Sinks owns the stage at full depth: neighbors are culled, so the
+    // stack/bank leaders fade out with the extrusion instead of sitting on it.
+    const clear = 1 - clamp((view.terrainBlend || 0) * 1.6, 0, 1)
     const helpers = [
-      [this.model, 1 - windowed(open, 0.018, 0.25)],
-      [this.detail, windowed(open, 0.53, 0.94)],
+      [this.model, (1 - windowed(open, 0.018, 0.25)) * clear],
+      [this.detail, windowed(open, 0.53, 0.94) * clear],
     ]
     const place = (el, point, side, width, size, length, opacity, bank = false) => {
       const { x, y } = point
@@ -187,7 +190,7 @@ export class Labels {
         place(el, point, side, width, size, length, opacity)
       }
     }
-    const show = windowed(open, 0.6, 1) * (1 - windowed(solo, 0, 0.57))
+    const show = windowed(open, 0.6, 1) * (1 - windowed(solo, 0, 0.57)) * clear
     const total = this.model?.layerCount || N
     for (const { element: el, side } of this.banks) {
       const start = side < 0 ? 1 : focus + 1,
